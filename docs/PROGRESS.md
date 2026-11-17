@@ -1,7 +1,7 @@
 # 开发进度
 
-## 当前状态（第一版交付）
-- 原生 Compose + Room 第一版核心闭环已实现：离线收录/编辑/拆并/检索 → 模型设置/整理/辅导 → 事件/可修订记忆 → 灵活复习/总结/变式 → 数据与媒体备份恢复。
+## 当前状态（第二轮开发中；以下保留第一版历史事实）
+- 第一版实现离线收录/编辑/拆并/检索、手动联网整理与辅导、单题事件/记忆、复习与备份。它没有独立知识实体、自动上传分析、跨题知识评估或可恢复后台执行，不能称为已验收的自动学习闭环。
 - 31 项 JVM 测试通过；assembleDebug 成功；Android Lint 0 errors / 0 warnings。
 - 少量真实请求验证 Chat Completions 和 Responses 的 gpt-6-astra / max 字段均被环境中转接受；总计 3 次玩具文本请求，无个人资料。真实题图、工具、流式、数学行为尚未验证。
 - `dist/MathStudyApp-debug.apk` 已生成，17,889,733 bytes；签名 v2、zipalign、包名/版本/离线资源/DEX 构建专用类排除均通过。
@@ -67,3 +67,9 @@
 
 ## 核验约束
 未实际运行的测试不得写通过；构建失败不得宣称存在 APK；无真机记录不得声称 UI/设备兼容性已验证。
+
+### I02-1 设计与基线核对
+- 读取 AGENTS、PRODUCT_REQUIREMENTS、ITERATION_02、PROGRESS、ACCEPTANCE 与现有 core/Compose/仓储/构建代码。当前分支 feat/v2-learning-profile，起点 60f582d，工作区原本干净。
+- 明确第一版缺口，修正 README/本进度/TEST_REPORT 的自动化边界；可评审布局、tokens、迁移/后台/证据设计见 ITERATION_02_DESIGN.md。
+- 执行 git status/log、源码读取、磁盘/旧交付目录检查：dist/0.1.0 存在约18MB，剩余约20GB。未访问手机、未读取用户学习资料。
+- 此阶段未运行新测试；下一步实现 schema2 迁移、知识实体与可测证据规则。
