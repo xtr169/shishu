@@ -25,7 +25,8 @@ fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.a
 fun Snapshot.saveItem(item: Item): Snapshot {
     require(item.title.isNotBlank() || item.text.isNotBlank() || links.any { it.itemId == item.id }) { "请输入题目、笔记或添加图片" }
     require(item.title.length <= 300 && item.text.length <= 60_000 && item.work.length <= 60_000 && item.annotation.length <= 30_000) { "文字超过单条资料限制" }
-    return copy(items = items.filterNot { it.id == item.id } + item.copy(updatedAt = now()))
+    return copy(items = items.filterNot { it.id == item.id } + item.copy(updatedAt = now(),
+        originalText = item.originalText.ifEmpty { items.find { it.id == item.id }?.let { prior -> prior.originalText.ifEmpty { prior.text } } ?: item.text }))
 }
 
 /** Archive originals so split/merge provenance always remains inspectable. */

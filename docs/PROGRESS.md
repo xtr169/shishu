@@ -39,5 +39,17 @@
 - 首批 `LibraryTest` 3 项已实际通过（中文组合检索、收录不推断薄弱、拆并保留来源/图片）。报告在 `core/build/test-results/test/`。
 - Android 编译遇到 Kotlin FIR 内部错误（Room databaseBuilder 的 Class 类型解析）；定位后备 android-all 不含 java.lang.Object/Class 等 SDK 核心桩。正补齐公开 SDK 29 的基础类桩与 core-for-system-modules；尚无 APK，日志同上。
 
+### P0/P1 构建通过；P2/P3 核心通过
+- 本地提交 `0a7e3bb` 建立工程与工具链。已用公开 SDK29 的 Java 核心桩补齐 API34 框架；该 SDK29 包不含 core-for-system-modules，所以 Android 编译目标改为 Java 8 字节码，构建仍使用 JDK17。修复后 `tools/build.sh :core:test :app:assembleDebug` 成功，首个 APK 已生成，尚未作为最终交付包。
+- `.orchestration/p1-build.log` 与 `p2-build.log`：构建成功；P2 核心 21 项测试通过（Library 3 / ProviderApi 7 / Learning 5 / PolicyAndTool 6）。包含真实 MockWebServer HTTP/SSE、取消、max 字段、端点规范化、覆盖优先级、来源排除、复习与数学规则检测。
+- `apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk` 成功，签名为项目独立 debug key；密钥文件未跟踪。
+- 实现两种协议、Keystore 密钥、版本化提示词、结构化整理校验、受控检索工具、学习记忆与上下文预算。官方文档 403 仍为记录中的外部核验限制。
+- 后续整合已实现模型设置/任务取消、整理预览、辅导、离线 KaTeX、记忆管理、灵活复习、变式及备份 UI；尚在整体加固，不能把“代码存在”视作真机验收。
+
+### P4/P5 进行中
+- `.orchestration/p4-build.log`：整合构建成功，加入备份 round-trip、损坏/缺失附件、路径穿越、大小上限、重复 ID/引用/循环检查测试。
+- 自审发现并修复：图片导入与清理竞争、取消边界后的提交一致性、变式复核文字可能提前泄露答案、一次普通尝试错误覆盖旧学习状态、记忆排除后历史总结失效标记。正在执行最终回归与 APK 检查。
+- 无设备或模拟器，尚未执行相机、SAF、Keystore、Compose 布局和进程恢复的真机验收。
+
 ## 核验约束
 未实际运行的测试不得写通过；构建失败不得宣称存在 APK；无真机记录不得声称 UI/设备兼容性已验证。

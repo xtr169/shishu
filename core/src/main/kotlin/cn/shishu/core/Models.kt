@@ -22,7 +22,7 @@ fun now(): Long = System.currentTimeMillis()
     val relatedIds: List<String> = emptyList(), val createdAt: Long = now(), val updatedAt: Long = now(),
     val archived: Boolean = false, val needsCheck: Boolean = false, val uncertainty: String = "",
     val generated: Boolean = false, val trainingGoal: String = "", val answer: String = "",
-    val verification: String = "未核验", val deferredUntil: Long = 0,
+    val verification: String = "未核验", val deferredUntil: Long = 0, val originalText: String = "", val checkReport: String = "",
 )
 @Serializable data class Media(val id: String = newId(), val file: String, val sha256: String, val size: Long, val mime: String)
 @Serializable data class ItemMedia(val itemId: String, val mediaId: String, val role: MediaRole = MediaRole.QUESTION)
@@ -55,6 +55,7 @@ fun now(): Long = System.currentTimeMillis()
     val theme: String = "system", val fontScale: Float = 1f, val motion: String = "system",
     val memoryEnabled: Boolean = true, val tutoringStyle: String = "解释关键步骤怎么自然想到",
     val reviewMinutes: Int = 15, val suppressedEventIds: Set<String> = emptySet(),
+    val contextEpoch: Long = 0,
 )
 @Serializable data class ReviewSession(
     val id: String = newId(), val itemIds: List<String>, val minutes: Int, val topic: String,
@@ -73,7 +74,7 @@ fun Snapshot.provider(task: TaskKind): Provider =
     providers.firstOrNull { it.id == (preferences.overrides[task] ?: preferences.defaultProviderId) }
         ?: error("请先在设置中配置当前任务的模型提供商")
 
-fun Snapshot.learningState(id: String): LearningState = when (events.filter { it.itemId == id }.maxByOrNull { it.time }?.kind) {
+fun Snapshot.learningState(id: String): LearningState = when (events.filter { it.itemId == id && it.kind in setOf(EvidenceKind.STUCK, EvidenceKind.SELF_UNDERSTOOD, EvidenceKind.INDEPENDENT_CORRECT) }.maxByOrNull { it.time }?.kind) {
     EvidenceKind.STUCK -> LearningState.STUCK
     EvidenceKind.SELF_UNDERSTOOD -> LearningState.UNDERSTOOD
     EvidenceKind.INDEPENDENT_CORRECT -> LearningState.VERIFIED
