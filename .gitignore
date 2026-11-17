@@ -1,0 +1,46 @@
+# Secrets and local machine configuration
+.env
+.env.*
+!.env.example
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+secrets/
+credentials/
+
+# Local orchestration, caches, downloaded tools and build products
+.orchestration/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+**/build/
+/out/
+/dist/
+/tools/cache/
+/tools/downloads/
+/.toolchain/
+/.android-sdk/
+/.gradle-home/
+/deps/
+/tmp/
+*.log
+*.apk
+*.aab
+*.hprof
+.DS_Store
+
+# Personal learning data and exported archives (never commit)
+/private-data/
+/backups/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Small Gradle wrapper binaries are allowed and should be tracked
+!gradle/wrapper/gradle-wrapper.jar
