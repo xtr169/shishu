@@ -29,7 +29,7 @@ class StudyRepository(val context: Context) {
     suspend fun initialize() = withContext(Dispatchers.IO) { mutex.withLock {
         if (ready) return@withLock
         val loaded = decode(db.records().all())
-        val recovered = loaded.copy(messages = loaded.messages.map { if (it.status == "进行中") it.copy(status = "上次请求中断，可重新发送", text = it.text.ifBlank { "未收到完整回应" }) else it }, jobs = loaded.jobs.map {
+        val recovered = TaskQueue.recover(loaded).copy(messages = TaskQueue.recover(loaded).messages.map { if (it.status == "进行中") it.copy(status = "上次请求中断，可重新发送", text = it.text.ifBlank { "未收到完整回应" }) else it }, jobs = loaded.jobs.map {
             if (it.state == JobState.RUNNING) it.copy(state = JobState.FAILED, error = "上次整理中断，原图已保存，可重试") else it
         })
         Validation.snapshot(recovered)
@@ -38,12 +38,20 @@ class StudyRepository(val context: Context) {
 
     suspend fun change(transform: (Snapshot) -> Snapshot) = withContext(Dispatchers.IO) { mutex.withLock {
         check(ready) { "资料正在加载，请稍后" }
-        val next = transform(mutable.value)
+        val before = mutable.value
+        val candidate = transform(before)
+        val next = TaskQueue.reconcile(before, candidate, { kind -> configured(candidate, kind) }, online())
         Validation.snapshot(next)
         withContext(NonCancellable) { persist(next); mutable.value = next }
     } }
 
     /** Entire logical snapshot is committed atomically; no uncheckpointed database file copies. */
+    private fun configured(s: Snapshot, task: TaskKind): Boolean = runCatching { val p = s.provider(task); p.model.isNotBlank() && KeyVault(context).has(p.id) }.getOrDefault(false)
+    private fun online(): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
+    suspend fun refreshTasks() = change { it }
     private suspend fun persist(s: Snapshot) = db.withTransaction {
         db.records().clear(); db.records().insert(encode(s))
     }
@@ -57,10 +65,13 @@ class StudyRepository(val context: Context) {
             val id = itemId ?: newId()
             run {
                 val s = mutable.value
-                val target = if (itemId == null) Item(id = id, title = "待整理资料", needsCheck = true) else s.item(id)
-                val next = s.copy(items = if (itemId == null) s.items + target else s.items,
+                val target = if (itemId == null) Item(id = id, title = "待整理资料", needsCheck = true,
+                    collection = s.preferences.importCollection, kind = if (s.preferences.importCollection == ItemCollection.NOTE) ItemKind.NOTE else ItemKind.QUESTION,
+                    reason = when(s.preferences.importCollection) { ItemCollection.WRONG -> "不会"; ItemCollection.CLASSROOM -> "课堂重点"; ItemCollection.NOTE -> "笔记"; else -> "收藏" }) else s.item(id)
+                val saved = s.copy(items = if (itemId == null) s.items + target else s.items,
                     media = s.media + added, links = s.links + added.map { ItemMedia(id, it.id) },
-                    jobs = s.jobs + ImportJob(itemId = id))
+                    jobs = s.jobs)
+                val next = TaskQueue.reconcile(s, saved, { kind -> configured(saved, kind) }, online())
                 Validation.snapshot(next)
                 withContext(NonCancellable) { persist(next); mutable.value = next; committed = true }
             }
@@ -112,10 +123,12 @@ class StudyRepository(val context: Context) {
                 media.copy(file = name)
             }
             val idMap = staged.snapshot.providers.associate { it.id to newId() }
-            val original = staged.snapshot
+            val original = Migrations.upgrade(staged.snapshot)
             val restored = original.copy(media = restoredMedia, providers = original.providers.map { it.copy(id = idMap.getValue(it.id), capabilityReport = "从备份恢复；需重新填写密钥并测试") },
                 preferences = original.preferences.copy(defaultProviderId = original.preferences.defaultProviderId?.let(idMap::getValue),
-                    overrides = original.preferences.overrides.mapValues { idMap.getValue(it.value) }, contextEpoch = now()),
+                    overrides = original.preferences.overrides.mapValues { idMap.getValue(it.value) }, contextEpoch = maxOf(now(), mutable.value.preferences.contextEpoch + 1), autoAnalysis = false, autoConsent = false),
+                tasks = original.tasks.map { if (it.status !in TaskQueue.terminal) it.copy(status = TaskStatus.PAUSED, lease = "", error = "从备份恢复；重新确认输入、提供商和用量后发起任务") else it },
+                messages = original.messages.map { if (it.status != "完成") it.copy(status = "备份中的未完成内容") else it },
                 jobs = original.jobs.map { if (it.state == JobState.RUNNING) it.copy(state = JobState.FAILED, error = "备份中的任务中断，请重试") else it })
             Validation.snapshot(restored)
             withContext(NonCancellable) { persist(restored); committed = true; mutable.value = restored }

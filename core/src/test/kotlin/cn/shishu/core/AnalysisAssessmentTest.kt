@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AnalysisAssessmentTest {
-    private fun initial(collection: Collection = Collection.WRONG, work: String = ""): Snapshot = Snapshot().saveItem(
+    private fun initial(collection: ItemCollection = ItemCollection.WRONG, work: String = ""): Snapshot = Snapshot().saveItem(
         Item(title = "合成测试题", text = "求导", work = work, collection = collection, knowledge = listOf("导数", "函数零点")))
     private fun proposal(errors: List<ErrorCandidate> = emptyList(), extracted: String = "", confidence: Confidence = Confidence.SUPPORTED) = AnalysisProposal(
         listOf(OrganizedItem("识别标题", "模型识别题干", knowledge = listOf("导数"))), extractedWork = extracted, errors = errors, confidence = confidence)
@@ -35,7 +35,7 @@ class AnalysisAssessmentTest {
         Validation.snapshot(s)
     }
     @Test fun classroomNeverAddsNegativeEvidenceEvenWithStudentWork() {
-        val s = apply(initial(Collection.CLASSROOM, "x² 的导数是 x"), proposal(listOf(error())))
+        val s = apply(initial(ItemCollection.CLASSROOM, "x² 的导数是 x"), proposal(listOf(error())))
         assertTrue(s.events.isEmpty()); assertTrue(s.analyses.single().errors.isEmpty())
     }
     @Test fun teacherCorrectionCannotBeStudentOriginalError() {

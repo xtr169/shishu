@@ -3,7 +3,7 @@ package cn.shishu.core
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
-@Serializable enum class Collection { WRONG, CLASSROOM, NOTE, SAVED }
+@Serializable enum class ItemCollection { WRONG, CLASSROOM, NOTE, SAVED }
 @Serializable enum class EvidenceOrigin { SELF_REPORT, AI_INFERENCE, OBSERVED, USER_CORRECTION, LEGACY }
 @Serializable enum class Confidence { PENDING, SUPPORTED, CONFIRMED }
 @Serializable enum class LinkRole { INVOLVED, EVALUATED }
@@ -69,10 +69,10 @@ object Migrations {
         require(s.schema in 1..2) { "不支持的数据版本 ${s.schema}，请先升级应用" }
         if (s.schema == 2) return s
         var next = s.copy(schema = 2, items = s.items.map { item -> item.copy(collection = when {
-            item.kind == ItemKind.NOTE -> Collection.NOTE
-            item.reason == "不会" -> Collection.WRONG
-            item.reason == "课堂重点" || item.source == "课堂重点" -> Collection.CLASSROOM
-            else -> Collection.SAVED
+            item.kind == ItemKind.NOTE -> ItemCollection.NOTE
+            item.reason == "不会" -> ItemCollection.WRONG
+            item.reason == "课堂重点" || item.source == "课堂重点" -> ItemCollection.CLASSROOM
+            else -> ItemCollection.SAVED
         }) }, events = s.events.map { it.copy(origin = EvidenceOrigin.LEGACY) })
         next.items.forEach { next = Knowledge.sync(next, it.id, EvidenceOrigin.LEGACY) }
         return next

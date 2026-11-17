@@ -6,7 +6,7 @@ import java.util.Locale
 data class SearchFilter(
     val query: String = "", val knowledge: String = "", val method: String = "", val source: String = "",
     val reason: String = "", val state: LearningState? = null, val since: Long = 0, val until: Long = Long.MAX_VALUE,
-    val kind: ItemKind? = null, val collection: Collection? = null,
+    val kind: ItemKind? = null, val collection: ItemCollection? = null,
 )
 fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).trim()
 fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.asSequence().filter { !it.archived }.filter { item ->

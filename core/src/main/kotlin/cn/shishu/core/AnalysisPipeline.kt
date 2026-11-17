@@ -38,7 +38,7 @@ object AnalysisPipeline {
         if (p.items.size > 1) {
             // Never copy one page's student process/error to every child. Each child gets its own future evidence.
             val children = p.items.map { part -> Item(title = part.title, text = part.text,
-                kind = if (original.collection == Collection.NOTE) ItemKind.NOTE else part.kind,
+                kind = if (original.collection == ItemCollection.NOTE) ItemKind.NOTE else part.kind,
                 collection = original.collection, source = original.source, reason = original.reason,
                 knowledge = part.knowledge, methods = part.methods, needsCheck = true, uncertainty = part.uncertainty,
                 sourceIds = listOf(original.id)) }
@@ -54,14 +54,14 @@ object AnalysisPipeline {
             methods = (original.methods + part.methods).distinct().take(20), needsCheck = !confirmed,
             uncertainty = part.uncertainty, updatedAt = now())
         var next = Knowledge.sync(s.copy(items = s.items.map { if (it.id == original.id) updated else it }), original.id)
-        val errors = if (original.collection != Collection.WRONG) emptyList() else p.errors.filter { error ->
+        val errors = if (original.collection != ItemCollection.WRONG) emptyList() else p.errors.filter { error ->
             evidence(original, p, error) && Knowledge.resolve(next.knowledgePoints, error.knowledge)?.id in Knowledge.forItem(next, original.id).map { it.id }
         }.map { it.copy(confidence = if (confirmed) Confidence.CONFIRMED else Confidence.SUPPORTED) }.distinct()
         val aId = UUID.nameUUIDFromBytes("analysis:${t.id}".toByteArray()).toString()
         val analysis = ItemAnalysis(id = aId, itemId = original.id, inputVersion = original.inputVersion, taskId = t.id,
             knowledgeIds = Knowledge.forItem(next, original.id).map { it.id }, extractedWork = p.extractedWork, extractedAnnotation = p.extractedAnnotation,
             errors = errors, pendingReason = when {
-                original.collection != Collection.WRONG -> "课堂重点/笔记/收藏仅整理知识，不自动产生负面判断"
+                original.collection != ItemCollection.WRONG -> "课堂重点/笔记/收藏仅整理知识，不自动产生负面判断"
                 errors.isEmpty() -> "尚缺可核对的错误过程、待补充；错题分类只代表用户自述本题做错或不会"
                 else -> "AI 错因候选可修订；证据引用有效不等于模型已严格判对"
             }, confidence = if (confirmed) Confidence.CONFIRMED else Confidence.SUPPORTED)

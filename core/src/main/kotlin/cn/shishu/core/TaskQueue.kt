@@ -22,7 +22,7 @@ object TaskQueue {
         val task = StudyTask(kind = kind, itemId = itemId, inputVersion = item?.inputVersion ?: 0,
             inputDigest = itemId?.let { digest(s, it) }.orEmpty(), contextEpoch = s.preferences.contextEpoch, request = request, automatic = automatic)
         val messages = if (kind in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH, TaskKind.SUMMARY))
-            s.messages + Message(itemId = itemId, role = "user", text = request, task = kind) +
+            s.messages + Message(itemId = itemId, role = "user", text = if (kind == TaskKind.SUMMARY) "总结所选范围内的学习证据" else request, task = kind) +
                 Message(id = task.responseId, itemId = itemId, role = "assistant", text = "", task = kind, status = "排队 · 内容不完整") else s.messages
         return s.copy(tasks = s.tasks + task, messages = messages)
     }
@@ -45,15 +45,15 @@ object TaskQueue {
             if (t.status in terminal) t else when {
                 t.automatic && (!s.preferences.autoAnalysis || !s.preferences.autoConsent) -> t.copy(status = TaskStatus.CANCELLED, error = "自动模式已关闭", lease = "")
                 !validInput(s, t) -> t.copy(status = TaskStatus.STALE, error = "资料或记忆来源已变更，请按新版本发起任务", lease = "")
-                t.status in runnable + TaskStatus.WAITING_CONFIG && !configured(t.kind) -> t.copy(status = TaskStatus.WAITING_CONFIG, error = "请配置此任务的提供商和密钥")
-                t.status in runnable + TaskStatus.WAITING_CONFIG && !online -> t.copy(status = TaskStatus.WAITING_NETWORK, error = "等待网络连接")
+                t.status in runnable + TaskStatus.WAITING_CONFIG && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !configured(if (t.stage == TaskStage.CHECK) TaskKind.CHECK else t.kind) -> t.copy(status = TaskStatus.WAITING_CONFIG, error = "请配置此任务的提供商和密钥")
+                t.status in runnable + TaskStatus.WAITING_CONFIG && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !online -> t.copy(status = TaskStatus.WAITING_NETWORK, error = "等待网络连接")
                 t.status in setOf(TaskStatus.WAITING_CONFIG, TaskStatus.WAITING_NETWORK) -> t.copy(status = TaskStatus.QUEUED, error = "")
                 else -> t
             }
         })
         if (s.preferences.autoAnalysis && s.preferences.autoConsent) changed.forEach { s = enqueue(s, TaskKind.ORGANIZE, it.id, automatic = true) }
-        s = s.copy(tasks = s.tasks.map { t -> if (t.status == TaskStatus.QUEUED && !configured(t.kind)) t.copy(status = TaskStatus.WAITING_CONFIG)
-            else if (t.status == TaskStatus.QUEUED && !online) t.copy(status = TaskStatus.WAITING_NETWORK) else t })
+        s = s.copy(tasks = s.tasks.map { t -> if (t.status == TaskStatus.QUEUED && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !configured(if (t.stage == TaskStage.CHECK) TaskKind.CHECK else t.kind)) t.copy(status = TaskStatus.WAITING_CONFIG)
+            else if (t.status == TaskStatus.QUEUED && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !online) t.copy(status = TaskStatus.WAITING_NETWORK) else t })
         val inactiveResponses = s.tasks.filter { it.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE, TaskStatus.PAUSED) }.associateBy { it.responseId }
         return s.copy(messages = s.messages.map { m -> inactiveResponses[m.id]?.let { m.copy(status = "${it.status} · 内容不完整") } ?: m })
     }

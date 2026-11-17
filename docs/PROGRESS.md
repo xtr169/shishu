@@ -86,3 +86,11 @@
 - 一次结构化请求合并识别与错因候选；只接受可核对学生原文，纯题干/课堂资料不生成负面证据。图片提取过程、低置信、多题需确认；保存分析不展开答案。已有手工题干不被模型改写。
 - 本地知识评估跨题聚合，独立样本按题去重、重复验证要求不同日期；区分AI推断/用户自述，自述看懂不算掌握。排除/删除/修订会改变画像与复习推荐；关闭记忆停止画像计算。
 - `tools/build.sh :core:test` 成功（1m16s），60 项测试全通过（40+分析评估12+任务8），日志 `.orchestration/i02-analysis.log`。此阶段只是核心逻辑测试，Android 调度/通知尚在下一阶段接入，不声称手机后台已验收。
+
+### I02-4 可恢复 Android 后台执行
+- WorkManager 按稳定任务ID/代次/阶段创建唯一工作，网络阶段设置联网约束与指数退避，应用级互斥限制并发。原图/文字事务完成后才可调度；删除/失效/暂停/取消会取消对应 Work。
+- 所有学习网络操作从 ViewModel 移到应用持久队列。整理、辅导/检索、总结、变式、记忆候选均由 CoroutineWorker 执行；变式生成/复核分阶段保存。流式约800ms节流落盘，中断内容明确不完整；无 token 续传承诺。
+- 声明 dataSync 前台类型/权限、通知权限；WorkManager 前台通知提供回到任务页与显式取消广播。前台启动被系统拒绝时保存失败原因，可重试。无任务时不常驻。
+- 首次编译出现集合名称与 Kotlin Collection 冲突/跨模块 smart cast 错误，已改名 ItemCollection 并修复。`tools/build.sh :core:test :app:compileDebugKotlin` 重跑成功（1m33s），64 项测试通过；日志 `.orchestration/i02-background-fix.log`。初次失败日志 `.orchestration/i02-background.log` 保留。
+- `python3 tools/check_background_architecture.py` 静态架构约束通过：应用作用域所有权、WorkManager、阶段保存、前台声明、取消入口；这不是设备生命周期测试。新增4项验证离线应用已保存结果、变式复核复用、迟到结果和旧画像失效。
+- 包版本已增至0.2.0/code2，包名和私钥路径保持。UI任务入口/通知授权说明正在整合；锁屏/划走/强停/通知取消在手机上的行为未验。

@@ -23,7 +23,7 @@ fun now(): Long = System.currentTimeMillis()
     val archived: Boolean = false, val needsCheck: Boolean = false, val uncertainty: String = "",
     val generated: Boolean = false, val trainingGoal: String = "", val answer: String = "",
     val verification: String = "未核验", val deferredUntil: Long = 0, val originalText: String = "", val checkReport: String = "",
-    val collection: Collection = Collection.SAVED, val inputVersion: Long = 1,
+    val collection: ItemCollection = ItemCollection.SAVED, val inputVersion: Long = 1,
 )
 @Serializable data class Media(val id: String = newId(), val file: String, val sha256: String, val size: Long, val mime: String)
 @Serializable data class ItemMedia(val itemId: String, val mediaId: String, val role: MediaRole = MediaRole.QUESTION)
@@ -60,7 +60,7 @@ fun now(): Long = System.currentTimeMillis()
     val reviewMinutes: Int = 15, val suppressedEventIds: Set<String> = emptySet(),
     val contextEpoch: Long = 0,
     val autoAnalysis: Boolean = false, val autoConsent: Boolean = false,
-    val importCollection: Collection = Collection.WRONG,
+    val importCollection: ItemCollection = ItemCollection.WRONG,
 )
 @Serializable data class ReviewSession(
     val id: String = newId(), val itemIds: List<String>, val minutes: Int, val topic: String,

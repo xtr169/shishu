@@ -15,11 +15,39 @@ data class AiState(val running: Boolean = false, val status: String = "", val pa
     val itemId: String? = null, val task: TaskKind = TaskKind.HINT, val request: String = "", val variant: Variant? = null, val review: String = "", val memory: Memory? = null)
 
 class AiController(private val repo: StudyRepository, val vault: KeyVault, private val scope: CoroutineScope,
+    private val scheduler: cn.shishu.study.background.TaskScheduler,
     private val notify: (String) -> Unit) {
     val state = MutableStateFlow(AiState())
     private val api = ProviderApi()
     private var active: Job? = null
-    fun cancel() { active?.cancel() }
+    fun cancel() {
+        active?.cancel()
+        scope.launch { repo.state.value.tasks.filter { it.status == TaskStatus.RUNNING }.forEach { scheduler.stop(it.id) } }
+    }
+    init { scope.launch { repo.state.collect { s ->
+        if (active?.isActive == true) return@collect
+        val task = s.tasks.filter { it.kind != TaskKind.ORGANIZE }.maxByOrNull { it.updatedAt } ?: return@collect
+        val message = s.messages.find { it.id == task.responseId }
+        state.value = AiState(running = task.status in TaskQueue.runnable + TaskStatus.RUNNING, status = "${task.status} · ${task.stage}",
+            partial = if (task.status == TaskStatus.RUNNING) message?.text.orEmpty() else "", error = task.error,
+            itemId = task.itemId, task = task.kind, request = task.request,
+            variant = if (task.kind == TaskKind.VARIANT && task.artifact.isNotBlank()) runCatching { StructuredOutput.variant(task.artifact) }.getOrNull() else null,
+            review = task.checkArtifact,
+            memory = if (task.kind == TaskKind.MEMORY && task.artifact.isNotBlank()) runCatching { StructuredOutput.memory(task.artifact, s) }.getOrNull() else null)
+    } } }
+    private fun submit(kind: TaskKind, itemId: String?, request: String = "") = scope.launch {
+        try { repo.change { TaskQueue.enqueue(it, kind, itemId, request) }; notify("任务已保存，可在后台任务中查看") }
+        catch (e: Exception) { notify(safeFailure(e)) }
+    }
+    fun chat(task: TaskKind, itemId: String?, request: String) = submit(task, itemId, request)
+    fun organize(jobId: String) { repo.state.value.jobs.find { it.id == jobId }?.let { submit(TaskKind.ORGANIZE, it.itemId) } }
+    fun analyze(itemId: String) = submit(TaskKind.ORGANIZE, itemId)
+    fun variant(itemId: String) = submit(TaskKind.VARIANT, itemId)
+    fun memory(itemId: String) = submit(TaskKind.MEMORY, itemId)
+    fun summary(since: Long, count: Int, until: Long = now()) = submit(TaskKind.SUMMARY, null, "$since,$count,$until")
+    fun consumed(kind: TaskKind, itemId: String?) = scope.launch { repo.change { s -> s.copy(tasks = s.tasks.map {
+        if (it.kind == kind && it.itemId == itemId && it.status == TaskStatus.COMPLETED) it.copy(artifact = "", checkArtifact = "") else it }) } }
+
     private fun launch(task: TaskKind, itemId: String?, request: String, body: suspend () -> Unit) {
         if (active?.isActive == true) { notify("已有任务进行中，请先取消或等待完成"); return }
         state.value = AiState(running = true, status = "正在连接模型", task = task, itemId = itemId, request = request)
@@ -32,62 +60,6 @@ class AiController(private val repo: StudyRepository, val vault: KeyVault, priva
     private fun safeFailure(e: Exception): String = if (e is ProviderFailure || e is IllegalArgumentException || e is IllegalStateException)
         e.message?.take(240) ?: "操作失败" else "处理失败，原始资料已保留；请检查配置或手工整理"
 
-    fun chat(task: TaskKind, itemId: String?, request: String) = launch(task, itemId, request) {
-        val s = repo.state.value; val provider = s.provider(task); val key = vault.get(provider.id)
-        require(request.isNotBlank()) { "请输入本次学习请求" }
-        val images = if (itemId != null && provider.vision) withContext(Dispatchers.IO) { imageData(s, itemId) } else emptyList()
-        if (itemId != null && s.item(itemId).text.isBlank() && images.isEmpty()) error("请先填写题干、完成整理，或选用已声明支持图片的辅导模型")
-        val responseId = newId()
-        repo.change { it.copy(messages = it.messages + Message(itemId = itemId, role = "user", text = request, task = task) +
-            Message(id = responseId, itemId = itemId, role = "assistant", text = "", task = task, status = "进行中")) }
-        try {
-            val result = StudyAgent(api).run(s, task, itemId, request, key,
-                { text -> state.value = state.value.copy(partial = text, status = "正在生成，尚未复核") },
-                { status -> state.value = state.value.copy(status = status) }, images)
-            repo.change { it.copy(messages = it.messages.map { message -> if (message.id == responseId) message.copy(text = result.text,
-                citations = result.citations, status = "完成") else message }) }
-            state.value = state.value.copy(status = if (task == TaskKind.SEARCH) "检索完成 · ${result.toolCount} 次工具调用" else result.audit.label, partial = "")
-        } catch (e: Exception) {
-            withContext(NonCancellable) { repo.change { it.copy(messages = it.messages.map { message -> if (message.id == responseId)
-                message.copy(text = state.value.partial.take(80_000).ifBlank { "未收到完整回应，可重试" },
-                    status = if (e is CancellationException) "已取消 · 内容不完整" else "失败 · 内容不完整") else message }) } }
-            state.value = state.value.copy(partial = ""); throw e
-        }
-    }
-    fun organize(jobId: String) {
-        val initial = repo.state.value.jobs.first { it.id == jobId }
-        launch(TaskKind.ORGANIZE, initial.itemId, "整理资料") {
-            repo.change { it.copy(jobs = it.jobs.map { job -> if (job.id == jobId) job.copy(state = JobState.RUNNING, attempts = job.attempts + 1, error = "", updatedAt = now()) else job }) }
-            try {
-                val s = repo.state.value; val item = s.item(initial.itemId); val p = s.provider(TaskKind.ORGANIZE)
-                val images = withContext(Dispatchers.IO) { imageData(s, item.id) }
-                val result = api.complete(p, vault.get(p.id), Prompts.forTask(TaskKind.ORGANIZE), listOf(Turn("user",
-                    codec.encodeToString(item.forContext()) + "\n图片角色依次为：" + s.links.filter { it.itemId == item.id }.distinctBy { it.mediaId }.joinToString { it.role.name }, images)))
-                val proposal = StructuredOutput.organization(result.text)
-                repo.change { it.copy(jobs = it.jobs.map { job -> if (job.id == jobId) job.copy(state = JobState.SUCCEEDED,
-                    proposal = codec.encodeToString(proposal), updatedAt = now()) else job }) }
-                state.value = state.value.copy(status = "整理完成，等待你预览和校正")
-            } catch (e: Exception) {
-                withContext(NonCancellable) { repo.change { it.copy(jobs = it.jobs.map { job -> if (job.id == jobId) job.copy(
-                    state = if (e is CancellationException) JobState.CANCELLED else JobState.FAILED,
-                    error = if (e is CancellationException) "已取消，原图仍保留" else safeFailure(e), updatedAt = now()) else job }) } }
-                throw e
-            }
-        }
-    }
-    private fun imageData(s: Snapshot, itemId: String): List<String> {
-        val media = s.links.filter { it.itemId == itemId }.distinctBy { it.mediaId }
-        require(media.size <= 8) { "单次模型整理最多 8 张图，可先手动拆分；原图均已保存" }
-        return media.map { link ->
-            val file = requireNotNull(repo.mediaFile(link.mediaId)) { "原图文件缺失，请从备份恢复" }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(file.path, bounds)
-            var sample = 1; while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2200) sample *= 2
-            val bitmap = requireNotNull(BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })) { "图片无法读取" }
-            val output = ByteArrayOutputStream(); bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output); bitmap.recycle()
-            require(output.size() <= 3 * 1024 * 1024) { "发送的图片过大，请手动拆分" }
-            "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
-        }
-    }
     fun models(p: Provider, keyOverride: String? = null, callback: (List<String>) -> Unit) = launch(TaskKind.CHECK, null, "获取模型列表") {
         val result = api.models(p, keyOverride?.takeIf { it.isNotBlank() } ?: vault.get(p.id)); callback(result)
         state.value = state.value.copy(status = "取得 ${result.size} 个模型 ID；图片/工具/思考能力仍需单独测试")
@@ -112,35 +84,4 @@ class AiController(private val repo: StudyRepository, val vault: KeyVault, priva
     }
     private suspend fun recordCapability(id: String, report: String) = repo.change { it.copy(providers = it.providers.map { p ->
         if (p.id == id) p.copy(capabilityReport = (p.capabilityReport + "\n" + report).takeLast(2000)) else p }) }
-    fun variant(itemId: String) = launch(TaskKind.VARIANT, itemId, "生成变式") {
-        val s = repo.state.value; val p = s.provider(TaskKind.VARIANT)
-        val result = api.complete(p, vault.get(p.id), Prompts.forTask(TaskKind.VARIANT), listOf(Turn("user", codec.encodeToString(s.item(itemId).forContext()))))
-        val variant = StructuredOutput.variant(result.text)
-        state.value = state.value.copy(variant = variant, status = "变式已生成，正在独立复核")
-        val checkProvider = s.provider(TaskKind.CHECK)
-        val check = api.complete(checkProvider, vault.get(checkProvider.id), Prompts.forTask(TaskKind.CHECK), listOf(Turn("user", codec.encodeToString(variant))))
-        state.value = state.value.copy(review = check.text.take(6000), status = "模型复核完成，仍待人工核验；确认后可保存")
-    }
-    fun summary(since: Long, count: Int, until: Long = now()) = launch(TaskKind.SUMMARY, null, "学习总结") {
-        require(count in 1..24 && since <= until) { "事件上限需为 1–24，起始日期不得晚于结束日期" }
-        val s = repo.state.value; val events = ReviewPlanner.evidenceSummary(s, since, count, until).map { it.copy(detail = it.detail.take(600)) }
-        require(events.isNotEmpty()) { "此范围内没有可用学习事件；记录一次实际尝试后再总结" }
-        val p = s.provider(TaskKind.SUMMARY)
-        val result = api.complete(p, vault.get(p.id), Prompts.forTask(TaskKind.SUMMARY), listOf(Turn("user", "时间范围（Unix 毫秒）：$since..$until；仅依据以下 ${events.size} 条事件：\n" + codec.encodeToString(events)))) { text -> state.value = state.value.copy(partial = text) }
-        val allowed = events.map { it.itemId }.toSet()
-        require(Regex("\\[题目:([a-f0-9-]{36})]").findAll(result.text).all { it.groupValues[1] in allowed }) { "总结引用无有效证据，请重试" }
-        repo.change { it.copy(messages = it.messages + Message(role = "assistant", text = result.text, task = TaskKind.SUMMARY, citations = allowed.toList())) }
-        state.value = state.value.copy(partial = "", status = "总结已保存，可查看原始事件核对")
-    }
-    fun memory(itemId: String) = launch(TaskKind.MEMORY, itemId, "提出记忆候选") {
-        val s = repo.state.value
-        require(s.preferences.memoryEnabled) { "请先在设置中开启个性化记忆" }
-        val events = s.events.filter { it.itemId == itemId && !it.excluded && it.id !in s.preferences.suppressedEventIds }.takeLast(8).map { it.copy(detail = it.detail.take(800)) }
-        require(events.isNotEmpty()) { "此题没有可用学习事件，不能生成记忆判断" }
-        val p = s.provider(TaskKind.MEMORY)
-        val result = api.complete(p, vault.get(p.id), Prompts.forTask(TaskKind.MEMORY), listOf(Turn("user", codec.encodeToString(events))))
-        val candidate = StructuredOutput.memory(result.text, repo.state.value)
-        require(candidate.itemId == itemId) { "模型候选引用了其他题目，已拒绝" }
-        state.value = state.value.copy(memory = candidate, status = "记忆候选已校验来源，等待确认")
-    }
 }
