@@ -21,3 +21,12 @@ bootstrap 仅写本项目 `.toolchain/` 与 `local.properties`，校验每个下
 已修复的问题：仓库过滤遗漏 Google 测试平台依赖；AGP 自动查询缺失 platform-tools 导致网络停顿；android-all 缺少 Java 基础类桩导致 Kotlin FIR 错误；SDK29 不含 core-for-system-modules 时改用 Android Java8 字节码目标。详见 PROGRESS 与未跟踪日志 `.orchestration/`。
 
 `tools/build.sh` 默认只在 aarch64 上启用镜像与原生 aapt2 override；其他标准 SDK 主机通过 wrapper 构建。若手动运行 `./gradlew`，需先使用 build.sh 生成项目私有 debug keystore，或按本机惯例提供同一路径的 debug 签名。没有发布签名、自动安装或远程推送。
+
+
+## 第二轮版本与检查
+
+0.2.0 / code2，保留相同包名、target34和私有debug签名。新增WorkManager 2.9.1（dataSync前台执行），宿主SQLite迁移测试使用sqlite-jdbc 3.46.1.0，仅test依赖。打包路径改为 `dist/0.2.0/MathStudyApp-0.2.0-debug.apk`，不覆盖 `dist/0.1.0`。
+
+`tools/package_debug.sh` 增加与0.1.0公钥签名摘要比对、后台权限/服务/DEX检查；`tools/check_background_architecture.py` 为静态生命周期边界检查（非运行验证）；`tools/check_privacy.py <apk>` 扫描项目源码和APK是否包含可用环境凭证值，只输出结论，不输出名称或值。
+
+Compose首页浅色/暗色大字号@Preview在StudyApp.kt，可在Android Studio运行。此ARM/proot宿主没有设备、模拟器或可调用的Compose渲染服务；没有运行截图。`docs/design/iteration02-layout.svg` 明确是静态设计示意，不能当作截图验收。

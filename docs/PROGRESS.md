@@ -1,6 +1,11 @@
 # 开发进度
 
-## 当前状态（第二轮开发中；以下保留第一版历史事实）
+## 当前状态（第二轮0.2.0已构建）
+- 原生UI四入口、独立知识、授权后的自动分析、证据聚合/复习、可恢复WorkManager学习任务与通知已实现。低置信/多题/图片过程需确认，画像有证据边界；详见 ITERATION_02_REPORT.md。
+- 最终79项核心测试（旧31+新增48）通过；assembleDebug/lintDebug成功，Lint为0错误、9条依赖可升级提示。无真机/模拟器/原生运行截图或真实模型第二轮行为验收。
+- 新APK在 dist/0.2.0，签名与保留的0.1.0一致；源码/产物凭证扫描、包资源/DEX检查通过。没有安装/操作手机、发布或push。
+
+## 第一版历史交付事实
 - 第一版实现离线收录/编辑/拆并/检索、手动联网整理与辅导、单题事件/记忆、复习与备份。它没有独立知识实体、自动上传分析、跨题知识评估或可恢复后台执行，不能称为已验收的自动学习闭环。
 - 31 项 JVM 测试通过；assembleDebug 成功；Android Lint 0 errors / 0 warnings。
 - 少量真实请求验证 Chat Completions 和 Responses 的 gpt-6-astra / max 字段均被环境中转接受；总计 3 次玩具文本请求，无个人资料。真实题图、工具、流式、数学行为尚未验证。
@@ -99,6 +104,15 @@
 - 四底部入口、突出拍照收录的首页、真实证据巩固入口、分类搜索与缩略图题卡、独立知识/详情、题目四分区及底部辅导、折叠高级编辑和分组设置均已实现。新增自动联网授权与后台任务页、通知权限说明/主动系统设置入口。
 - 学习记录/复习可明确选择被检验知识，事件修订/排除/删除可用；结果低置信确认、跨题判断依据和双向题库跳转接入。已完成变式/记忆候选在任务页可重开查看与保存，变式按任务ID幂等。
 - 自审修复输入修改后单题推荐仍读取旧证据、历史总结失效、重复原图/重复题干计数、取消误触及其他任务，以及规范知识名/旧别名筛选遗漏。所有画像/复习/模型上下文共用有效事件边界。
-- `.orchestration/i02-ui-fix.log`（3m31s）、`i02-regression.log`（3m34s）、`i02-final.log`（3m16s）、`i02-delivery.log`（2m59s）实际测试/assembleDebug/lintDebug成功，Lint无问题。最后一次别名回归 `i02-alias-final.log` 已完成79项测试与APK构建，Lint在本阶段提交时继续执行，结果记下一交付阶段。
+- `.orchestration/i02-ui-fix.log`（3m31s）、`i02-regression.log`（3m34s）、`i02-final.log`（3m16s）、`i02-delivery.log`（2m59s）实际测试/assembleDebug/lintDebug成功；最终Lint为0错误、9条依赖可升级提示。最后一次别名回归 `i02-alias-final.log` 已完成79项测试与APK构建，Lint在本阶段提交时继续执行，结果记下一交付阶段。
 - 当前79项=旧31+新增48，0 failures/errors/skipped；包含模拟HTTP自动流水线、schema1记忆/消息/任务/复习/媒体迁移、schema2新实体备份往返、SQLite重开。静态后台架构与源码凭证扫描通过。
 - Compose浅色/暗色大字@Preview定义已编译；另提供明确标注非截图的SVG设计示意。没有原生渲染截图，不声称UI视觉/手机生命周期已验收；下一步完成最终签名/资源/凭证检查与交付文档。
+
+
+### I02-6 最终交付与文档
+- UI/回归提交 e791b13。最终 `tools/build.sh :core:test :app:assembleDebug :app:lintDebug` 成功（2m44s），日志 `.orchestration/i02-alias-final.log`；79 tests / 0 failures / 0 errors / 0 skipped。
+- Lint报告 `app/build/reports/lint-results-debug.txt`：0 errors / 9 warnings，全部GradleDependency可升级提示。本轮保留固定的SDK34兼容依赖，不隐藏警告。先前阶段读取的“无问题”报告为当时结果，最终以此报告为准。
+- `tools/package_debug.sh --existing`、静态后台架构检查、`tools/check_privacy.py <新版APK>` 全部成功；日志 `.orchestration/i02-package-final.log`。APK 18,496,001 bytes，cn.shishu.study / code2 / 0.2.0 / min26 / target34；签名、zipalign、11个提示词/离线公式资源/26,468个DEX类检查通过。
+- 新版SHA256：ae628bbc7ba95c1f24dc5ecd42ab9f1ecc6be6a6900ecacfda42e9af89807187。0.1.0备份原SHA256未改变；公钥证书与新版一致。APK与签名私钥/工具链/日志均未stage。
+- README、ARCHITECTURE、PROMPTS_AND_MEMORY、BUILD、UPGRADE_AND_BACKGROUND、ITERATION_02_REPORT已更新，报告逐项区分触发、手动确认、核心检查与设备/模型未验。
+- 后续由用户自行验收：同签名实际覆盖升级/Keystore、相机/SAF、锁屏/后台/划走/强停重开、通知取消、真实Compose视觉及大字号、真实题图与数学正确性。未操作手机，不承诺永久保活。开发范围内无编译阻塞；设备与模型质量仍未验收。

@@ -8,3 +8,6 @@
 - ARM 编译后备：Robolectric Android 14 框架（AOSP 与其关联许可证）、公开 SDK29 Java 核心桩、SDK build-tools29/platform-tools29 辅助文件。本机原生 aapt2/zipalign/apksigner。全部仅在忽略的工具链目录，不进入 APK，不提交 Git。固定来源和 SHA256 见 `tools/bootstrap_arm.py`。
 
 应用图标为本项目的简单矢量设计；没有引入旧项目业务资料、模型或密钥。
+
+
+第二轮新增 AndroidX WorkManager 2.9.1（Apache-2.0，随APK）；Xerial sqlite-jdbc 3.46.1.0（Apache-2.0/BSD相关许可，测试专用，不进入APK）。未引入远程数学渲染CDN或生产样例学习数据。
