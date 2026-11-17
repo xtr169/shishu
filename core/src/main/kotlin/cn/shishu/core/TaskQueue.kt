@@ -1,0 +1,110 @@
+package cn.shishu.core
+
+import kotlinx.serialization.encodeToString
+import java.security.MessageDigest
+
+object TaskQueue {
+    val terminal = setOf(TaskStatus.COMPLETED, TaskStatus.CANCELLED, TaskStatus.STALE)
+    val runnable = setOf(TaskStatus.QUEUED, TaskStatus.WAITING_NETWORK, TaskStatus.INTERRUPTED)
+    fun digest(s: Snapshot, id: String): String {
+        val i = s.item(id)
+        val data = listOf(i.inputVersion, i.title, i.text, i.work, i.annotation, i.collection, i.kind, i.knowledge, i.methods,
+            s.links.filter { it.itemId == id }.sortedBy { it.mediaId + it.role.name }).joinToString("\u0000")
+        return MessageDigest.getInstance("SHA-256").digest(data.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+    fun enqueue(s: Snapshot, kind: TaskKind, itemId: String? = null, request: String = "", automatic: Boolean = false): Snapshot {
+        val item = itemId?.let(s::item)
+        require(item?.archived != true) { "来源已归档，请在新条目发起任务" }
+        if (automatic) require(s.preferences.autoAnalysis && s.preferences.autoConsent) { "尚未授权自动联网" }
+        if (kind == TaskKind.ORGANIZE && s.tasks.any { it.kind == kind && it.itemId == itemId && it.inputVersion == item?.inputVersion &&
+                it.status !in setOf(TaskStatus.STALE, TaskStatus.CANCELLED) }) return s
+        require(request.length <= 6000)
+        val task = StudyTask(kind = kind, itemId = itemId, inputVersion = item?.inputVersion ?: 0,
+            inputDigest = itemId?.let { digest(s, it) }.orEmpty(), contextEpoch = s.preferences.contextEpoch, request = request, automatic = automatic)
+        val messages = if (kind in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH, TaskKind.SUMMARY))
+            s.messages + Message(itemId = itemId, role = "user", text = request, task = kind) +
+                Message(id = task.responseId, itemId = itemId, role = "assistant", text = "", task = kind, status = "排队 · 内容不完整") else s.messages
+        return s.copy(tasks = s.tasks + task, messages = messages)
+    }
+    /** Reconciliation is part of the same local transaction as each edit/import. */
+    fun reconcile(before: Snapshot, candidate: Snapshot, configured: (TaskKind) -> Boolean = { true }, online: Boolean = true): Snapshot {
+        var s = candidate
+        if (before.preferences.memoryEnabled != s.preferences.memoryEnabled || before.preferences.autoAnalysis != s.preferences.autoAnalysis) {
+            s = s.copy(preferences = s.preferences.copy(contextEpoch = maxOf(now(), before.preferences.contextEpoch + 1)), messages = Learning.invalidateSummaries(s))
+        }
+        // Media roles/additions also invalidate requests even when the text editor wasn't used.
+        s = s.copy(items = s.items.map { item ->
+            val old = before.items.find { it.id == item.id }
+            if (old != null && item.inputVersion == old.inputVersion && before.links.filter { it.itemId == item.id } != s.links.filter { it.itemId == item.id })
+                item.copy(inputVersion = old.inputVersion + 1) else item
+        })
+        s.items.filter { item -> !item.archived && (before.items.none { it.id == item.id } || before.items.find { it.id == item.id }?.knowledge != item.knowledge) }
+            .forEach { s = Knowledge.sync(s, it.id) }
+        val changed = s.items.filter { i -> !i.archived && !i.generated && (before.items.none { it.id == i.id } || before.items.find { it.id == i.id }?.inputVersion != i.inputVersion) }
+        s = s.copy(tasks = s.tasks.map { t ->
+            if (t.status in terminal) t else when {
+                t.automatic && (!s.preferences.autoAnalysis || !s.preferences.autoConsent) -> t.copy(status = TaskStatus.CANCELLED, error = "自动模式已关闭", lease = "")
+                !validInput(s, t) -> t.copy(status = TaskStatus.STALE, error = "资料或记忆来源已变更，请按新版本发起任务", lease = "")
+                t.status in runnable + TaskStatus.WAITING_CONFIG && !configured(t.kind) -> t.copy(status = TaskStatus.WAITING_CONFIG, error = "请配置此任务的提供商和密钥")
+                t.status in runnable + TaskStatus.WAITING_CONFIG && !online -> t.copy(status = TaskStatus.WAITING_NETWORK, error = "等待网络连接")
+                t.status in setOf(TaskStatus.WAITING_CONFIG, TaskStatus.WAITING_NETWORK) -> t.copy(status = TaskStatus.QUEUED, error = "")
+                else -> t
+            }
+        })
+        if (s.preferences.autoAnalysis && s.preferences.autoConsent) changed.forEach { s = enqueue(s, TaskKind.ORGANIZE, it.id, automatic = true) }
+        s = s.copy(tasks = s.tasks.map { t -> if (t.status == TaskStatus.QUEUED && !configured(t.kind)) t.copy(status = TaskStatus.WAITING_CONFIG)
+            else if (t.status == TaskStatus.QUEUED && !online) t.copy(status = TaskStatus.WAITING_NETWORK) else t })
+        val inactiveResponses = s.tasks.filter { it.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE, TaskStatus.PAUSED) }.associateBy { it.responseId }
+        return s.copy(messages = s.messages.map { m -> inactiveResponses[m.id]?.let { m.copy(status = "${it.status} · 内容不完整") } ?: m })
+    }
+    fun validInput(s: Snapshot, task: StudyTask): Boolean =
+        (task.itemId == null || s.items.any { it.id == task.itemId && !it.archived && it.inputVersion == task.inputVersion } && digest(s, task.itemId) == task.inputDigest) &&
+        task.contextEpoch == s.preferences.contextEpoch
+    fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
+        it.status == TaskStatus.RUNNING && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }
+    fun claim(s: Snapshot, id: String, lease: String, time: Long = now()): Snapshot {
+        val t = s.tasks.firstOrNull { it.id == id } ?: return s
+        if (t.status !in runnable || t.nextAttemptAt > time || !validInput(s, t)) return s
+        val network = t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK)
+        if (network && t.attempts >= t.maxAttempts) return update(s, t.copy(status = TaskStatus.FAILED, error = "已到重试上限，请手动确认后重试"))
+        return update(s, t.copy(status = TaskStatus.RUNNING, lease = lease, attempts = t.attempts + if (network) 1 else 0, error = "", updatedAt = time))
+    }
+    fun update(s: Snapshot, task: StudyTask) = s.copy(tasks = s.tasks.map { if (it.id == task.id) task else it })
+    fun checkpoint(s: Snapshot, id: String, lease: String, artifact: String, stage: TaskStage): Snapshot {
+        if (!owns(s, id, lease)) return s
+        require(artifact.length <= 200000)
+        val t = s.tasks.first { it.id == id }
+        return update(s, t.copy(artifact = artifact, stage = stage, updatedAt = now()))
+    }
+    fun partial(s: Snapshot, id: String, lease: String, text: String): Snapshot {
+        if (!owns(s, id, lease)) return s
+        val t = s.tasks.first { it.id == id }
+        return s.copy(messages = s.messages.map { if (it.id == t.responseId) it.copy(text = text.take(80000), status = "处理中 · 内容不完整") else it })
+    }
+    fun stop(s: Snapshot, id: String, paused: Boolean = false): Snapshot {
+        val t = s.tasks.firstOrNull { it.id == id } ?: return s
+        if (t.status in terminal) return s
+        val state = if (paused) TaskStatus.PAUSED else TaskStatus.CANCELLED
+        return update(s, t.copy(status = state, lease = "", updatedAt = now(), error = if (paused) "用户暂停" else "用户取消")).let { next ->
+            next.copy(messages = next.messages.map { if (it.id == t.responseId) it.copy(status = "${if (paused) "已暂停" else "已取消"} · 内容不完整") else it })
+        }
+    }
+    fun retry(s: Snapshot, id: String): Snapshot {
+        val t = s.tasks.first { it.id == id }
+        require(t.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED, TaskStatus.INTERRUPTED, TaskStatus.WAITING_CONFIG)) { "此任务不需要重试；取消任务请重新发起" }
+        require(validInput(s, t)) { "输入已修改，请发起新任务" }
+        return update(s, t.copy(status = TaskStatus.QUEUED, attempts = 0, nextAttemptAt = 0, error = "", lease = "", generation = t.generation + 1))
+    }
+    fun fail(s: Snapshot, id: String, lease: String, error: String, retryable: Boolean, time: Long = now()): Snapshot {
+        if (!owns(s, id, lease)) return s
+        val t = s.tasks.first { it.id == id }; val retry = retryable && t.attempts < t.maxAttempts
+        return update(s, t.copy(status = if (retry) TaskStatus.INTERRUPTED else TaskStatus.FAILED, error = error.take(2000), lease = "",
+            updatedAt = time, nextAttemptAt = if (retry) time + 30_000L * (1L shl (t.attempts - 1).coerceIn(0, 4)) else 0)).let { next ->
+            next.copy(messages = next.messages.map { if (it.id == t.responseId) it.copy(status = "请求中断 · 内容不完整") else it })
+        }
+    }
+    fun recover(s: Snapshot): Snapshot = s.copy(tasks = s.tasks.map { t ->
+        if (t.status == TaskStatus.RUNNING) t.copy(status = if (t.attempts >= t.maxAttempts && t.stage == TaskStage.REQUEST) TaskStatus.FAILED else TaskStatus.INTERRUPTED,
+            lease = "", error = "系统中断；已保存阶段会复用，未完成请求可能重新计费", updatedAt = now()) else t
+    }, messages = s.messages.map { if (it.status == "进行中" || it.status.startsWith("处理中")) it.copy(status = "系统中断 · 内容不完整") else it })
+}

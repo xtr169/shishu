@@ -53,20 +53,23 @@ data class ReviewChoice(val item: Item, val reason: String, val priority: Int)
 object ReviewPlanner {
     fun choose(s: Snapshot, minutes: Int, topic: String = "", time: Long = now(), excluded: Set<String> = emptySet()): List<ReviewChoice> {
         require(minutes in 1..180) { "可用时间应为 1–180 分钟" }
+        val assessments = Assessments.all(s).associateBy { it.knowledgeId }
         return s.items.filter { !it.archived && it.kind == ItemKind.QUESTION && it.id !in excluded && it.deferredUntil <= time &&
             (!it.generated || it.verification == "用户已核验") && (topic.isBlank() || it.knowledge.any { k -> normalize(topic) in normalize(k) })
         }.map { item ->
-            val events = s.events.filter { it.itemId == item.id && !it.excluded && it.id !in s.preferences.suppressedEventIds }.sortedBy { it.time }
-            val state = s.learningState(item.id)
+            val events = s.events.filter { s.preferences.memoryEnabled && it.itemId == item.id && !it.excluded && it.id !in s.preferences.suppressedEventIds }.sortedBy { it.time }
+            val state = if (s.preferences.memoryEnabled) s.learningState(item.id) else LearningState.UNASSESSED
             val reason = when { state == LearningState.STUCK -> "最近仍有卡点"; state == LearningState.UNDERSTOOD -> "自述理解后还未独立验证"
                 state == LearningState.VERIFIED -> "独立做对后的间隔回看"; item.reason == "不会" -> "你标注了收录原因：不会"; item.reason == "课堂重点" -> "你标注的课堂重点"; else -> "尚未评估，可选一次尝试" }
             val base = when(state) { LearningState.STUCK -> 90; LearningState.UNDERSTOOD -> 70; LearningState.VERIFIED -> 10; else -> if (item.reason == "不会") 80 else if (item.reason == "课堂重点") 45 else 30 }
             val repeated = if (state == LearningState.STUCK) events.takeLast(5).count { it.kind == EvidenceKind.STUCK } * 3 else 0
             val interval = ((time - (events.lastOrNull()?.time ?: item.createdAt)).coerceAtLeast(0) / 86_400_000).coerceAtMost(14).toInt()
-            ReviewChoice(item, reason, base + repeated + interval)
+            val weak = s.knowledgeLinks.filter { it.itemId == item.id }.mapNotNull { assessments[it.knowledgeId] }.firstOrNull { it.state == TopicState.CONSOLIDATE }
+            val profileReason = weak?.let { a -> "关联知识需巩固：${s.knowledgePoints.first { it.id == a.knowledgeId }.name}（${a.sampleCount}题证据）" }
+            ReviewChoice(item, profileReason ?: reason, base + repeated + interval + if (weak != null) 55 else 0)
         }.sortedWith(compareByDescending<ReviewChoice> { it.priority }.thenBy { it.item.id }).take((minutes / 5).coerceIn(1, 20))
     }
     fun evidenceSummary(s: Snapshot, since: Long, maxEvents: Int = 30, until: Long = Long.MAX_VALUE): List<LearningEvent> =
-        s.events.filter { it.time in since..until && !it.excluded && it.id !in s.preferences.suppressedEventIds }
+        s.events.filter { s.preferences.memoryEnabled && it.time in since..until && !it.excluded && it.id !in s.preferences.suppressedEventIds }
             .sortedByDescending { it.time }.take(maxEvents.coerceIn(1, 60))
 }
