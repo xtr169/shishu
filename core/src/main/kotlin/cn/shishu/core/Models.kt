@@ -23,12 +23,15 @@ fun now(): Long = System.currentTimeMillis()
     val archived: Boolean = false, val needsCheck: Boolean = false, val uncertainty: String = "",
     val generated: Boolean = false, val trainingGoal: String = "", val answer: String = "",
     val verification: String = "未核验", val deferredUntil: Long = 0, val originalText: String = "", val checkReport: String = "",
+    val collection: Collection = Collection.SAVED, val inputVersion: Long = 1,
 )
 @Serializable data class Media(val id: String = newId(), val file: String, val sha256: String, val size: Long, val mime: String)
 @Serializable data class ItemMedia(val itemId: String, val mediaId: String, val role: MediaRole = MediaRole.QUESTION)
 @Serializable data class LearningEvent(
     val id: String = newId(), val itemId: String, val kind: EvidenceKind, val detail: String,
     val time: Long = now(), val excluded: Boolean = false, val hintLevel: Int = 0,
+    val topicIds: List<String> = emptyList(), val origin: EvidenceOrigin = EvidenceOrigin.SELF_REPORT,
+    val analysisId: String? = null, val inputVersion: Long? = null,
 )
 @Serializable data class Memory(
     val id: String = newId(), val itemId: String, val text: String, val eventIds: List<String>,
@@ -56,17 +59,21 @@ fun now(): Long = System.currentTimeMillis()
     val memoryEnabled: Boolean = true, val tutoringStyle: String = "解释关键步骤怎么自然想到",
     val reviewMinutes: Int = 15, val suppressedEventIds: Set<String> = emptySet(),
     val contextEpoch: Long = 0,
+    val autoAnalysis: Boolean = false, val autoConsent: Boolean = false,
+    val importCollection: Collection = Collection.WRONG,
 )
 @Serializable data class ReviewSession(
     val id: String = newId(), val itemIds: List<String>, val minutes: Int, val topic: String,
     val createdAt: Long = now(), val completedIds: List<String> = emptyList(), val skippedIds: List<String> = emptyList(),
 )
 @Serializable data class Snapshot(
-    val schema: Int = 1, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
+    val schema: Int = 2, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
     val links: List<ItemMedia> = emptyList(), val events: List<LearningEvent> = emptyList(),
     val memories: List<Memory> = emptyList(), val messages: List<Message> = emptyList(),
     val jobs: List<ImportJob> = emptyList(), val providers: List<Provider> = emptyList(),
     val preferences: Preferences = Preferences(), val reviews: List<ReviewSession> = emptyList(),
+    val knowledgePoints: List<KnowledgePoint> = emptyList(), val knowledgeLinks: List<ItemKnowledgeLink> = emptyList(),
+    val analyses: List<ItemAnalysis> = emptyList(), val tasks: List<StudyTask> = emptyList(),
 )
 
 fun Snapshot.item(id: String): Item = items.firstOrNull { it.id == id } ?: error("题目不存在或已删除")

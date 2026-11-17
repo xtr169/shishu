@@ -1,0 +1,27 @@
+package cn.shishu.core
+
+import kotlinx.serialization.Serializable
+
+@Serializable enum class TaskStatus { WAITING_CONFIG, WAITING_NETWORK, QUEUED, RUNNING, INTERRUPTED, PAUSED, FAILED, CANCELLED, STALE, NEEDS_CONFIRMATION, COMPLETED }
+@Serializable enum class TaskStage { REQUEST, RESULT_SAVED, CHECK, APPLY, DONE }
+@Serializable data class StudyTask(
+    val id: String = newId(), val itemId: String? = null, val kind: TaskKind, val inputVersion: Long = 0,
+    val inputDigest: String = "", val contextEpoch: Long = 0, val automatic: Boolean = false,
+    val status: TaskStatus = TaskStatus.QUEUED, val stage: TaskStage = TaskStage.REQUEST,
+    val attempts: Int = 0, val maxAttempts: Int = 3, val error: String = "", val request: String = "",
+    val artifact: String = "", val checkArtifact: String = "", val responseId: String = newId(),
+    val createdAt: Long = now(), val updatedAt: Long = now(), val nextAttemptAt: Long = 0,
+    val lease: String = "", val generation: Int = 0,
+)
+@Serializable enum class ErrorCategory { CONCEPT, METHOD, REASONING, CALCULATION, READING }
+@Serializable enum class QuoteSource { STUDENT_WORK, STUDENT_REPORT, TEACHER_ANNOTATION, EXTRACTED_WORK }
+@Serializable data class ErrorCandidate(
+    val knowledge: String, val category: ErrorCategory, val quote: String, val explanation: String,
+    val source: QuoteSource = QuoteSource.STUDENT_WORK, val confidence: Confidence = Confidence.PENDING,
+)
+@Serializable data class ItemAnalysis(
+    val id: String = newId(), val itemId: String, val inputVersion: Long, val taskId: String,
+    val knowledgeIds: List<String> = emptyList(), val extractedWork: String = "", val extractedAnnotation: String = "",
+    val errors: List<ErrorCandidate> = emptyList(), val pendingReason: String = "尚缺过程、待补充",
+    val confidence: Confidence = Confidence.PENDING, val userEdited: Boolean = false, val updatedAt: Long = now(),
+)

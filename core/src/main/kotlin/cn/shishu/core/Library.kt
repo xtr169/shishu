@@ -6,7 +6,7 @@ import java.util.Locale
 data class SearchFilter(
     val query: String = "", val knowledge: String = "", val method: String = "", val source: String = "",
     val reason: String = "", val state: LearningState? = null, val since: Long = 0, val until: Long = Long.MAX_VALUE,
-    val kind: ItemKind? = null,
+    val kind: ItemKind? = null, val collection: Collection? = null,
 )
 fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).trim()
 fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.asSequence().filter { !it.archived }.filter { item ->
@@ -18,6 +18,7 @@ fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.a
         (filter.source.isBlank() || item.source == filter.source) &&
         (filter.reason.isBlank() || item.reason == filter.reason) &&
         (filter.kind == null || item.kind == filter.kind) &&
+        (filter.collection == null || item.collection == filter.collection) &&
         (filter.state == null || learningState(item.id) == filter.state) &&
         item.createdAt in filter.since..filter.until
 }.sortedByDescending { it.updatedAt }.toList()
@@ -25,8 +26,12 @@ fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.a
 fun Snapshot.saveItem(item: Item): Snapshot {
     require(item.title.isNotBlank() || item.text.isNotBlank() || links.any { it.itemId == item.id }) { "请输入题目、笔记或添加图片" }
     require(item.title.length <= 300 && item.text.length <= 60_000 && item.work.length <= 60_000 && item.annotation.length <= 30_000) { "文字超过单条资料限制" }
-    return copy(items = items.filterNot { it.id == item.id } + item.copy(updatedAt = now(),
-        originalText = item.originalText.ifEmpty { items.find { it.id == item.id }?.let { prior -> prior.originalText.ifEmpty { prior.text } } ?: item.text }))
+    val old = items.find { it.id == item.id }
+    val changed = old != null && listOf(old.title, old.text, old.work, old.annotation, old.collection, old.knowledge, old.methods, old.kind) !=
+        listOf(item.title, item.text, item.work, item.annotation, item.collection, item.knowledge, item.methods, item.kind)
+    return Knowledge.sync(copy(items = items.filterNot { it.id == item.id } + item.copy(updatedAt = now(),
+        inputVersion = if (changed) old!!.inputVersion + 1 else old?.inputVersion ?: 1,
+        originalText = item.originalText.ifEmpty { old?.let { prior -> prior.originalText.ifEmpty { prior.text } } ?: item.text })), item.id, EvidenceOrigin.USER_CORRECTION)
 }
 
 /** Archive originals so split/merge provenance always remains inspectable. */
@@ -47,7 +52,7 @@ fun Snapshot.merge(ids: List<String>, title: String): Snapshot {
     val combined = Item(title = title.ifBlank { originals.first().title }, kind = originals.first().kind,
         text = originals.joinToString("\n\n") { it.text }, work = originals.map { it.work }.filter { it.isNotBlank() }.joinToString("\n\n"),
         annotation = originals.map { it.annotation }.filter { it.isNotBlank() }.joinToString("\n\n"),
-        source = originals.first().source, reason = originals.first().reason,
+        source = originals.first().source, reason = originals.first().reason, collection = originals.first().collection,
         knowledge = originals.flatMap { it.knowledge }.distinct(), methods = originals.flatMap { it.methods }.distinct(),
         sourceIds = ids.distinct(), needsCheck = originals.any { it.needsCheck })
     return copy(items = items.map { if (it.id in ids) it.copy(archived = true) else it } + combined,
@@ -63,5 +68,7 @@ fun Snapshot.deleteItem(id: String): Snapshot {
         messages = messages.filterNot { it.itemId == id }.map { it.copy(citations = it.citations - id, status = if (id in it.citations) "来源已删除，历史内容已失效" else it.status) },
         jobs = jobs.filterNot { it.itemId == id }, reviews = reviews.map { it.copy(itemIds = it.itemIds - id,
             completedIds = it.completedIds - id, skippedIds = it.skippedIds - id) },
-        preferences = preferences.copy(suppressedEventIds = preferences.suppressedEventIds - eventIds, contextEpoch = now()))
+        knowledgeLinks = knowledgeLinks.filterNot { it.itemId == id }, analyses = analyses.filterNot { it.itemId == id },
+        tasks = tasks.filterNot { it.itemId == id },
+        preferences = preferences.copy(suppressedEventIds = preferences.suppressedEventIds - eventIds, contextEpoch = maxOf(now(), preferences.contextEpoch + 1)))
 }

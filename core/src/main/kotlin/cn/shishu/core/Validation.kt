@@ -7,10 +7,25 @@ object Validation {
         return values.toSet()
     }
     fun snapshot(s: Snapshot) {
-        require(s.schema == 1) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        require(s.schema == 2) { "不支持的数据版本 ${s.schema}，请先升级应用" }
         val items = ids(s.items.map { it.id }); val media = ids(s.media.map { it.id })
         val events = ids(s.events.map { it.id }); ids(s.memories.map { it.id }); ids(s.messages.map { it.id })
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
+        val topics = ids(s.knowledgePoints.map { it.id }); val analyses = ids(s.analyses.map { it.id }); ids(s.tasks.map { it.id })
+        require(s.items.all { it.inputVersion >= 1 }) { "资料版本非法" }
+        require(s.knowledgePoints.all { p -> p.name.length in 1..60 && p.chapter.length <= 100 && p.aliases.size <= 30 && p.aliases.all { it.length in 1..60 } &&
+            (p.parentId == null || p.parentId in topics && p.parentId != p.id) && listOf(p.concept, p.conditions, p.methods, p.pitfalls).all { it.length <= 12000 } && p.source.length <= 1000 }) { "知识内容或父级非法" }
+        val topicMap = s.knowledgePoints.associateBy { it.id }
+        s.knowledgePoints.forEach { p -> var parent = p.parentId; val seen = mutableSetOf(p.id)
+            while (parent != null) { require(seen.add(parent) && seen.size < 100) { "知识父级循环或过深" }; parent = topicMap[parent]?.parentId }
+        }
+        require(s.knowledgeLinks.size <= 80_000 && s.knowledgeLinks.map { Triple(it.itemId, it.knowledgeId, it.role) }.distinct().size == s.knowledgeLinks.size &&
+            s.knowledgeLinks.all { it.itemId in items && it.knowledgeId in topics }) { "知识关联无效" }
+        require(s.analyses.all { it.itemId in items && it.inputVersion >= 1 && it.knowledgeIds.all(topics::contains) && it.errors.size <= 20 &&
+            it.extractedWork.length <= 60000 && it.extractedAnnotation.length <= 30000 && it.pendingReason.length <= 3000 &&
+            it.errors.all { e -> e.quote.length in 1..2000 && e.explanation.length in 1..2000 && e.knowledge.length in 1..60 } }) { "分析证据非法" }
+        require(s.tasks.all { (it.itemId == null || it.itemId in items) && it.attempts in 0..it.maxAttempts && it.maxAttempts in 1..3 &&
+            it.artifact.length <= 200_000 && it.checkArtifact.length <= 80_000 && it.request.length <= 6000 && it.error.length <= 2000 && it.generation >= 0 }) { "后台任务非法" }
         require(s.items.all { i -> i.sourceIds.all { it in items && it != i.id } && i.relatedIds.all { it in items && it != i.id } &&
             i.sourceIds.size <= 100 && i.relatedIds.size <= 200 && i.knowledge.size <= 20 && i.methods.size <= 20 && (i.knowledge + i.methods).all { it.length in 1..60 } &&
             i.title.length <= 300 && i.text.length <= 60_000 && i.originalText.length <= 60_000 && i.checkReport.length <= 8000 && i.work.length <= 60_000 && i.annotation.length <= 30_000 && i.answer.length <= 60_000 }) { "题目内容或来源引用非法" }
@@ -28,7 +43,8 @@ object Validation {
             m.file.matches(Regex("[a-f0-9-]{36}\\.(jpg|png|webp)")) && m.size in 1..25L * 1024 * 1024 &&
                 m.sha256.matches(Regex("[a-f0-9]{64}")) && m.mime in setOf("image/jpeg", "image/png", "image/webp")
         }) { "附件路径、大小或摘要非法" }
-        require(s.events.all { it.itemId in items && it.detail.length <= 6000 && it.hintLevel in 0..10 }) { "学习事件引用非法" }
+        require(s.events.all { it.itemId in items && it.detail.length <= 6000 && it.hintLevel in 0..10 && it.topicIds.size <= 20 &&
+            it.topicIds.all(topics::contains) && (it.analysisId == null || it.analysisId in analyses) }) { "学习事件引用非法" }
         require(s.memories.all { m -> m.itemId in items && m.eventIds.isNotEmpty() && m.eventIds.size <= 20 &&
             m.eventIds.all { id -> id in events && s.events.any { it.id == id && it.itemId == m.itemId && !it.excluded } } && m.text.length <= 2000
         }) { "记忆缺少有效证据" }

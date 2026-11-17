@@ -11,7 +11,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 @Serializable data class BackupEntry(val size: Long, val sha256: String)
-@Serializable data class BackupManifest(val format: Int = 1, val schema: Int = 1, val entries: Map<String, BackupEntry>)
+@Serializable data class BackupManifest(val format: Int = 1, val schema: Int = 2, val entries: Map<String, BackupEntry>)
 data class StagedBackup(val snapshot: Snapshot, val directory: File) : Closeable { override fun close() { directory.deleteRecursively() } }
 
 object Backup {
@@ -38,7 +38,7 @@ object Backup {
             total += file.length(); require(total <= MAX_TOTAL) { "备份超过 256 MB 首版限制" }
             entries["media/${media.file}"] = BackupEntry(media.size, media.sha256)
         }
-        val manifest = codec.encodeToString(BackupManifest(entries = entries)).toByteArray()
+        val manifest = codec.encodeToString(BackupManifest(schema = s.schema, entries = entries)).toByteArray()
         require(manifest.size <= MAX_METADATA && total + manifest.size <= MAX_TOTAL) { "备份包含清单后的大小超过安全限制" }
         ZipOutputStream(BufferedOutputStream(LimitedOutputStream(output))).use { zip ->
             fun bytes(name: String, value: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(value); zip.closeEntry() }
@@ -70,14 +70,16 @@ object Backup {
             }
             require(seen.containsAll(listOf("manifest.json", "data.json"))) { "备份缺少清单或数据文件" }
             val manifest = codec.decodeFromString<BackupManifest>(File(temp, "manifest.json").readText())
-            require(manifest.format == 1 && manifest.schema == 1) { "不支持此备份版本，请先升级应用" }
+            require(manifest.format == 1 && manifest.schema in 1..2) { "不支持此备份版本，请先升级应用" }
             require(manifest.entries.keys + "manifest.json" == seen) { "清单与归档文件不一致" }
             manifest.entries.forEach { (name, expected) ->
                 require(validName(name) && name != "manifest.json" && expected.size >= 0 && expected.sha256.matches(Regex("[a-f0-9]{64}"))) { "备份清单非法" }
                 val file = File(temp, name)
                 require(file.length() == expected.size && sha(file) == expected.sha256) { "备份校验失败，原资料不会被覆盖" }
             }
-            val s = codec.decodeFromString<Snapshot>(File(temp, "data.json").readText())
+            val original = codec.decodeFromString<Snapshot>(File(temp, "data.json").readText())
+            require(original.schema == manifest.schema) { "清单与数据版本不一致" }
+            val s = Migrations.upgrade(original)
             Validation.snapshot(s)
             s.providers.forEach { ProtocolAdapter.base(it); ProtocolAdapter.validate(it) }
             val mediaNames = s.media.map { "media/${it.file}" }.toSet()

@@ -12,5 +12,13 @@ data class StoredRecord(val type: String, val id: String, val owner: String?, va
     @Query("DELETE FROM records") suspend fun clear()
 }
 
-@Database(entities = [StoredRecord::class], version = 1, exportSchema = true)
-abstract class StudyDatabase : RoomDatabase() { abstract fun records(): StudyDao }
+@Database(entities = [StoredRecord::class], version = 2, exportSchema = true)
+abstract class StudyDatabase : RoomDatabase() {
+    abstract fun records(): StudyDao
+    companion object {
+        // Physical records schema is unchanged. Logical payload migration runs atomically at initialize.
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+        }
+    }
+}

@@ -19,7 +19,7 @@ import java.io.File
 import java.security.MessageDigest
 
 class StudyRepository(val context: Context) {
-    private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").build()
+    private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").addMigrations(StudyDatabase.MIGRATION_1_2).build()
     private val mutex = Mutex()
     private val mutable = MutableStateFlow(Snapshot())
     val state = mutable.asStateFlow()
@@ -27,6 +27,7 @@ class StudyRepository(val context: Context) {
     var ready = false; private set
 
     suspend fun initialize() = withContext(Dispatchers.IO) { mutex.withLock {
+        if (ready) return@withLock
         val loaded = decode(db.records().all())
         val recovered = loaded.copy(messages = loaded.messages.map { if (it.status == "进行中") it.copy(status = "上次请求中断，可重新发送", text = it.text.ifBlank { "未收到完整回应" }) else it }, jobs = loaded.jobs.map {
             if (it.state == JobState.RUNNING) it.copy(state = JobState.FAILED, error = "上次整理中断，原图已保存，可重试") else it
@@ -132,26 +133,6 @@ class StudyRepository(val context: Context) {
         bytes
     } }
 
-    private fun encode(s: Snapshot): List<StoredRecord> = buildList {
-        s.items.forEach { add(StoredRecord("item", it.id, null, codec.encodeToString(it))) }
-        s.media.forEach { add(StoredRecord("media", it.id, null, codec.encodeToString(it))) }
-        s.links.forEach { add(StoredRecord("link", "${it.itemId}/${it.mediaId}/${it.role}", it.itemId, codec.encodeToString(it))) }
-        s.events.forEach { add(StoredRecord("event", it.id, it.itemId, codec.encodeToString(it))) }
-        s.memories.forEach { add(StoredRecord("memory", it.id, it.itemId, codec.encodeToString(it))) }
-        s.messages.forEach { add(StoredRecord("message", it.id, it.itemId, codec.encodeToString(it))) }
-        s.jobs.forEach { add(StoredRecord("job", it.id, it.itemId, codec.encodeToString(it))) }
-        s.providers.forEach { add(StoredRecord("provider", it.id, null, codec.encodeToString(it))) }
-        s.reviews.forEach { add(StoredRecord("review", it.id, null, codec.encodeToString(it))) }
-        add(StoredRecord("preferences", "settings", null, codec.encodeToString(s.preferences)))
-    }
-    private fun decode(rows: List<StoredRecord>): Snapshot {
-        fun payloads(type: String) = rows.filter { it.type == type }.map { it.payload }
-        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences") }) { "未知数据库记录版本" }
-        return Snapshot(items = payloads("item").map { codec.decodeFromString(it) }, media = payloads("media").map { codec.decodeFromString(it) },
-            links = payloads("link").map { codec.decodeFromString(it) }, events = payloads("event").map { codec.decodeFromString(it) },
-            memories = payloads("memory").map { codec.decodeFromString(it) }, messages = payloads("message").map { codec.decodeFromString(it) },
-            jobs = payloads("job").map { codec.decodeFromString(it) }, providers = payloads("provider").map { codec.decodeFromString(it) },
-            reviews = payloads("review").map { codec.decodeFromString(it) },
-            preferences = payloads("preferences").firstOrNull()?.let { codec.decodeFromString(it) } ?: Preferences())
-    }
+    private fun encode(s: Snapshot): List<StoredRecord> = RecordCodec.encode(s).map { StoredRecord(it.type, it.id, it.owner, it.payload) }
+    private fun decode(rows: List<StoredRecord>): Snapshot = RecordCodec.decode(rows.map { LogicalRecord(it.type, it.id, it.owner, it.payload) })
 }

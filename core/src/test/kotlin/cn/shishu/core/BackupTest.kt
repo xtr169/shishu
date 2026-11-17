@@ -53,7 +53,7 @@ class BackupTest {
         }
     }
     @Test fun invalidVersionAndDuplicateRecordIdsAreRejectedEvenWithValidDigest() = fixture { root, state, bytes ->
-        val invalids = listOf(state.copy(schema = 2), state.copy(items = state.items + state.items.single()),
+        val invalids = listOf(state.copy(schema = 3), state.copy(items = state.items + state.items.single()),
             state.copy(links = listOf(ItemMedia(newId(), state.media.single().id))))
         for (invalid in invalids) {
             val contents = entries(bytes); val data = codec.encodeToString(invalid).toByteArray()
