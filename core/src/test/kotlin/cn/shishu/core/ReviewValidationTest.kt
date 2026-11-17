@@ -1,6 +1,7 @@
 package cn.shishu.core
 
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 import org.junit.Assert.*
 import org.junit.Test
 import cn.shishu.core.ReviewDialogueTest.Companion.fixture
@@ -109,4 +110,18 @@ class ReviewValidationTest {
         val renewed = Dialogues.renew(restored, d.id)
         assertTrue(Dialogues.current(renewed, renewed.dialogues.single())); assertTrue(renewed.dialogues.single().edits.isEmpty())
     }
+    @Test fun originalAmbiguityAndStableAnalysisProvenanceSurviveAndAreValidated() {
+        val base = fixture(); val task = base.tasks.single()
+        val proposal = codec.decodeFromString<AnalysisProposal>(task.artifact)
+        val input = base.copy(dialogues = emptyList(), tasks = listOf(task.copy(artifact = codec.encodeToString(proposal.copy(
+            items = proposal.items.map { it.copy(uncertainty = "第二行字符不清，不能猜测") } )))))
+        var s = Dialogues.open(input, input.items.single().id, taskId = task.id); val d = s.dialogues.single()
+        assertTrue(d.sourceNotes.single().contains("第二行字符不清"))
+        s = Dialogues.send(Dialogues.draft(s, d.id, "继续核对"), d.id)
+        assertTrue(Dialogues.context(s, s.tasks.last()).contains("第二行字符不清"))
+        val invalid = s.copy(analyses = listOf(ItemAnalysis(itemId = d.itemId, inputVersion = 1, taskId = task.id,
+            sourceItemId = newId(), sourceVersion = 1)))
+        assertThrows(IllegalArgumentException::class.java) { Validation.snapshot(invalid) }
+    }
+
 }

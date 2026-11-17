@@ -36,6 +36,7 @@ import java.io.File
     val notice by vm.notice.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf("home") }
     var itemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var dialogueId by rememberSaveable { mutableStateOf<String?>(null) }
     var knowledgeId by rememberSaveable { mutableStateOf<String?>(null) }
     val openTasks by vm.openTasks.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf("home") }
@@ -81,16 +82,18 @@ import java.io.File
         when(page) {
             "crop" -> page = "capture"
             "capture" -> finish()
-            else -> page = when { page in listOf("memory", "data", "tasks") -> "settings"; page == "knowledgeDetail" -> "knowledge"; page == "chat" && itemId != null -> "detail"; else -> tab }
+            else -> page = when { page in listOf("memory", "data", "tasks") -> "settings"; page == "knowledgeDetail" -> "knowledge"; page in listOf("chat", "dialogue") && itemId != null -> "detail"; else -> tab }
         }
     }
     LaunchedEffect(openTasks) { if (openTasks) { if (page !in listOf("capture", "crop")) page = "tasks"; vm.openTasks.value = false } }
     BackHandler(page !in listOf("home", "library", "knowledge", "review")) { back() }
     LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value = null } }
-    CompositionLocalProvider(LocalLibrary provides projection) { StudyTheme(snapshot.preferences) {
+    CompositionLocalProvider(LocalLibrary provides projection, LocalOpenReview provides { target, task, analysis ->
+        vm.openReview(target, task, analysis) { id -> dialogueId = id; itemId = target; page = "dialogue" }
+    }) { StudyTheme(snapshot.preferences) {
         val reduced = LocalReduceMotion.current
         Scaffold(containerColor = MaterialTheme.colorScheme.background,
-            topBar = { TopAppBar(title = { Text(when(page) { "home" -> "拾数"; "library" -> "我的题库"; "review" -> "此刻复习"; "knowledge" -> "知识地图"; "knowledgeDetail" -> "知识详情"; "tasks" -> "后台任务"; "detail" -> "学习资料"; "capture" -> "收录草稿"; "crop" -> "裁剪图片"; "chat" -> "学习助手"; "memory" -> "学习记忆"; "data" -> "数据与备份"; else -> "设置" }) },
+            topBar = { TopAppBar(title = { Text(when(page) { "home" -> "拾数"; "library" -> "我的题库"; "review" -> "此刻复习"; "knowledge" -> "知识地图"; "knowledgeDetail" -> "知识详情"; "tasks" -> "后台任务"; "detail" -> "学习资料"; "capture" -> "收录草稿"; "crop" -> "裁剪图片"; "chat" -> "学习助手"; "dialogue" -> "和AI核对"; "memory" -> "学习记忆"; "data" -> "数据与备份"; else -> "设置" }) },
                 navigationIcon = { if (page !in listOf("home", "library", "knowledge", "review")) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = { IconButton({ page = "tasks" }, enabled = page !in listOf("capture", "crop")) { Icon(Icons.Outlined.CloudSync, "后台任务") }; IconButton({ page = "settings" }, enabled = page !in listOf("capture", "crop")) { Icon(Icons.Default.Settings, "设置") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
@@ -126,6 +129,7 @@ import java.io.File
                         } } } ?: Page { Text("图片处理已完成，返回收录页查看。"); TextButton({ page = "capture" }) { Text("返回收录") } }
 
                         "review" -> ReviewScreen(vm, snapshot, open)
+                        "dialogue" -> dialogueId?.let { ReviewScreen(vm, snapshot, it, open) }
                         "chat" -> ChatScreen(vm, snapshot, itemId, open)
                         "settings" -> SettingsScreen(vm, snapshot, { page = "memory" }, { page = "data" }, { page = "tasks" })
                         "memory" -> MemoryScreen(vm, snapshot, open)

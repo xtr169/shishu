@@ -74,6 +74,7 @@ class ReviewDialogueTest {
         val other = s.events.first { it.id == errors[1].eventId }
         s = applyFields(s, listOf(errors[0].id), ReviewState.REJECTED)
         assertEquals(listOf(other.id, manual.id).toSet(), s.evidenceEvents().map { it.id }.toSet())
+        assertEquals(other, s.events.first { it.id == other.id })
         assertEquals(manual, s.events.first { it.id == manual.id }); assertEquals(1, s.analyses.single().errors.size)
         assertEquals(ReviewState.PENDING, s.dialogues.single().fields.first { it.id == errors[1].id }.applied)
     }

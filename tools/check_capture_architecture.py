@@ -12,7 +12,7 @@ images = (app / 'background/TaskImages.kt').read_text()
 repo = (app / 'data/StudyRepository.kt').read_text()
 assert 'Captures.blocked' in queue and 'WAITING_CAPTURE' in queue
 assert 'ImagePayloads.encode' in images and 'BitmapFactory' not in images
-assert worker.count('TaskImages.imageData') == 2  # organization and all vision tutoring/retries
+assert worker.count('TaskImages.imageData') == 3  # organization, review, and all vision tutoring/retries
 assert 'ImageInputs.fullText' in worker
 assert 'Captures.finish' in vm and 'Channel<suspend () -> Unit>' in vm
 assert 'application.scope.launch' in vm

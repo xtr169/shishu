@@ -62,14 +62,16 @@ object Dialogues {
             p.segments.forEach { segment -> field(ReviewKind.SEGMENT, segment.problemIndex, "segment:${segment.id}", ReviewValue(segment = segment), segment.userEdited) }
             p.errors.forEachIndexed { index, error ->
                 val part = error.problemIndex ?: if (p.items.size == 1) 0 else null
-                val eid = a?.errorEventIds?.getOrNull(index) ?: stable("analysis:$sourceTask:${if (part != null) targets[part].itemId else itemId}:$index")
+                val eventItem = part?.let { targets[it].itemId } ?: itemId
+                val eid = a?.errorEventIds?.getOrNull(index) ?: stable("analysis:$sourceTask:$eventItem:$index")
                 field(ReviewKind.ERROR, part, "error:$index", ReviewValue(error = error.copy(problemIndex = part)),
                     event = eid, active = s.events.any { it.id == eid && it.origin == EvidenceOrigin.AI_INFERENCE && !it.excluded })
             }
         }
         val d = ReviewDialogue(itemId = itemId, sourceTaskId = sourceTask, sourceAnalysisId = a?.id,
             inputVersion = item.inputVersion, inputDigest = TaskQueue.digest(s, itemId), contextEpoch = s.preferences.contextEpoch,
-            images = images(s, itemId), targets = targets, fields = fields)
+            images = images(s, itemId), targets = targets, fields = fields,
+            sourceNotes = p.items.mapIndexedNotNull { index, part -> part.uncertainty.takeIf { it.isNotBlank() }?.let { "第${index+1}题：$it" } } + listOfNotNull(a?.pendingReason?.takeIf { it.isNotBlank() }))
         validate(d, s)
         return put(s, d)
     }
@@ -182,7 +184,7 @@ object Dialogues {
         }
     }
     fun validate(d: ReviewDialogue, s: Snapshot) {
-        require(d.inputVersion >= 1 && d.revision >= 1 && d.draft.length <= 6000 && d.invalidReason.length <= 1000 && d.targets.size in 1..12 &&
+        require(d.inputVersion >= 1 && d.revision >= 1 && d.draft.length <= 6000 && d.invalidReason.length <= 1000 && d.sourceNotes.size <= 13 && d.sourceNotes.all { it.length <= 3010 } && d.targets.size in 1..12 &&
             d.targets.all { it.version == null || it.version >= 1 } && d.targets.map { it.problem } == d.targets.indices.toList() && d.targets.map { it.itemId }.distinct().size == d.targets.size &&
             d.fields.size in 1..800 && d.fields.map { it.id }.distinct().size == d.fields.size && d.edits.size <= 100 &&
             d.edits.map { it.change.fieldId }.distinct().size == d.edits.size && d.applications.size <= 1000 &&

@@ -1,5 +1,7 @@
 # 构建记录
 
+当前发布约束：默认交付0.4.0 debug。用户报告0.3.0 optimized启动即崩溃，原因未明；本轮optimized只构建/保存诊断产物，暂停推荐使用。以下历史构建通过记录不证明该运行故障已修复。
+
 ## 标准 SDK 环境
 JDK 17，Android SDK platform 34 与 build-tools 34.0.0。设置 `ANDROID_HOME` 或未跟踪的 `local.properties` 后运行 `tools/build.sh :core:test :app:assembleDebug`。脚本使用 Bash；打包检查还需 Python3，并将 SDK 的 `build-tools/34.0.0` 加入 PATH，以提供 aapt2/apksigner/zipalign（本次 ARM 宿主直接使用已安装的原生命令）。Windows 可在适合本机 SDK 的 Bash 环境使用脚本，或先用 keytool 在 `.toolchain/debug.keystore` 创建 alias=androiddebugkey、密码=android 的开发签名，再执行 `gradlew.bat :core:test :app:assembleDebug`。
 
@@ -52,3 +54,7 @@ tools/package_optimized.sh --existing
 当前R8为minSdk26生成AppComponentFactory、ServiceStartNotAllowedException、ForegroundServiceStartNotAllowedException三个API兼容桩。检查器仅放行这三个符合精确synthetic flags、无字段/静态值、预期父类/接口、唯一合成静态初始化器、字节码仅new/调用构造/throw NoClassDefFoundError且有mapping合成标记的类（最后一个仅实现Parcelable）。其他SDK/Java类、sqlite-jdbc、LiveSmoke仍禁止。`test_apk_guards.py`对真实DEX的内存副本作15项反向检查，不更改APK。优化mapping压缩保存在dist，便于后续设备诊断。
 
 JVM测试与DEX保留规则不等同R8后Android Room/序列化/WorkManager实际运行；未做任何设备冒烟或安装。APK文件较小不证明滑动帧率。合成大库/Perfetto方法见PERFORMANCE.md，完整实际结果见ITERATION_04_REPORT.md。
+
+## 第五轮0.4.0
+
+沿用相同工具链和双构建命令，versionCode5，仍是cn.shishu.study及原debug测试签名。打包脚本和APK检查器统一更新到dist/0.4.0，检验12个提示词、核对领域序列化器及原15项DEX负向守卫。所有旧APK（含0.3.0双包及最早根目录副本）逐一核对保存摘要/签名，不覆盖旧产物。新增check_dialogue_architecture.py检查任务/裁剪/独立应用/UI/schema4接线；此静态检查不代替设备验证。最终命令、结果与产物摘要见ITERATION_05_REPORT.md。

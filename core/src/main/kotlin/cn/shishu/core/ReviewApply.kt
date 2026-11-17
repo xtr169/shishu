@@ -107,7 +107,7 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
             if (active) supportedErrors += f.id
             if (active && (s.preferences.memoryEnabled || old != null)) {
                 val event = LearningEvent(id = eventId, itemId = item.id, kind = EvidenceKind.STUCK,
-                    detail = "AI归因 · 经局部核对 · ${e.category}：${e.explanation}\n依据：${e.quote}", time = old?.time ?: d.createdAt,
+                    detail = if (old != null && f.id !in fieldIds) old.detail else "AI归因 · 用户逐项认可 · ${e.category}：${e.explanation}\n依据：${e.quote}", time = old?.time ?: d.createdAt,
                     topicIds = listOf(requireNotNull(topic).id), origin = EvidenceOrigin.AI_INFERENCE, analysisId = analysis.id, inputVersion = item.inputVersion)
                 if (event != old) touchedEvents += eventId
                 next = next.copy(events = next.events.filterNot { it.id == eventId } + event)

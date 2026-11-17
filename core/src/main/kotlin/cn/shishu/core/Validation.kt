@@ -35,6 +35,8 @@ object Validation {
             l.crop?.let(CropGeometry::validate); segments(l.segments, l.mediaId)
         }
         s.analyses.forEach { a -> segments(a.segments)
+            require((a.sourceItemId == null && a.sourceVersion == null || a.sourceItemId in items && (a.sourceVersion ?: 0) >= 1) &&
+                (a.errorEventIds.isEmpty() || a.errorEventIds.size == a.errors.size && a.errorEventIds.distinct().size == a.errorEventIds.size && a.errorEventIds.all { idPattern.matches(it) })) { "分析来源版本或稳定事件ID无效" }
             require(a.imageSources.all { it.mediaId in media && it.effectiveMediaId in media && it.cropVersion >= 0 }) { "分析图片来源缺失" }
         }
         val mediaById = s.media.associateBy { it.id }

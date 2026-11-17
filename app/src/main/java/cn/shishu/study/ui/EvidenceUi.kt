@@ -47,7 +47,8 @@ import cn.shishu.study.StudyViewModel
 }
 
 @Composable fun AnalysisPanel(vm: StudyViewModel, s: Snapshot, item: Item, tasks: () -> Unit) {
-    val analysis = s.analyses.lastOrNull { it.itemId == item.id && it.inputVersion == item.inputVersion }
+    val openReview = LocalOpenReview.current
+    val analysis = s.analyses.lastOrNull { it.itemId == item.id && it.inputVersion == item.inputVersion && it.sourceCurrent(s) }
     val task = s.tasks.filter { it.itemId == item.id && it.kind == TaskKind.ORGANIZE }.maxByOrNull { it.createdAt }
     var correction by remember { mutableStateOf(false) }; var reason by remember { mutableStateOf("") }
     SheetCard("知识识别与错因") {
@@ -60,6 +61,7 @@ import cn.shishu.study.StudyViewModel
                 HorizontalDivider()
                 Text("${error.category.label()} · ${error.knowledge}", style = MaterialTheme.typography.titleSmall)
                 Text("原文依据：${error.quote}")
+                if (error.confidence == Confidence.PENDING) Text("待核验 · 不作为新的有效错误证据", color = MaterialTheme.colorScheme.tertiary)
                 Text("AI 推断：${error.explanation}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (analysis.segments.isNotEmpty()) ExpandSection("图片角色与来源", "同图可含多个片段，人工修订请进入编辑") {
@@ -73,10 +75,12 @@ import cn.shishu.study.StudyViewModel
                 } }
             if (analysis.extractedWork.isNotBlank()) ExpandSection("提取的学生过程", "请对照原图核验") { MathText(analysis.extractedWork) }
             if (analysis.extractedAnnotation.isNotBlank()) ExpandSection("提取的批注", "不作为学生原始错误") { MathText(analysis.extractedAnnotation) }
+            Button({ openReview(item.id, null, analysis.id) }) { Text("和AI核对 / 局部修订") }
             TextButton({ correction = true }) { Text("修订：这些归因不成立") }
         }
         Row {
             if (task == null || task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.ai.analyze(item.id) }) { Text("整理 / 重新分析") }
+            if (task?.status == TaskStatus.NEEDS_CONFIRMATION) TextButton({ openReview(item.id, task.id, null) }) { Text("和AI核对待确认结果") }
             TextButton(tasks) { Text(if (task?.status == TaskStatus.NEEDS_CONFIRMATION) "预览并确认结果" else "查看后台任务") }
         }
         if (s.analyses.any { it.itemId == item.id && it.inputVersion != item.inputVersion })

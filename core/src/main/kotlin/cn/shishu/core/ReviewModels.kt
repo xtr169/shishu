@@ -28,6 +28,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class ReviewDialogue(
     val id: String = newId(), val itemId: String, val sourceTaskId: String, val sourceAnalysisId: String? = null,
     val inputVersion: Long, val inputDigest: String, val contextEpoch: Long, val images: List<ImageSource>,
+    val sourceNotes: List<String> = emptyList(),
     val revision: Long = 1, val invalidReason: String = "", val targets: List<ReviewTarget>, val fields: List<ReviewField>,
     val edits: List<ReviewEdit> = emptyList(), val unresolved: List<String> = emptyList(), val draft: String = "",
     val applications: List<ReviewApplication> = emptyList(), val createdAt: Long = now(),

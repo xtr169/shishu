@@ -187,3 +187,12 @@
 - 实际执行：i05-core-first.log首次156测试中5个schema版本预期失败；修改仅为BackupTest未来4→5，KnowledgeMigrationTest期望3→4/未来4→5，CaptureMigrationTest及CropPayloadBackupTest迁移期望3→4，旧安全断言保留。i05-domain.log一次测试编译因Companion通配导入失败，已改显式导入。
 - i05-domain-tests.log：183测试通过；i05-dialogue-ui.log：183测试与Android编译成功（2m7s）；i05-scope-regression.log：187测试与编译成功（2m7s）；i05-phase1-final.log成功（2m4s）；最后i05-phase1-ready.log执行tools/build.sh :core:test :app:compileDebugKotlin成功（2m21s），188 tests / 0 failures / 0 errors / 0 skipped（旧156+新增32）。
 - 新测试包括真实本地HTTP双协议、多轮持久任务/保存阶段/确认回写到评估与复习、有效裁剪PNG载荷、非法补丁/断流/取消/恢复、SQLite重开、备份与旧schema迁移、删除/归属移动/排除/记忆关闭、幂等及消息不重建索引。源码隐私扫描与三项静态架构检查通过。设备Room迁移/生命周期、真实数学与识图质量未验。下一阶段提交原生UI并运行双APK/Lint交付。
+
+### I05-3 原生逐项核对UI与恢复续跑
+- 核心阶段提交48fa84d。待核对任务与已归档分析接入独立“和AI核对”页面：自由反馈、正确/有误/不确定、离线手动编辑、旧值→新值/来源、冲突解锁、明确选中范围确认应用、会话草稿/取消/原文/应用历史。动态行使用Lazy/stable key/contentType和后台投影，长文继续离线分页。旧整份确认按钮移除；清晰普通整理自动应用、图片错因/低置信/多题/归属不明需确认的原门槛没有放宽。
+- 补齐原候选歧义说明与备份中分析来源/稳定事件ID验证；局部修改保持未涉及旧AI事件全文，不给未核对项贴“已认可”标签。新增歧义/来源用例及无关事件完全不变断言。
+- i05-delivery.log实际完成中间188测试、performanceFixture、双assemble与双Lint（10m18s）：debug 0错误/9条GradleDependency提示，optimized 0错误/1条UnusedAttribute提示。中间两包结构检查、optimized15项守卫通过；它们不是最终交付。
+- i05-release-final.log在最终源码的189测试及performanceFixture成功后，于Android构建阶段被用户误停宿主命令8aad8d07，无BUILD SUCCESSFUL，未打包到dist/0.4.0。用户明确恢复后，从同一会话/分支及全部未提交改动续跑；没有重建/回退/清理用户改动，原codex-v5和构建日志保留。
+- 续跑使用独立i05-resume1-final.log：tools/build.sh :core:test --rerun :core:performanceFixture :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized。提交本阶段时，重新执行的189 tests / 0 failures/errors/skipped、performanceFixture与assembleDebug已完成；optimized和Lint仍在继续，结果补记交付阶段。三项静态架构检查、源码隐私检查与git diff --check通过。
+- 版本/设置文字/检查器/打包路径统一0.4.0/code5，提示词2026-11-v4。用户追加的发布约束已落到安装/构建/性能说明及优化包打包标记：0.3.0 optimized启动即崩溃、debug正常是已知设备报告，根因未明；本轮不修复，0.4.0 debug为默认交付，optimized仅诊断保留、未经设备复测、暂停推荐使用。保留全部旧APK/mapping，不拿编译/DEX守卫声称故障修复。
+- 本轮完成后停止；排队的优化包故障修复、通用兼容专项和小方法数值掌握/记忆曲线均未开工。接下来只完成本轮最终双构建检查、签名/隐私/旧包保全、报告与交付提交。

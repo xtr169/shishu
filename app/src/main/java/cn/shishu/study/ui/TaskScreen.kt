@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun TaskScreen(vm: StudyViewModel, s: Snapshot, openItem: (String) -> Unit) {
+    val openReview = LocalOpenReview.current
     var showFinished by remember { mutableStateOf(false) }
     val tasks = backgroundValue(emptyList<StudyTask>(), s.tasks, showFinished) { s.tasks.filter { showFinished || it.status !in TaskQueue.terminal }.sortedByDescending { it.createdAt } }
     val messages = remember(s.messages) { s.messages.associateBy { it.id } }
@@ -57,15 +58,11 @@ import kotlinx.coroutines.delay
                 if (task.status == TaskStatus.RUNNING) { LinearProgressIndicator(Modifier.fillMaxWidth()); TaskWaiting(task) }
                 if (task.error.isNotBlank()) Text(task.error, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (task.status == TaskStatus.NEEDS_CONFIRMATION) {
-                    val p = remember(task.artifact) { runCatching { AnalysisPipeline.parse(task.artifact) }.getOrNull() }
-                    p?.let { preview ->
-                        Text("请核对题干、学生原始过程与教师批注。多题确认后会拆分，原始页面保留。", style = MaterialTheme.typography.bodySmall)
-                        preview.items.forEach { Text(it.title, style = MaterialTheme.typography.titleMedium); MathText(it.text); if (it.uncertainty.isNotBlank()) Text("待核验：${it.uncertainty}") }
-                        if (preview.extractedWork.isNotBlank()) MathText("学生原始过程：\n${preview.extractedWork}")
-                        if (preview.extractedAnnotation.isNotBlank()) MathText("教师批注：\n${preview.extractedAnnotation}")
-                        preview.errors.forEach { Text("候选 ${it.category.label()} · ${it.knowledge}\n引用：${it.quote}\n推断：${it.explanation}") }
-                        Button({ vm.action { vm.repo.change { AnalysisPipeline.confirm(it, task.id) } } }) { Text("已对照原图，确认归档") }
-                    }
+                    Text("请逐项核对题干、学生作答、教师批注及错因。认可一处不会确认整份结果。", style = MaterialTheme.typography.bodySmall)
+                    task.itemId?.let { itemId -> Button({ openReview(itemId, task.id, null) }) { Text("和AI核对 / 告诉AI哪里不对") } }
+                }
+                s.dialogues.lastOrNull { it.id == task.dialogueId || it.sourceTaskId == task.id }?.let { d ->
+                    TextButton({ openReview(d.itemId, d.sourceTaskId, d.sourceAnalysisId) }) { Text("继续已保存的逐项核对") }
                 }
                 if (task.status == TaskStatus.COMPLETED && task.artifact.isNotBlank() && task.kind == TaskKind.VARIANT) {
                     val variant = remember(task.artifact) { runCatching { StructuredOutput.variant(task.artifact) }.getOrNull() }
@@ -93,7 +90,7 @@ import kotlinx.coroutines.delay
                     if (task.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED, TaskStatus.INTERRUPTED, TaskStatus.WAITING_CONFIG))
                         TextButton({ vm.action { vm.repo.change { TaskQueue.retry(it, task.id) } } }) { Text("重试（可能计费）") }
                     if (task.status !in TaskQueue.terminal) TextButton({ vm.action { vm.scheduler.stop(task.id) } }) { Text("取消任务") }
-                    if (task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.action { vm.repo.change { TaskQueue.enqueue(it, task.kind, task.itemId, task.request) } } }) { Text("重新发起") }
+                    if (task.kind != TaskKind.REVIEW && task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.action { vm.repo.change { TaskQueue.enqueue(it, task.kind, task.itemId, task.request) } } }) { Text("重新发起") }
                 }
             }
         }

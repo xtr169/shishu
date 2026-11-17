@@ -40,6 +40,12 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun captureAction(block: suspend () -> Unit) { check(captureCommands.trySend(block).isSuccess) }
+    fun openReview(itemId: String, taskId: String?, analysisId: String?, done: (String) -> Unit) = captureAction {
+        repo.change { Dialogues.open(it, itemId, taskId, analysisId) }
+        val d = repo.state.value.dialogues.last { (it.itemId == itemId || it.targets.any { t -> t.itemId == itemId }) &&
+            (taskId == null || it.sourceTaskId == taskId) && (analysisId == null || it.targets.any { t -> t.analysisId == analysisId }) }
+        done(d.id)
+    }
     fun beginCapture(id: String? = null, done: (String) -> Unit) = captureAction {
         val item = id?.let { repo.state.value.item(it) } ?: repo.newCaptureItem()
         repo.change { Captures.begin(it, item) }

@@ -7,8 +7,8 @@ import struct
 import subprocess
 import zipfile
 
-VERSION = '0.3.0'
-CODE = 4
+VERSION = '0.4.0'
+CODE = 5
 # These minSdk26 API outlines have no framework implementation, only a throwing <clinit>.
 R8_STUBS = {
     b'Landroid/app/AppComponentFactory;': (0x1001, b'Ljava/lang/Object;', []),
@@ -115,9 +115,9 @@ def inspect(path, variant, mapping):
     with zipfile.ZipFile(path) as apk:
         names = set(apk.namelist())
         for required in ['AndroidManifest.xml', 'classes.dex', 'assets/math/katex.min.js',
-                         'assets/math/katex.min.css', 'assets/math/LICENSE', 'prompts/base.md', 'prompts/auto_analysis.md']:
+                         'assets/math/katex.min.css', 'assets/math/LICENSE', 'prompts/base.md', 'prompts/auto_analysis.md', 'prompts/review.md']:
             assert required in names, 'Missing packaged resource: ' + required
-        assert len([n for n in names if n.startswith('prompts/') and n.endswith('.md')]) == 11
+        assert len([n for n in names if n.startswith('prompts/') and n.endswith('.md')]) == 12
         assert any(n.startswith('assets/math/fonts/') and n.endswith('.woff2') for n in names)
         assert not any(n.endswith(('.keystore', '.jks', '.db', '.log', 'android-all-14.jar')) for n in names)
         for name in names:
@@ -135,10 +135,10 @@ def inspect(path, variant, mapping):
                             b'Lcn/shishu/study/data/StudyDatabase;', b'Lcn/shishu/study/data/StudyDatabase_Impl;',
                             b'Lcn/shishu/study/data/StoredRecord;']
         required_classes += [('Lcn/shishu/core/' + name + '$$serializer;').encode() for name in
-                             ['Snapshot', 'Provider', 'StudyTask', 'CaptureSession', 'PendingImage', 'ItemMedia', 'ImageSegment', 'CropSpec']]
+                             ['Snapshot', 'Provider', 'StudyTask', 'CaptureSession', 'PendingImage', 'ItemMedia', 'ImageSegment', 'CropSpec', 'ReviewDialogue', 'ReviewTurn', 'ReviewReply', 'ReviewApplication']]
         for descriptor in required_classes:
             assert descriptor in classes, 'Missing runtime/reflection/serialization class: ' + descriptor.decode()
-    print(f'APK verified: cn.shishu.study {VERSION}/code{CODE}, {variant}, min26/target34, 11 prompts and offline math assets')
+    print(f'APK verified: cn.shishu.study {VERSION}/code{CODE}, {variant}, min26/target34, 12 prompts and offline math assets')
     print('DEX definitions:', len(classes), '; Room, Worker and core serializers retained')
     print('Strictly verified R8 API stubs:', len(stubs), '; other SDK boot classes/test harnesses forbidden')
     print('APK bytes:', path.stat().st_size)
