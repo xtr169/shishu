@@ -9,7 +9,7 @@ fun now(): Long = System.currentTimeMillis()
 @Serializable enum class ItemKind { QUESTION, NOTE }
 @Serializable enum class LearningState { UNASSESSED, STUCK, UNDERSTOOD, VERIFIED }
 @Serializable enum class EvidenceKind { ATTEMPT, STUCK, SELF_UNDERSTOOD, INDEPENDENT_CORRECT, CORRECTION }
-@Serializable enum class TaskKind { ORGANIZE, HINT, EXPLAIN, ANALYZE, SEARCH, SUMMARY, VARIANT, CHECK, MEMORY }
+@Serializable enum class TaskKind { ORGANIZE, HINT, EXPLAIN, ANALYZE, SEARCH, SUMMARY, VARIANT, CHECK, MEMORY, REVIEW }
 @Serializable enum class JobState { QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED }
 @Serializable enum class Protocol { RESPONSES, CHAT }
 @Serializable enum class MediaRole { AUTO, QUESTION, WORK, ANNOTATION, NOTE, MIXED, UNKNOWN }
@@ -73,7 +73,7 @@ fun now(): Long = System.currentTimeMillis()
     val createdAt: Long = now(), val completedIds: List<String> = emptyList(), val skippedIds: List<String> = emptyList(),
 )
 @Serializable data class Snapshot(
-    val schema: Int = 3, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
+    val schema: Int = 4, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
     val links: List<ItemMedia> = emptyList(), val events: List<LearningEvent> = emptyList(),
     val memories: List<Memory> = emptyList(), val messages: List<Message> = emptyList(),
     val jobs: List<ImportJob> = emptyList(), val providers: List<Provider> = emptyList(),
@@ -81,6 +81,7 @@ fun now(): Long = System.currentTimeMillis()
     val knowledgePoints: List<KnowledgePoint> = emptyList(), val knowledgeLinks: List<ItemKnowledgeLink> = emptyList(),
     val analyses: List<ItemAnalysis> = emptyList(), val tasks: List<StudyTask> = emptyList(),
     val captures: List<CaptureSession> = emptyList(), val pendingImages: List<PendingImage> = emptyList(),
+    val dialogues: List<ReviewDialogue> = emptyList(), val reviewTurns: List<ReviewTurn> = emptyList(),
 )
 
 fun Snapshot.item(id: String): Item = items.firstOrNull { it.id == id } ?: error("题目不存在或已删除")
@@ -93,7 +94,7 @@ fun Snapshot.provider(task: TaskKind): Provider =
 
 fun Snapshot.evidenceEvents(): List<LearningEvent> {
     val byId = items.associateBy { it.id }
-    val accepted = analyses.filter { it.confidence != Confidence.PENDING }.map { it.id }.toHashSet()
+    val accepted = analyses.filter { it.confidence != Confidence.PENDING && it.sourceCurrent(this) }.map { it.id }.toHashSet()
     return events.filter { e -> !e.excluded && e.id !in preferences.suppressedEventIds &&
         byId[e.itemId]?.let { !it.archived && (e.inputVersion == null || e.inputVersion == it.inputVersion) } == true &&
         (e.analysisId == null || e.analysisId in accepted) }

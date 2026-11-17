@@ -24,7 +24,7 @@ class AiController(private val repo: StudyRepository, val vault: KeyVault, priva
     }
     init { scope.launch { repo.state.collect { s ->
         if (active?.isActive == true) return@collect
-        val task = s.tasks.filter { it.kind != TaskKind.ORGANIZE }.maxByOrNull { it.updatedAt } ?: return@collect
+        val task = s.tasks.filter { it.kind !in setOf(TaskKind.ORGANIZE, TaskKind.REVIEW) }.maxByOrNull { it.updatedAt } ?: return@collect
         val message = s.messages.find { it.id == task.responseId }
         state.value = AiState(running = task.status in TaskQueue.runnable + TaskStatus.RUNNING, status = "${task.status.displayName()} · ${task.stage.displayName()}",
             partial = if (task.status == TaskStatus.RUNNING) message?.text.orEmpty() else "", error = task.error,

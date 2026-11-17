@@ -90,6 +90,8 @@ fun Snapshot.deleteItem(id: String): Snapshot {
             completedIds = it.completedIds - id, skippedIds = it.skippedIds - id) },
         knowledgeLinks = knowledgeLinks.filterNot { it.itemId == id }, analyses = analyses.filterNot { it.itemId == id },
         tasks = tasks.filterNot { it.itemId == id },
+        dialogues = dialogues.filterNot { it.itemId == id }.map { d -> if (d.targets.any { it.itemId == id }) d.copy(invalidReason = "核对子题已删除，旧会话仅供查看", revision = d.revision + 1) else d },
+        reviewTurns = reviewTurns.filterNot { turn -> dialogues.any { d -> d.id == turn.dialogueId && d.itemId == id } },
         captures = captures.filterNot { it.itemId == id }, pendingImages = pendingImages.filterNot { it.itemId == id },
         preferences = preferences.copy(suppressedEventIds = preferences.suppressedEventIds - eventIds, contextEpoch = maxOf(now(), preferences.contextEpoch + 1)))
 }

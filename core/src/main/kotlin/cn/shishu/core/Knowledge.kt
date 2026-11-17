@@ -72,9 +72,10 @@ object Knowledge {
 
 object Migrations {
     fun upgrade(s: Snapshot): Snapshot {
-        require(s.schema in 1..3) { "不支持的数据版本 ${s.schema}，请先升级应用" }
-        if (s.schema == 3) return s
-        if (s.schema == 2) return s.copy(schema = 3,
+        require(s.schema in 1..4) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        if (s.schema == 4) return s
+        if (s.schema == 3) return s.copy(schema = 4)
+        if (s.schema == 2) return s.copy(schema = 4,
             items = s.items.map { item ->
                 if (item.originalText.isBlank() && s.analyses.any { it.itemId == item.id } && s.links.any { it.itemId == item.id })
                     // Legacy analysis never recorded title provenance. A user may have named an image-only item.
@@ -82,7 +83,7 @@ object Migrations {
                     item.copy(aiFilledText = item.text.isNotBlank()) else item
             }, links = combineImageLinks(s.links).groupBy { it.itemId }.values.flatMap { links -> links.mapIndexed { index, link -> link.copy(order = index) } })
 
-        var next = s.copy(schema = 3, items = s.items.map { item -> item.copy(collection = when {
+        var next = s.copy(schema = 4, items = s.items.map { item -> item.copy(collection = when {
             item.kind == ItemKind.NOTE -> ItemCollection.NOTE
             item.reason == "不会" -> ItemCollection.WRONG
             item.reason == "课堂重点" || item.source == "课堂重点" -> ItemCollection.CLASSROOM

@@ -31,6 +31,8 @@ object RecordCodec {
             s.analyses.forEach { row("analysis", it.id, it.itemId, it) { codec.encodeToString(it) } }
             s.captures.forEach { row("capture", it.id, it.itemId, it) { codec.encodeToString(it) } }
             s.pendingImages.forEach { row("pending_image", it.id, it.itemId, it) { codec.encodeToString(it) } }
+            s.dialogues.forEach { row("dialogue", it.id, it.itemId, it) { codec.encodeToString(it) } }
+            s.reviewTurns.forEach { row("review_turn", it.id, it.dialogueId, it) { codec.encodeToString(it) } }
             s.tasks.forEach { row("task", it.id, it.itemId, it) { codec.encodeToString(it) } }
             row("preferences", "settings", null, s.preferences) { codec.encodeToString(s.preferences) }
             row("schema", "version", null, s.schema) { s.schema.toString() }
@@ -60,7 +62,7 @@ object RecordCodec {
     fun decode(stored: List<LogicalRecord>): Snapshot {
         val rows = join(stored)
         fun payloads(type: String) = rows.filter { it.type == type }.map { it.payload }
-        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences", "knowledge", "knowledge_link", "analysis", "task", "schema", "capture", "pending_image") }) { "未知数据库记录版本" }
+        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences", "knowledge", "knowledge_link", "analysis", "task", "schema", "capture", "pending_image", "dialogue", "review_turn") }) { "未知数据库记录版本" }
         require(rows.map { it.type to it.id }.distinct().size == rows.size) { "重复数据库记录" }
         val s = Snapshot(schema = payloads("schema").singleOrNull()?.toInt() ?: 1,
             items = payloads("item").map { codec.decodeFromString(it) }, media = payloads("media").map { codec.decodeFromString(it) },
@@ -71,6 +73,7 @@ object RecordCodec {
             preferences = payloads("preferences").singleOrNull()?.let { codec.decodeFromString(it) } ?: Preferences(),
             knowledgePoints = payloads("knowledge").map { codec.decodeFromString(it) }, knowledgeLinks = payloads("knowledge_link").map { codec.decodeFromString(it) },
             captures = payloads("capture").map { codec.decodeFromString(it) }, pendingImages = payloads("pending_image").map { codec.decodeFromString(it) },
+            dialogues = payloads("dialogue").map { codec.decodeFromString(it) }, reviewTurns = payloads("review_turn").map { codec.decodeFromString(it) },
             analyses = payloads("analysis").map { codec.decodeFromString(it) }, tasks = payloads("task").map { codec.decodeFromString(it) })
         return Migrations.upgrade(s).also(Validation::snapshot)
     }

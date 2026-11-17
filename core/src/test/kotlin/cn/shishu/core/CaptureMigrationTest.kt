@@ -29,7 +29,7 @@ class CaptureMigrationTest {
                     LogicalRecord("provider",p.id,null,codec.encodeToString(p)),LogicalRecord("preferences","settings",null,codec.encodeToString(Preferences(defaultProviderId=p.id,autoAnalysis=true,autoConsent=true)))))
             }
             DriverManager.getConnection(url).use { c ->
-                val migrated=RecordCodec.decode(read(c));assertEquals(3,migrated.schema);assertEquals(p,migrated.providers.single())
+                val migrated=RecordCodec.decode(read(c));assertEquals(4,migrated.schema);assertEquals(p,migrated.providers.single())
                 var draft=TaskQueue.reconcile(migrated,Captures.begin(migrated,migrated.item(id)))
                 draft=TaskQueue.reconcile(draft,draft.saveItem(draft.item(id).copy(work="追加过程")))
                 draft=TaskQueue.reconcile(draft,Captures.reserve(draft,id,listOf("content://synthetic/pending")))

@@ -130,6 +130,7 @@ object AnalysisPipeline {
         return next
     }
     fun confirm(s: Snapshot, id: String): Snapshot {
+        require(s.dialogues.none { it.sourceTaskId == id }) { "此分析已逐项核对，请在核对会话中确认具体分项" }
         val task = s.tasks.first { it.id == id }
         require(task.status == TaskStatus.NEEDS_CONFIRMATION && !Captures.blocked(s, task.itemId) && TaskQueue.validInput(s, task)) { "结果已过期，请重新分析" }
         val lease = newId()
@@ -137,9 +138,12 @@ object AnalysisPipeline {
     }
     fun dismiss(s: Snapshot, analysisId: String, reason: String): Snapshot {
         val analysis = s.analyses.first { it.id == analysisId }
-        var next = s
+        val blocked = analysis.errors.indices.map { index -> analysis.errorEventIds.getOrNull(index) ?: Dialogues.stable("analysis:${analysis.taskId}:${analysis.itemId}:$index") } +
+            s.dialogues.filter { d -> d.targets.any { it.analysisId == analysisId } }.flatMap { d -> d.fields.mapNotNull { it.eventId } }
+        var next = s.copy(preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + blocked,
+            contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)), messages = Learning.invalidateSummaries(s))
         s.events.filter { it.analysisId == analysisId }.forEach { next = Learning.excludeEvent(next, it.id) }
-        return next.copy(analyses = next.analyses.map { if (it.id == analysis.id) it.copy(errors = emptyList(),
+        return next.copy(analyses = next.analyses.map { if (it.id == analysis.id) it.copy(errors = emptyList(), errorEventIds = emptyList(),
             pendingReason = reason.take(3000).ifBlank { "用户修订：此归因不成立" }, userEdited = true, confidence = Confidence.CONFIRMED) else it })
     }
 }

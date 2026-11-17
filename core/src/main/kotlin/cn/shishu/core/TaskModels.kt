@@ -14,6 +14,7 @@ import kotlinx.serialization.Serializable
     val lease: String = "", val generation: Int = 0,
     val startedAt: Long = 0, val phaseDetail: String = "", val manualRetry: Boolean = false,
     val captureResumeStatus: TaskStatus? = null,
+    val dialogueId: String? = null, val dialogueRevision: Long = 0,
 )
 @Serializable enum class ErrorCategory { CONCEPT, METHOD, REASONING, CALCULATION, READING }
 @Serializable enum class QuoteSource { STUDENT_WORK, STUDENT_REPORT, TEACHER_ANNOTATION, EXTRACTED_WORK }
@@ -28,7 +29,12 @@ import kotlinx.serialization.Serializable
     val errors: List<ErrorCandidate> = emptyList(), val pendingReason: String = "尚缺过程、待补充",
     val confidence: Confidence = Confidence.PENDING, val userEdited: Boolean = false, val updatedAt: Long = now(),
     val segments: List<ImageSegment> = emptyList(), val imageSources: List<ImageSource> = emptyList(),
+    val errorEventIds: List<String> = emptyList(),
+    val dialogueId: String? = null, val sourceItemId: String? = null, val sourceVersion: Long? = null,
 )
+
+fun ItemAnalysis.sourceCurrent(s: Snapshot): Boolean = sourceItemId == null ||
+    s.items.any { it.id == sourceItemId && it.inputVersion == sourceVersion }
 
 fun TaskStatus.displayName() = when(this) {
     TaskStatus.WAITING_CAPTURE -> "待完成收录"

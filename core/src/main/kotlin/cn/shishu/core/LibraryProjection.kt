@@ -41,7 +41,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
     val links = inputs.links.groupBy { it.itemId }
     val points = inputs.points.associateBy { it.id }
     private val topicLinks = inputs.knowledgeLinks.groupBy { it.itemId }
-    private val acceptedAnalyses = inputs.analyses.filter { it.confidence != Confidence.PENDING }.map { it.id }.toHashSet()
+    private val acceptedAnalyses = inputs.analyses.filter { it.confidence != Confidence.PENDING && (it.sourceItemId == null || items[it.sourceItemId]?.inputVersion == it.sourceVersion) }.map { it.id }.toHashSet()
     val evidence = inputs.events.filter { e -> !e.excluded && e.id !in inputs.suppressed &&
         items[e.itemId]?.let { !it.archived && (e.inputVersion == null || e.inputVersion == it.inputVersion) } == true &&
         (e.analysisId == null || e.analysisId in acceptedAnalyses) }

@@ -7,11 +7,15 @@ object Validation {
         return values.toSet()
     }
     fun snapshot(s: Snapshot) {
-        require(s.schema == 3) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        require(s.schema == 4) { "不支持的数据版本 ${s.schema}，请先升级应用" }
         val items = ids(s.items.map { it.id }); val media = ids(s.media.map { it.id })
         val events = ids(s.events.map { it.id }); ids(s.memories.map { it.id }); ids(s.messages.map { it.id })
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
         val topics = ids(s.knowledgePoints.map { it.id }); val analyses = ids(s.analyses.map { it.id }); ids(s.tasks.map { it.id })
+        val dialogues = ids(s.dialogues.map { it.id }); ids(s.reviewTurns.map { it.id })
+        s.dialogues.forEach { d -> ids(d.fields.map { it.id }); Dialogues.validate(d, s) }
+        require(s.reviewTurns.all { it.dialogueId in dialogues && it.role in setOf("user", "assistant") && OutputPolicy.validText(it.text) }) { "核对消息无效" }
+        require(s.tasks.all { (it.kind == TaskKind.REVIEW) == (it.dialogueId != null) && (it.dialogueId == null || it.dialogueId in dialogues) }) { "核对任务绑定无效" }
         ids(s.captures.map { it.id }); ids(s.pendingImages.map { it.id })
         require(s.captures.map { it.itemId }.distinct().size == s.captures.size && s.captures.all { it.itemId in items && it.baseVersion >= 0 && it.createdAt >= 0 }) { "收录会话无效" }
         require(s.pendingImages.all { p -> p.itemId in items && Captures.active(s, p.itemId) != null &&

@@ -177,3 +177,13 @@
 - `tools/package_optimized.sh --existing`成功（`i04-package-optimized.log`）：2,248,156 bytes，SHA256 `e560493beafc621af5413d2f04cd922bdd8608c92d4e03a98efa1d141243e013`；4,060个DEX定义、Room/Worker/序列化器、3个精确R8兼容桩、15项负向守卫、非debuggable/profileable、资源/zipalign/签名/凭证检查通过。与debug及旧版证书一致：`d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae`。
 - 两包和SHA256/签名/优化mapping/安装说明已在dist/0.3.0，旧包保留。ITERATION_04_REPORT列出先性能后功能提交、实际日志、行为、预算和设备边界；README/INSTALL/架构/提示词/升级/备份文档更新，未抹掉旧验收历史。源码/产物扫描无环境凭证，APK/日志/缓存/私钥不入Git。
 - 本轮开发交付无构建阻塞。尚未执行手机帧率/触控/相机/大图清晰度、Room/KeyVault真实覆盖、R8设备冒烟、后台系统行为或真实模型质量验收；不宣称稳定60/120fps、准确识别或永久保活。不安装、不push、不操作手机，后续设备方法见报告与PERFORMANCE.md。
+
+### I05-1/2 来源绑定的核对领域、回写与持久请求
+- 以0992af4交付、2d70099需求为基线开始；第五轮子文档的“第四轮仍运行”是历史排队描述，未等待或打断第四轮。没有递归Codex、真实模型调用或手机操作。
+- 新增ReviewDialogue/ReviewTurn、稳定分项与人工保护、受限before/after补丁、待应用提议/输入草稿/应用历史。低置信和已归档分析均可核对；整份确认核心入口不能绕过现有会话。模型不能设确认状态/事件ID/目标/置信权限。
+- 明确局部应用原子修改资料、人工片段、分析与有效证据；稳定事件ID和时间不重复计次，教师/未知来源不算学生错误，人工历史保留。多题只保存选中子题、归属可转移，源页变化使子题证据失效；删除子题使旧会话只读，不能重建已删子题。排除/删除/人工改写证据不复活。
+- 输入修订同时协调当前分析/会话/源任务版本，避免立即过期及自动整理重复收费。新图/重裁/真实编辑继续遵守草稿门控。记忆权限/恢复epoch失效，重新载入需明确清除未应用提议。
+- 新增TaskKind.REVIEW，共享Worker、完整有效裁剪输入和动态provider预算，每次发送最多一次请求；超上下文不截断。原始回应与结构提议分开，断流/非法JSON不应用。schema4保留records物理表，3→4非破坏迁移；旧1/2/3、provider ID/KeyVault路径不变。设计见DIALOGUE_AND_SCHEMA.md。
+- 实际执行：i05-core-first.log首次156测试中5个schema版本预期失败；修改仅为BackupTest未来4→5，KnowledgeMigrationTest期望3→4/未来4→5，CaptureMigrationTest及CropPayloadBackupTest迁移期望3→4，旧安全断言保留。i05-domain.log一次测试编译因Companion通配导入失败，已改显式导入。
+- i05-domain-tests.log：183测试通过；i05-dialogue-ui.log：183测试与Android编译成功（2m7s）；i05-scope-regression.log：187测试与编译成功（2m7s）；i05-phase1-final.log成功（2m4s）；最后i05-phase1-ready.log执行tools/build.sh :core:test :app:compileDebugKotlin成功（2m21s），188 tests / 0 failures / 0 errors / 0 skipped（旧156+新增32）。
+- 新测试包括真实本地HTTP双协议、多轮持久任务/保存阶段/确认回写到评估与复习、有效裁剪PNG载荷、非法补丁/断流/取消/恢复、SQLite重开、备份与旧schema迁移、删除/归属移动/排除/记忆关闭、幂等及消息不重建索引。源码隐私扫描与三项静态架构检查通过。设备Room迁移/生命周期、真实数学与识图质量未验。下一阶段提交原生UI并运行双APK/Lint交付。

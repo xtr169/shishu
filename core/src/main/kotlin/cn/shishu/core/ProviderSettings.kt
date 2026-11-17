@@ -25,7 +25,7 @@ object RequestPolicy {
         (AGENT_ROUNDS + if (task in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE)) 1 else 0) + 30_000L
     fun stageMillis(s: Snapshot, t: StudyTask): Long = when (t.stage) {
         TaskStage.CHECK -> requestMillis(s.provider(TaskKind.CHECK)) + 60_000L
-        TaskStage.REQUEST -> if (t.kind in setOf(TaskKind.ORGANIZE, TaskKind.VARIANT, TaskKind.MEMORY, TaskKind.SUMMARY))
+        TaskStage.REQUEST -> if (t.kind in setOf(TaskKind.ORGANIZE, TaskKind.VARIANT, TaskKind.MEMORY, TaskKind.SUMMARY, TaskKind.REVIEW))
             requestMillis(s.provider(t.kind)) + 60_000L else agentMillis(s.provider(t.kind), t.kind) + 60_000L
         else -> 60_000L
     }

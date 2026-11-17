@@ -16,6 +16,7 @@ object TaskQueue {
         .digest(codec.encodeToString(s.evidenceEvents()).toByteArray()).joinToString("") { "%02x".format(it) }
     fun enqueue(s: Snapshot, kind: TaskKind, itemId: String? = null, request: String = "", automatic: Boolean = false): Snapshot {
         require(!Captures.blocked(s, itemId)) { "资料已保存；请离开收录页或完成收录后再整理" }
+        require(kind != TaskKind.REVIEW) { "请从绑定分析的核对会话发送" }
         val item = itemId?.let(s::item)
         require(item?.archived != true) { "来源已归档，请在新条目发起任务" }
         if (automatic) require(s.preferences.autoAnalysis && s.preferences.autoConsent) { "尚未授权自动联网" }
@@ -75,7 +76,7 @@ object TaskQueue {
     }
     fun validInput(s: Snapshot, task: StudyTask): Boolean =
         ((task.itemId == null && (task.kind != TaskKind.SUMMARY || task.inputDigest == globalEvidenceDigest(s))) || task.itemId != null && s.items.any { it.id == task.itemId && !it.archived && it.inputVersion == task.inputVersion } && digest(s, task.itemId) == task.inputDigest) &&
-        task.contextEpoch == s.preferences.contextEpoch
+        task.contextEpoch == s.preferences.contextEpoch && (task.kind != TaskKind.REVIEW || s.dialogues.any { it.id == task.dialogueId && it.revision == task.dialogueRevision && Dialogues.current(s, it) })
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
         it.status == TaskStatus.RUNNING && !Captures.blocked(s, it.itemId) && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }
     fun claim(s: Snapshot, id: String, lease: String, time: Long = now()): Snapshot {

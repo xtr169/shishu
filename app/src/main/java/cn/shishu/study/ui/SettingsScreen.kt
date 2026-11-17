@@ -22,6 +22,7 @@ import cn.shishu.core.*
 import cn.shishu.study.StudyViewModel
 
 fun TaskKind.label() = when(this) {
+    TaskKind.REVIEW -> "和AI核对"
     TaskKind.ORGANIZE -> "图片整理"; TaskKind.HINT -> "一点提示"; TaskKind.EXPLAIN -> "完整讲解"; TaskKind.ANALYZE -> "分析我的过程"
     TaskKind.SEARCH -> "查找题目"; TaskKind.SUMMARY -> "学习总结"; TaskKind.VARIANT -> "生成变式"; TaskKind.CHECK -> "独立复核"; TaskKind.MEMORY -> "记忆候选"
 }

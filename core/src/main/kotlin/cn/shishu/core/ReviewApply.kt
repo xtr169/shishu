@@ -1,0 +1,156 @@
+package cn.shishu.core
+
+/** Applied once under the repository mutex and Room transaction; no IO/model call inside. */
+fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long, fieldIds: Set<String>): Snapshot {
+    val existing = get(s, id)
+    if (existing.applications.any { it.id == operationId }) return s
+    val d = checked(s, id)
+    require(revision == d.revision && operationId.matches(Regex("[a-f0-9-]{36}"))) { "确认页面已过期，请重新核对范围" }
+    require(fieldIds.isNotEmpty() && fieldIds.size <= 100 && fieldIds.all { fid -> d.fields.any { it.id == fid } }) { "请选择1–100项明确应用" }
+    require(d.applications.size < 1000) { "此会话应用历史已到上限，请保留历史并重新打开分析" }
+    val edits = d.edits.associateBy { it.change.fieldId }
+    val changes = mutableListOf<ReviewChange>()
+    val fields = d.fields.map { f ->
+        if (f.id !in fieldIds) f else {
+            require(f.state != ReviewState.PENDING) { "请逐项选择正确、有误或不确定" }
+            val edit = edits[f.id]
+            val value = if (f.state == ReviewState.CORRECT) edit?.change?.after ?: f.value else f.value
+            require(!f.locked || f.value == value && f.state == f.applied) { "已确认事实发生冲突；请明确解锁后重新确认" }
+            validateValue(d, f, value)
+            changes += ReviewChange(f.id, f.value, value, edit?.change?.reason ?: "用户逐项核对：${f.state}")
+            f.copy(value = value, applied = f.state, locked = f.state == ReviewState.CORRECT,
+                legacyActive = f.legacyActive && f.state == ReviewState.CORRECT,
+                evidenceAllowed = f.kind == ReviewKind.ERROR && f.state == ReviewState.CORRECT && s.preferences.memoryEnabled,
+                origin = if (edit?.userProvided == true || f.origin == ReviewOrigin.USER_PROVIDED) ReviewOrigin.USER_PROVIDED else ReviewOrigin.USER_REVIEWED_AI)
+        }
+    }
+    var next = s
+    val touchedEvents = mutableSetOf<String>()
+    val targetIds = d.targets.map { it.itemId }.toSet()
+    fun problem(f: ReviewField) = when(f.kind) {
+        ReviewKind.ERROR -> f.value.error?.problemIndex
+        ReviewKind.SEGMENT -> f.value.segment?.problemIndex
+        else -> f.problem
+    }
+    val selected = fields.filter { it.id in fieldIds }
+    val touchedProblems = (selected.mapNotNull(::problem) + d.fields.filter { it.id in fieldIds }.mapNotNull(::problem)).toSet()
+    require(selected.none { it.applied == ReviewState.CORRECT && it.kind in setOf(ReviewKind.ERROR, ReviewKind.SEGMENT) && problem(it) == null }) { "请先明确片段或错因属于第几题；不能把整页错误分配给所有题" }
+    val targets = d.targets.map { target ->
+        val prior = next.items.find { it.id == target.itemId }
+        if (prior == null && target.problem !in touchedProblems) return@map target
+        val original = s.item(d.itemId)
+        var item = prior ?: Item(id = target.itemId, title = "待核对 · 第${target.problem + 1}题", collection = original.collection,
+            kind = original.kind, source = original.source, reason = original.reason, sourceIds = listOf(original.id),
+            sourceProblemIndex = target.problem, needsCheck = true)
+        val own = fields.filter { problem(it) == target.problem }
+        selected.filter { it.problem == target.problem && it.applied == ReviewState.CORRECT }.forEach { f ->
+            item = when(f.kind) {
+                ReviewKind.TITLE -> item.copy(title = f.value.text, aiFilledTitle = false)
+                ReviewKind.TEXT -> item.copy(text = f.value.text, aiFilledText = false, originalText = item.originalText.ifBlank { item.text })
+                ReviewKind.WORK -> item.copy(work = f.value.text)
+                ReviewKind.ANNOTATION -> item.copy(annotation = f.value.text)
+                ReviewKind.KNOWLEDGE -> item.copy(knowledge = f.value.labels, aiKnowledge = emptyList())
+                else -> item
+            }
+        }
+        val oldLinks = next.links.filter { it.itemId == target.itemId }
+        val baseLinks = if (prior == null) s.links.filter { it.itemId == d.itemId }.map { it.copy(itemId = target.itemId, segments = emptyList()) } else oldLinks
+        val segmentChanges = selected.filter { it.kind == ReviewKind.SEGMENT }
+        val changedSegmentIds = segmentChanges.mapNotNull { it.value.segment?.id }.toSet()
+        val links = baseLinks.map { link ->
+            val accepted = segmentChanges.filter { it.applied == ReviewState.CORRECT && problem(it) == target.problem && it.value.segment?.mediaId == link.mediaId }
+                .map { requireNotNull(it.value.segment).copy(problemIndex = 0, userEdited = true, confidence = Confidence.CONFIRMED) }
+            link.copy(segments = link.segments.filterNot { it.id in changedSegmentIds } + accepted)
+        }
+        val changedInput = prior != null && (listOf(prior.title, prior.text, prior.work, prior.annotation, prior.knowledge) !=
+            listOf(item.title, item.text, item.work, item.annotation, item.knowledge) || oldLinks != links)
+        if (changedInput) item = item.copy(inputVersion = item.inputVersion + 1)
+        val unresolved = own.any { it.applied in setOf(ReviewState.PENDING, ReviewState.UNSURE) }
+        item = item.copy(updatedAt = now(), needsCheck = unresolved, uncertainty = if (unresolved) "核对中：仍有未解决分项" else "逐项核对完成；数学结论仍需检验")
+        next = Knowledge.sync(next.copy(items = next.items.filterNot { it.id == item.id } + item,
+            links = next.links.filterNot { it.itemId == item.id } + links), item.id, EvidenceOrigin.USER_CORRECTION)
+        val segmentFields = own.filter { it.kind == ReviewKind.SEGMENT }
+        val segments = segmentFields.map { f -> requireNotNull(f.value.segment).copy(problemIndex = 0,
+            userEdited = f.applied == ReviewState.CORRECT,
+            confidence = if (f.applied == ReviewState.CORRECT) Confidence.CONFIRMED else if (f.applied in setOf(ReviewState.REJECTED, ReviewState.UNSURE)) Confidence.PENDING else requireNotNull(f.value.segment).confidence) }
+        val errorFields = own.filter { it.kind == ReviewKind.ERROR }
+        val analysis = ItemAnalysis(id = target.analysisId, itemId = item.id, inputVersion = item.inputVersion, taskId = d.sourceTaskId,
+            knowledgeIds = Knowledge.forItem(next, item.id).map { it.id },
+            extractedWork = segments.filter { it.role == MediaRole.WORK && it.author == ImageAuthor.STUDENT && it.confidence != Confidence.PENDING }.joinToString("\n") { it.text }.also { require(it.length <= 60000) { "学生片段合计超过60000字，请拆分资料" } },
+            extractedAnnotation = segments.filter { it.role == MediaRole.ANNOTATION }.joinToString("\n") { it.text }.also { require(it.length <= 30000) { "批注合计超过30000字，请拆分资料" } },
+            errorEventIds = errorFields.filter { it.applied != ReviewState.REJECTED }.map { requireNotNull(it.eventId) },
+            errors = errorFields.filter { it.applied != ReviewState.REJECTED }.map { f -> requireNotNull(f.value.error).copy(problemIndex = 0,
+                confidence = if (f.applied == ReviewState.CORRECT) Confidence.CONFIRMED else if (f.legacyActive) Confidence.SUPPORTED else Confidence.PENDING) },
+            pendingReason = "已应用${own.count { it.applied != ReviewState.PENDING }}项；其余逐项继续核对。用户认可不是独立做对，规则检测不保证数学正确。",
+            confidence = Confidence.SUPPORTED, segments = segments, imageSources = d.images, dialogueId = d.id,
+            sourceItemId = if (item.id != d.itemId) d.itemId else null,
+            sourceVersion = if (item.id != d.itemId) d.inputVersion else null)
+        next = next.copy(analyses = next.analyses.filterNot { it.id == analysis.id } + analysis)
+        val supportedErrors = mutableSetOf<String>()
+        errorFields.forEach { f ->
+            val e = requireNotNull(f.value.error); val eventId = requireNotNull(f.eventId)
+            val old = next.events.find { it.id == eventId }
+            // Manual event revisions and explicit exclusions are tombstones, never AI writable again.
+            if (eventId in next.preferences.suppressedEventIds || old?.excluded == true || old != null && old.origin != EvidenceOrigin.AI_INFERENCE) return@forEach
+            val supporting = segmentFields.filter { it.applied !in setOf(ReviewState.REJECTED, ReviewState.UNSURE) }.map { sf ->
+                requireNotNull(sf.value.segment).copy(confidence = if (sf.applied == ReviewState.CORRECT) Confidence.CONFIRMED else requireNotNull(sf.value.segment).confidence) }
+            val validQuote = when(e.source) {
+                QuoteSource.STUDENT_WORK, QuoteSource.STUDENT_REPORT -> item.work.isNotBlank() && e.quote in item.work
+                QuoteSource.TEACHER_ANNOTATION -> false
+                QuoteSource.EXTRACTED_WORK -> e.segmentIds.isNotEmpty() && e.segmentIds.all { sid -> supporting.any { seg ->
+                    seg.id == sid && seg.role == MediaRole.WORK && seg.author == ImageAuthor.STUDENT && seg.attribution.isNotBlank() && seg.confidence != Confidence.PENDING } } &&
+                    supporting.any { it.id in e.segmentIds && e.quote in it.text }
+            }
+            val topic = Knowledge.resolve(next.knowledgePoints, e.knowledge)
+            val active = (f.evidenceAllowed || f.legacyActive) && f.applied !in setOf(ReviewState.REJECTED, ReviewState.UNSURE) && validQuote &&
+                item.collection == ItemCollection.WRONG && topic?.id in analysis.knowledgeIds
+            if (active) supportedErrors += f.id
+            if (active && (s.preferences.memoryEnabled || old != null)) {
+                val event = LearningEvent(id = eventId, itemId = item.id, kind = EvidenceKind.STUCK,
+                    detail = "AI归因 · 经局部核对 · ${e.category}：${e.explanation}\n依据：${e.quote}", time = old?.time ?: d.createdAt,
+                    topicIds = listOf(requireNotNull(topic).id), origin = EvidenceOrigin.AI_INFERENCE, analysisId = analysis.id, inputVersion = item.inputVersion)
+                if (event != old) touchedEvents += eventId
+                next = next.copy(events = next.events.filterNot { it.id == eventId } + event)
+            } else if (old != null) { touchedEvents += eventId; next = Learning.excludeEvent(next, eventId) }
+        }
+        val visibleErrors = errorFields.filter { it.applied != ReviewState.REJECTED }
+        next = next.copy(analyses = next.analyses.map { a -> if (a.id == analysis.id) a.copy(
+            errors = a.errors.mapIndexed { index, error -> if (visibleErrors[index].id in supportedErrors) error else error.copy(confidence = Confidence.PENDING) },
+            pendingReason = a.pendingReason + " 当前${visibleErrors.count { it.id !in supportedErrors }}条错因缺少有效来源或仍待核对，不作新的错误证据。") else a })
+        // Attribution moved to another problem or was rejected: withdraw the old target's event as well.
+        val stillOwned = fields.filter { it.kind == ReviewKind.ERROR && problem(it) != null }.mapNotNull { it.eventId }.toSet()
+        next.events.filter { it.analysisId == analysis.id && it.origin == EvidenceOrigin.AI_INFERENCE && !it.excluded && it.id !in stillOwned }.forEach {
+            touchedEvents += it.id; next = Learning.excludeEvent(next, it.id)
+        }
+        // Real/manual learning history survives a correction of this analysis's input transcription.
+        if (changedInput) next = next.copy(events = next.events.map { e ->
+            if (e.itemId == item.id && e.origin != EvidenceOrigin.AI_INFERENCE && e.inputVersion == prior?.inputVersion) e.copy(inputVersion = item.inputVersion) else e
+        })
+        target.copy(version = item.inputVersion, digest = TaskQueue.digest(next, item.id))
+    }
+    // A rejected unassigned page-wide error cannot leave an older event alive.
+    fields.filter { it.id in fieldIds && it.kind == ReviewKind.ERROR && it.applied in setOf(ReviewState.REJECTED, ReviewState.UNSURE) }.forEach { f ->
+        f.eventId?.let { eid -> if (next.events.any { it.id == eid && it.origin == EvidenceOrigin.AI_INFERENCE }) { touchedEvents += eid; next = Learning.excludeEvent(next, eid) } }
+    }
+    next = next.copy(memories = next.memories.filterNot { it.eventIds.any(touchedEvents::contains) }, messages = Learning.invalidateSummaries(next),
+        preferences = next.preferences.copy(contextEpoch = maxOf(now(), next.preferences.contextEpoch + 1)))
+    val source = next.item(d.itemId)
+    val updated = d.copy(inputVersion = source.inputVersion, inputDigest = TaskQueue.digest(next, d.itemId), contextEpoch = next.preferences.contextEpoch,
+        images = images(next, d.itemId), revision = d.revision + 1, targets = targets, fields = fields,
+        edits = d.edits.filterNot { it.change.fieldId in fieldIds }, unresolved = d.unresolved.filterNot(fieldIds::contains),
+        applications = d.applications + ReviewApplication(operationId, revision = revision, changes = changes,
+            decisions = selected.associate { it.id to it.applied }, origins = selected.associate { it.id to it.origin }))
+    // Other tasks keep their original leases; reconciliation invalidates them. The source is deliberately
+    // marked done only for a single target. Multi-question pages retain unresolved candidates and original.
+    next = TaskQueue.update(next, next.tasks.firstOrNull { it.id == d.sourceTaskId }?.let { t ->
+        t.copy(status = if (targets.size == 1) TaskStatus.COMPLETED else TaskStatus.NEEDS_CONFIRMATION,
+            stage = if (targets.size == 1) TaskStage.DONE else TaskStage.APPLY, lease = "", inputVersion = source.inputVersion,
+            inputDigest = updated.inputDigest, contextEpoch = next.preferences.contextEpoch,
+            error = "已进入逐项核对；请在核对会话继续，不能整份确认")
+    } ?: StudyTask(kind = TaskKind.ORGANIZE))
+    next = put(next, updated)
+    // Source bindings use the rebased version, so a confirmed correction isn't immediately stale.
+    next = next.copy(analyses = next.analyses.map { a -> if (a.dialogueId == d.id && a.sourceItemId == d.itemId) a.copy(sourceVersion = source.inputVersion) else a })
+    require(next.items.filter { it.id in targetIds }.all { it.inputVersion >= 1 })
+    return Knowledge.refreshEvaluated(next)
+}
