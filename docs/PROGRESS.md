@@ -132,3 +132,11 @@
 - 实际执行 tools/build.sh :core:test :app:compileDebugKotlin 成功（1m47s），103 tests / 0 failures/errors/skipped，日志 .orchestration/i03-long-regression.log。此前接入编译及89项基础回归亦成功（2m15s，i03-output.log）。
 - 新增虚拟时钟验证350秒、四轮5999秒、一次修订、CHECK覆盖、6000秒有限超时/主动取消；MockWebServer双协议SSE/JSON >2 MB → partial →阶段记录→宿主SQLite关闭重开→最终消息→备份恢复无丢失，4 MiB到限保留前缀，400/422/504、延迟/间歇/中断、9 MiB备份及Unicode分块分页均通过。
 - 宿主SQLite和虚拟时钟不等于Android Room运行/真实100分钟/真机UI验收；这些仍未测。下一步版本、签名、APK与Lint全量交付验证及文档。
+
+### I03-3 0.2.1最终交付
+- 固定code3/0.2.1；同包名/同debug签名。补充Header及跨delta密钥脱敏、无delta终止帧length判错、跨分片Unicode字节预算及记录复用测试。原始结构化回应只在任务页查看，不进入辅导历史。Worker原子领取执行快照，避免运行中改配置造成外层预算与实际provider不一致。
+- `tools/build.sh :core:test :app:assembleDebug :app:lintDebug`最终成功：108 tests / 0 failures/errors/skipped（3m42s，.orchestration/i03-wire-final.log），包含SSE原始字节（CRLF/注释/封装）限额回归。此前107项全量成功（4m15s，i03-final.log）、Worker快照修正后assemble/lint成功（2m58s，i03-snapshot-final.log）、106项全量成功（3m55s，i03-delivery.log）。Lint最终0 errors / 9 GradleDependency warnings。
+- `tools/package_debug.sh --existing`成功（.orchestration/i03-package-final.log）：签名、zipalign、包名cn.shishu.study/code3/0.2.1/min26/target34、资源/26585 DEX定义、后台静态约束、源码/APK凭证扫描通过。打包脚本语法检查通过。
+- 新APK 18,423,790 bytes，dist/0.2.1/MathStudyApp-0.2.1-debug.apk；SHA256 07ab082dde9e67afb298f2cde781cc25d8434c8c555703354de51defc890623f。旧0.1.0和0.2.0 APK原SHA256不变，三版证书一致；签名私钥、SDK、缓存、日志、APK均不入Git。
+- README、ARCHITECTURE、PROMPTS_AND_MEMORY、BUILD、UPGRADE_AND_BACKGROUND、INSTALL及ITERATION_03_REPORT更新，明确旧配置不变、6000秒为单请求、长阶段手动重试、正文4 MiB/事件32 MiB/传输64 MiB、备份data64 MiB和输入独立限额；不保证完整524288可见token。
+- 本轮没有真机/模拟器/截图/100分钟真实请求或真实模型测试，没有操作手机/安装/发布/push。待用户自行验收覆盖升级/Keystore、弹窗键盘与暗色大字、长文公式及手机内存、FGS/锁屏/取消/强停重开、真实接口能力与数学正确性。开发交付无构建阻塞；工作继续需要设备的部分不冒充已通过。

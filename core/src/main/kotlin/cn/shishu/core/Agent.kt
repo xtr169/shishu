@@ -77,7 +77,7 @@ class StudyAgent(private val api: ModelClient = ProviderApi()) {
         }
         val turns = mutableListOf(Turn("user", data.toString(), images))
         var historyBudget = 6000
-        val history = s.messages.filter { it.itemId == itemId && it.time >= s.preferences.contextEpoch && it.task !in setOf(TaskKind.SUMMARY, TaskKind.MEMORY) && it.status == "完成" }.takeLast(8)
+        val history = s.messages.filter { it.itemId == itemId && it.time >= s.preferences.contextEpoch && it.task in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH, TaskKind.CHECK) && it.status == "完成" }.takeLast(8)
         history.forEach { if (historyBudget > 0) { val content = it.text.take(minOf(historyBudget, 1600)); turns += Turn(it.role, content); historyBudget -= content.length } }
         turns += Turn("user", question)
         val executor = ToolExecutor { s }; if (itemId != null) executor.citations += itemId

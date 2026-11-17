@@ -15,6 +15,10 @@ assert 'CoroutineScope(kotlinx.coroutines.SupervisorJob()' in app
 assert 'TaskQueue.enqueue' in controller and 'scope.launch' in controller
 assert 'onCleared' not in vm and 'onDestroy' not in app
 assert 'CoroutineWorker' in worker and 'setForeground(' in worker
+assert 'withTimeout(330_000)' not in worker and 'RequestPolicy.stageMillis' in worker
+assert 'RequestPolicy.stageMillis(execution, task)' in worker and 'request(app, execution, task, lease)' in worker
+assert 'serial.tryLock()' in worker and 'serial.withLock' not in worker
+assert 'Only the head is scheduled' in scheduler
 assert 'TaskResults.saveStage' in worker and 'TaskQueue.partial' in worker
 assert 'ExistingWorkPolicy.KEEP' in scheduler and 'NetworkType.CONNECTED' in scheduler
 assert 'BackoffPolicy.EXPONENTIAL' in scheduler and 'serial = Mutex()' in scheduler

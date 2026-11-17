@@ -30,3 +30,9 @@ bootstrap 仅写本项目 `.toolchain/` 与 `local.properties`，校验每个下
 `tools/package_debug.sh` 增加与0.1.0公钥签名摘要比对、后台权限/服务/DEX检查；`tools/check_background_architecture.py` 为静态生命周期边界检查（非运行验证）；`tools/check_privacy.py <apk>` 扫描项目源码和APK是否包含可用环境凭证值，只输出结论，不输出名称或值。
 
 Compose首页浅色/暗色大字号@Preview在StudyApp.kt，可在Android Studio运行。此ARM/proot宿主没有设备、模拟器或可调用的Compose渲染服务；没有运行截图。`docs/design/iteration02-layout.svg` 明确是静态设计示意，不能当作截图验收。
+
+## 第三轮0.2.1
+
+`tools/build.sh :core:test :app:assembleDebug :app:lintDebug`，使用相同JDK17/SDK34/原生aapt2路径，workers=2、Gradle heap=1536m、测试heap=512m。增加仅test的kotlinx-coroutines-test 1.9.0用于虚拟时间；没有模拟器、真实长请求或递归Codex。versionCode3，包名和签名路径不变。
+
+`tools/package_debug.sh --existing`输出dist/0.2.1，保留0.1.0/0.2.0产物，检查原SHA256及三版证书一致，复制docs/INSTALL.md并运行APK/后台架构/凭证检查。APK与构建日志仍不入Git。

@@ -3,9 +3,13 @@ package cn.shishu.core
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.*
 import okhttp3.*
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -18,9 +22,20 @@ data class ToolSpec(val name: String, val description: String, val parameters: J
 data class ModelReply(val text: String, val calls: List<ToolCall> = emptyList(), val continuation: List<JsonObject> = emptyList())
 class ProviderFailure(message: String, val httpCode: Int? = null) : IOException(message)
 
+/** Count transport bytes before UTF-8 decoding, including CRLF, comments and framing. */
+internal fun boundedResponseSource(source: BufferedSource, limit: Long): BufferedSource = object : ForwardingSource(source) {
+    private var received = 0L
+    override fun read(sink: Buffer, byteCount: Long): Long {
+        val count = super.read(sink, minOf(byteCount, limit - received + 1))
+        if (count > 0) received += count
+        if (received > limit) throw ProviderFailure("流式响应达到64 MiB传输安全上限；已保留已解析内容，内容不完整")
+        return count
+    }
+}.buffer()
+
 object ProtocolAdapter {
     fun base(provider: Provider, allowTestHttp: Boolean = false): String {
-        val url = provider.baseUrl.trim().trimEnd('/').toHttpUrl()
+        val url = provider.baseUrl.trim().trimEnd('/').toHttpUrlOrNull() ?: throw IllegalArgumentException("Base URL 格式无效，请填写 HTTPS 接口地址")
         require(url.username.isBlank() && url.password.isBlank() && url.query == null && url.fragment == null) { "Base URL 不能包含凭证、查询或片段" }
         require(url.isHttps || (allowTestHttp && url.host in setOf("localhost", "127.0.0.1"))) { "提供商必须使用 HTTPS" }
         var path = url.encodedPath.trimEnd('/')
@@ -102,7 +117,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) : ModelClient {
     }
     private fun request(p: Provider, key: String, suffix: String): Request.Builder {
         require(key.isNotBlank()) { "尚未配置此提供商的 API Key，请到设置填写" }
-        require(!key.contains('\n') && !key.contains('\r')) { "API Key 格式错误" }
+        require(key.length <= 4096 && key.all { it.code in 33..126 }) { "API Key 格式错误，请移除空格、换行或非ASCII字符" }
         return Request.Builder().url(ProtocolAdapter.base(p, allowTestHttp) + suffix).header("Authorization", "Bearer $key")
     }
     suspend fun models(p: Provider, key: String): ModelCatalog = execute(client(RequestPolicy.testProvider(p)), request(p, key, "/models").get().build()) { response ->
@@ -119,10 +134,19 @@ class ProviderApi(private val allowTestHttp: Boolean = false) : ModelClient {
         val request = request(p, key, if (p.protocol == Protocol.RESPONSES) "/responses" else "/chat/completions")
             .post(body.toRequestBody("application/json".toMediaType())).build()
         val clean: (String) -> String = { it.replace(key, "[密钥已脱敏]") }
-        val reply = execute(client(p), request) { response ->
-            if (p.stream && response.header("Content-Type", "")!!.contains("text/event-stream")) readStream(response.body!!, p.protocol) { onDelta(clean(it)) }
-            else readJsonReply(response.body!!, p.protocol) { onDelta(clean(it)) }
+        fun publish(value: String, complete: Boolean = false) {
+            // Withhold an unfinished credential at the end of a streaming snapshot.
+            val trailing = if (complete) 0 else (minOf(key.length - 1, value.length) downTo 1).firstOrNull { value.endsWith(key.take(it)) } ?: 0
+            val safe = clean(value.dropLast(trailing))
+            val end = OutputPolicy.prefixEnd(safe, OutputPolicy.TEXT_BYTES.toLong())
+            onDelta(safe.substring(0, end))
+            if (end < safe.length) throw ProviderFailure("脱敏后正文达到4 MiB安全上限；已保留接收部分，内容不完整")
         }
+        val reply = execute(client(p), request) { response ->
+            if (p.stream && response.header("Content-Type", "")!!.contains("text/event-stream")) readStream(response.body!!, p.protocol) { publish(it) }
+            else readJsonReply(response.body!!, p.protocol) { publish(it) }
+        }
+        publish(reply.text, complete = true)
         return reply.copy(text = clean(reply.text), calls = reply.calls.map { it.copy(arguments = clean(it.arguments)) })
     }
     private suspend fun <T> execute(client: OkHttpClient, request: Request, parse: (Response) -> T): T = suspendCancellableCoroutine { continuation ->
@@ -139,7 +163,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) : ModelClient {
                         val result = parse(response)
                         if (continuation.isActive) continuation.resume(result)
                     } catch (e: Exception) {
-                        if (continuation.isActive) continuation.resumeWithException(if (e is ProviderFailure) e else ProviderFailure("服务响应不完整或格式不兼容，请检查协议与模型能力后重试"))
+                        if (continuation.isActive) continuation.resumeWithException(when (e) { is ProviderFailure -> e; is java.io.InterruptedIOException -> ProviderFailure("请求超时；已保存接收部分，请手动重试（可能再次计费）"); else -> ProviderFailure("服务响应不完整或格式不兼容，已保存接收部分；请检查协议与模型能力后重试") })
                     }
                 }
             }
@@ -206,7 +230,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) : ModelClient {
     }
     private fun readStream(body: ResponseBody, protocol: Protocol, onDelta: (String) -> Unit): ModelReply {
         val text = VisibleOutput(onDelta); val pending = linkedMapOf<String, MutableCall>(); var completed = false
-        var total = 0L; var eventBytes = 0L; val data = StringBuilder()
+        var eventBytes = 0L; val data = StringBuilder()
         var continuation: List<JsonObject> = emptyList()
         fun process(event: String) {
             if (event == "[DONE]") { completed = true; return }
@@ -216,7 +240,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) : ModelClient {
                 o["choices"]?.jsonArray?.forEach { node -> val choice = node.jsonObject
                     val finish = choice["finish_reason"]?.jsonPrimitive?.content
                     if (finish in setOf("stop", "tool_calls")) completed = true
-                    val delta = choice["delta"]?.jsonObject ?: return@forEach
+                    val delta = choice["delta"] as? JsonObject ?: JsonObject(emptyMap())
                     delta["content"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content?.let { text.append(it) }
                     if (finish in setOf("length", "content_filter")) throw ProviderFailure("输出被截断或被服务过滤；已保留接收部分，内容不完整")
                     delta["tool_calls"]?.jsonArray?.forEach { tc -> val c = tc.jsonObject
@@ -250,11 +274,10 @@ class ProviderApi(private val allowTestHttp: Boolean = false) : ModelClient {
             }
             require(pending.size <= 8 && pending.values.all { it.args.length <= 16_000 && it.name.length <= 200 && it.id.length <= 200 }) { "模型输出超过预算" }
         }
-        val source = body.source()
+        val source = boundedResponseSource(body.source(), OutputPolicy.WIRE_BYTES)
         try {
             while (!source.exhausted()) {
-                val line = source.readUtf8LineStrict(OutputPolicy.EVENT_BYTES); total += OutputPolicy.bytes(line) + 1
-                if (total > OutputPolicy.WIRE_BYTES) throw ProviderFailure("流式响应达到64 MiB传输安全上限；已保留接收部分，内容不完整")
+                val line = source.readUtf8LineStrict(OutputPolicy.EVENT_BYTES)
                 if (line.isEmpty()) { if (data.isNotEmpty()) { process(data.toString()); data.clear(); eventBytes = 0L } }
                 else if (line.startsWith("data:")) {
                     val part = line.removePrefix("data:").trimStart()

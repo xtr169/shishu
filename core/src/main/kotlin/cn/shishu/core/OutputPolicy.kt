@@ -25,8 +25,20 @@ object OutputPolicy {
         }
         return n
     }
-    fun validText(text: String) = text.length <= TEXT_BYTES && bytes(text) <= TEXT_BYTES
-    fun requireText(text: String) { require(validText(text)) { "可见输出超过4 MiB UTF-8安全上限，内容不完整" } }
+    internal fun invalidUnicode(text: CharSequence): Int? {
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c.isHighSurrogate()) {
+                if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) return i
+                i++
+            } else if (c.isLowSurrogate()) return i
+            i++
+        }
+        return null
+    }
+    fun validText(text: String) = text.length <= TEXT_BYTES && invalidUnicode(text) == null && bytes(text) <= TEXT_BYTES
+    fun requireText(text: String) { require(validText(text)) { "可见正文含不完整Unicode或超过4 MiB UTF-8安全上限，内容不完整" } }
     fun requireArtifact(text: String) { require(bytes(text) <= ARTIFACT_BYTES) { "阶段数据超过26 MiB安全上限" } }
     fun prefixEnd(text: CharSequence, maxBytes: Long): Int {
         var i = 0; var n = 0L
@@ -52,14 +64,23 @@ internal class VisibleOutput(private val onSnapshot: (String) -> Unit, private v
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private val text = StringBuilder()
     private var bytes = 0L; private var last = 0L; private var emittedLength = -1
+    private var pendingHigh = ""
     fun append(delta: String) {
-        val end = OutputPolicy.prefixEnd(delta, limit - bytes)
-        text.append(delta, 0, end); bytes += OutputPolicy.bytes(delta.subSequence(0, end))
-        if (end != delta.length) { flush(); throw ProviderFailure("可见输出达到4 MiB UTF-8安全上限；已保留接收部分，内容不完整") }
+        var value = pendingHigh + delta; pendingHigh = ""
+        if (value.lastOrNull()?.isHighSurrogate() == true) { pendingHigh = value.takeLast(1); value = value.dropLast(1) }
+        val invalid = OutputPolicy.invalidUnicode(value)
+        if (invalid != null) value = value.substring(0, invalid)
+        val end = OutputPolicy.prefixEnd(value, limit - bytes)
+        text.append(value, 0, end); bytes += OutputPolicy.bytes(value.subSequence(0, end))
+        if (end != value.length) { flush(); throw ProviderFailure("可见输出达到4 MiB UTF-8安全上限；已保留接收部分，内容不完整") }
+        if (invalid != null) { flush(); throw ProviderFailure("模型正文包含无效Unicode；已保留有效部分，内容不完整") }
         val interval = if (text.length < 80_000) 700 else 3000
         if (clock() - last >= interval) flush()
     }
     fun flush() { if (text.length != emittedLength) { onSnapshot(text.toString()); emittedLength = text.length; last = clock() } }
-    fun value(): String = text.toString()
+    fun value(): String {
+        if (pendingHigh.isNotEmpty()) throw ProviderFailure("模型正文Unicode字符尚未接收完整；已保留有效部分，内容不完整")
+        return text.toString()
+    }
     val isEmpty get() = text.isEmpty()
 }

@@ -6,10 +6,10 @@ import struct
 import sys
 import zipfile
 
-path = Path(sys.argv[1] if len(sys.argv) > 1 else 'dist/0.2.0/MathStudyApp-0.2.0-debug.apk')
+path = Path(sys.argv[1] if len(sys.argv) > 1 else 'dist/0.2.1/MathStudyApp-0.2.1-debug.apk')
 badging = subprocess.check_output(['aapt2', 'dump', 'badging', str(path)], text=True)
 assert "name='cn.shishu.study'" in badging
-assert "versionCode='2'" in badging and "versionName='0.2.0'" in badging
+assert "versionCode='3'" in badging and "versionName='0.2.1'" in badging
 assert "sdkVersion:'26'" in badging and "targetSdkVersion:'34'" in badging
 for permission in ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_DATA_SYNC', 'POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED']:
     assert "android.permission." + permission in badging, 'Missing permission: ' + permission
@@ -47,6 +47,6 @@ with zipfile.ZipFile(path) as apk:
             classes.add(descriptor)
     assert b'Lcn/shishu/study/background/StudyWorker;' in classes
     assert b'Landroidx/work/impl/WorkManagerImpl;' in classes
-print('APK verified: cn.shishu.study 0.2.0, minSdk 26, targetSdk 34, prompts and offline math assets present')
+print('APK verified: cn.shishu.study 0.2.1, minSdk 26, targetSdk 34, prompts and offline math assets present')
 print('DEX definitions checked:', class_count, '(no SDK boot classes or live smoke harness)')
 print('APK bytes:', path.stat().st_size)

@@ -33,7 +33,10 @@ object TaskResults {
         OutputPolicy.requireArtifact(artifact)
         if (check) OutputPolicy.requireText(artifact)
         val t = s.tasks.first { it.id == id }
-        return TaskQueue.update(s, t.copy(artifact = if (check) t.artifact else artifact,
+        val saved = if (t.kind in setOf(TaskKind.ORGANIZE, TaskKind.VARIANT, TaskKind.MEMORY)) s.copy(messages = s.messages.map {
+            if (it.id == t.responseId) it.copy(status = "本阶段原始回应已接收；非辅导讲解") else it
+        }) else s
+        return TaskQueue.update(saved, t.copy(artifact = if (check) t.artifact else artifact,
             checkArtifact = if (check) artifact else t.checkArtifact, stage = stage,
             status = TaskStatus.QUEUED, lease = "", attempts = 0, nextAttemptAt = 0, updatedAt = now()))
     }

@@ -133,4 +133,55 @@ class LongOutputTest {
         s = TaskResults.saveStage(s, id, "l", text, TaskStage.APPLY, check = true)
         assertEquals(text, s.tasks.single().checkArtifact); Validation.snapshot(s)
     }
+    @Test fun finishWithoutDeltaCannotTurnTruncationIntoSuccess() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"已收到的部分\"}}]}\n\n" +
+                "data: {\"choices\":[{\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"))
+            var partial = ""
+            try { ProviderApi(true).complete(provider(server, Protocol.CHAT, true), "synthetic-key", "", emptyList(), onDelta = { partial = it }); fail() }
+            catch (e: ProviderFailure) { assertTrue(e.message!!.contains("不完整")) }
+            assertEquals("已收到的部分", partial)
+        }
+    }
+    @Test fun invalidHeadersAndStreamingEchoesCannotExposeCredentials() = runBlocking {
+        MockWebServer().use { server ->
+            val p = provider(server, Protocol.CHAT, true)
+            try { ProviderApi(true).complete(p, "synthetic-密钥", "", emptyList()); fail() }
+            catch (e: IllegalArgumentException) { assertFalse(e.message!!.contains("synthetic-")); assertFalse(e.message!!.contains("Authorization")) }
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"开头synthetic-\"}}]}\n\n" +
+                "data: {\"choices\":[{\"delta\":{\"content\":\"key结尾\"},\"finish_reason\":\"stop\"}]}\n\n"))
+            val snapshots = mutableListOf<String>()
+            val result = ProviderApi(true).complete(p, "synthetic-key", "", emptyList(), onDelta = snapshots::add)
+            assertTrue(snapshots.none { it.contains("synthetic-") }); assertFalse(result.text.contains("synthetic-key"))
+            assertTrue(result.text.contains("脱敏")); assertEquals(result.text, snapshots.last())
+        }
+    }
+    @Test fun stableRecordsAreReusedAcrossUnrelatedUpdates() {
+        val message = Message(role = "assistant", text = "旧记录".repeat(30000))
+        val original = Snapshot(messages = listOf(message))
+        val encoder = RecordCodec.Encoder(); val before = encoder.encode(original)
+        val after = encoder.encode(original.copy(preferences = Preferences(theme = "dark")))
+        assertTrue(before.filter { it.type == "chunk:message" }.all { old -> after.any { it === old } })
+        val shorter = original.copy(messages = listOf(message.copy(text = "缩短")))
+        assertFalse(encoder.encode(shorter).any { it.type.startsWith("chunk:") })
+        assertEquals(shorter, RecordCodec.decode(encoder.encode(shorter)))
+    }
+    @Test fun unicodeSplitAcrossDeltasCountsBytesOnceAndNeverStoresBrokenCharacters() {
+        var partial = ""
+        val output = VisibleOutput({ partial = it }, limit = 7, clock = { 0L })
+        output.append("\uD83D"); output.flush(); assertEquals("", partial)
+        output.append("\uDE00abc"); output.flush()
+        assertEquals("😀abc", partial); assertEquals(7L, OutputPolicy.bytes(partial))
+        assertThrows(ProviderFailure::class.java) { output.append("x") }
+        assertEquals("😀abc", output.value())
+        assertFalse(OutputPolicy.validText("broken\uD800"))
+    }
+    @Test fun wireBudgetCountsCrLfAndNonAsciiBeforeDecoding() {
+        val wire = "data: 中\r\n\r\n"
+        val bytes = wire.toByteArray().size.toLong()
+        assertEquals(wire, boundedResponseSource(okio.Buffer().writeUtf8(wire), bytes).readUtf8())
+        assertThrows(ProviderFailure::class.java) { boundedResponseSource(okio.Buffer().writeUtf8(wire), bytes - 1).readUtf8() }
+    }
 }

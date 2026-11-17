@@ -20,23 +20,25 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
             if (before.stage.name != inputData.getString("stage") || before.generation != inputData.getInt("generation", 0) || before.status !in TaskQueue.runnable)
                 return@stage Result.success()
             val lease = newId()
-            repo.change { TaskQueue.claim(it, id, lease) }
+            var execution = repo.state.value
+            // Capture the exact claim snapshot atomically: edits during a run affect the next run.
+            repo.change { TaskQueue.claim(it, id, lease).also { claimed -> execution = claimed } }
             if (!TaskQueue.owns(repo.state.value, id, lease)) {
                 return@stage if (repo.state.value.tasks.any { it.id == id && it.status in TaskQueue.runnable }) Result.retry() else Result.success()
             }
             try {
-                val task = repo.state.value.tasks.first { it.id == id }
+                val task = execution.tasks.first { it.id == id }
                 if (task.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK)) {
                     try { setForeground(TaskNotifications.foreground(applicationContext, task)) }
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { throw IllegalStateException("系统暂不允许前台执行；任务已保留，请打开应用后在后台任务页重试") }
                 }
                 // One network phase per Worker. Completed phases persist before the next unique work is enqueued.
-                withTimeout(RequestPolicy.stageMillis(repo.state.value, task)) {
+                withTimeout(RequestPolicy.stageMillis(execution, task)) {
                     when(task.stage) {
-                        TaskStage.REQUEST -> request(app, task, lease)
+                        TaskStage.REQUEST -> request(app, execution, task, lease)
                         TaskStage.CHECK -> {
-                            val s = repo.state.value; val p = s.provider(TaskKind.CHECK)
+                            val p = execution.provider(TaskKind.CHECK)
                             require(task.artifact.length <= OutputPolicy.CONTEXT_CHARS) { "已保存生成结果；全文超出独立复核80000字符输入预算，请人工核验。不会重新生成。" }
                             val response = receive(app, task, lease) { delta, _ ->
                                 ProviderApi().complete(p, app.vault.get(p.id), Prompts.forTask(TaskKind.CHECK), listOf(Turn("user", task.artifact)), onDelta = delta)
@@ -62,8 +64,8 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
             }
         } } finally { app.scheduler.serial.unlock() }
     }
-    private suspend fun request(app: StudyApplication, task: StudyTask, lease: String) = coroutineScope {
-        val repo = app.repository; val s = repo.state.value; val p = s.provider(task.kind); val key = app.vault.get(p.id)
+    private suspend fun request(app: StudyApplication, s: Snapshot, task: StudyTask, lease: String) = coroutineScope {
+        val repo = app.repository; val p = s.provider(task.kind); val key = app.vault.get(p.id)
         val api = ProviderApi()
         val artifact = receive(app, task, lease) { delta, status ->
             when(task.kind) {

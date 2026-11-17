@@ -78,7 +78,7 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
     var mode by rememberSaveable(itemId) { mutableStateOf(if (itemId == null) TaskKind.SEARCH else TaskKind.HINT) }
     var question by rememberSaveable(itemId) { mutableStateOf("") }
     val ai by vm.ai.state.collectAsStateWithLifecycle()
-    val messages = s.messages.filter { it.itemId == itemId && it.task != TaskKind.SUMMARY }
+    val messages = s.messages.filter { it.itemId == itemId && it.task in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH, TaskKind.CHECK) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Choices(if (itemId == null) listOf(TaskKind.SEARCH, TaskKind.HINT).map { it.label() } else listOf(TaskKind.HINT, TaskKind.ANALYZE, TaskKind.EXPLAIN).map { it.label() }, mode.label()) {
             label -> mode = TaskKind.entries.first { it.label() == label }
