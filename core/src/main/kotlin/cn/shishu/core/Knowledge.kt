@@ -19,7 +19,7 @@ import java.util.UUID
     val origin: EvidenceOrigin = EvidenceOrigin.AI_INFERENCE, val confidence: Confidence = Confidence.PENDING,
     val userEdited: Boolean = false,
 )
-data class TopicAssessment(
+@Serializable data class TopicAssessment(
     val knowledgeId: String, val state: TopicState, val evidenceIds: List<String>, val sampleCount: Int,
     val independentCount: Int, val latestVerification: Long?, val reason: String, val recentChange: String,
 )
@@ -47,6 +47,12 @@ object Knowledge {
                 userEdited = origin == EvidenceOrigin.USER_CORRECTION)
         }.distinctBy { it.knowledgeId }
         return s.copy(knowledgePoints = points, knowledgeLinks = s.knowledgeLinks.filterNot { it.itemId == itemId && it.role == LinkRole.INVOLVED } + involved)
+    }
+    fun refreshEvaluated(s: Snapshot): Snapshot {
+        val links = if (!s.preferences.memoryEnabled) emptyList() else s.evidenceEvents().flatMap { e -> e.topicIds.map { id -> ItemKnowledgeLink(e.itemId, id, LinkRole.EVALUATED, e.origin,
+            if (e.origin == EvidenceOrigin.USER_CORRECTION) Confidence.CONFIRMED else Confidence.SUPPORTED, e.origin == EvidenceOrigin.USER_CORRECTION) } }
+            .distinctBy { it.itemId to it.knowledgeId }
+        return s.copy(knowledgeLinks = s.knowledgeLinks.filter { it.role == LinkRole.INVOLVED } + links)
     }
     fun linked(s: Snapshot, id: String): List<Item> = s.items.filter { !it.archived && s.knowledgeLinks.any { l -> l.itemId == it.id && l.knowledgeId == id } }
     fun forItem(s: Snapshot, id: String): List<KnowledgePoint> = s.knowledgePoints.filter { p -> s.knowledgeLinks.any { it.itemId == id && it.knowledgeId == p.id } }

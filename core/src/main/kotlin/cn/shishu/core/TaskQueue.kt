@@ -12,6 +12,8 @@ object TaskQueue {
             s.links.filter { it.itemId == id }.sortedBy { it.mediaId + it.role.name }).joinToString("\u0000")
         return MessageDigest.getInstance("SHA-256").digest(data.toByteArray()).joinToString("") { "%02x".format(it) }
     }
+    private fun globalEvidenceDigest(s: Snapshot): String = MessageDigest.getInstance("SHA-256")
+        .digest(codec.encodeToString(s.evidenceEvents()).toByteArray()).joinToString("") { "%02x".format(it) }
     fun enqueue(s: Snapshot, kind: TaskKind, itemId: String? = null, request: String = "", automatic: Boolean = false): Snapshot {
         val item = itemId?.let(s::item)
         require(item?.archived != true) { "来源已归档，请在新条目发起任务" }
@@ -20,7 +22,7 @@ object TaskQueue {
                 it.status !in setOf(TaskStatus.STALE, TaskStatus.CANCELLED) }) return s
         require(request.length <= 6000)
         val task = StudyTask(kind = kind, itemId = itemId, inputVersion = item?.inputVersion ?: 0,
-            inputDigest = itemId?.let { digest(s, it) }.orEmpty(), contextEpoch = s.preferences.contextEpoch, request = request, automatic = automatic)
+            inputDigest = itemId?.let { digest(s, it) } ?: if (kind == TaskKind.SUMMARY) globalEvidenceDigest(s) else "", contextEpoch = s.preferences.contextEpoch, request = request, automatic = automatic)
         val messages = if (kind in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH, TaskKind.SUMMARY))
             s.messages + Message(itemId = itemId, role = "user", text = if (kind == TaskKind.SUMMARY) "总结所选范围内的学习证据" else request, task = kind) +
                 Message(id = task.responseId, itemId = itemId, role = "assistant", text = "", task = kind, status = "排队 · 内容不完整") else s.messages
@@ -29,7 +31,7 @@ object TaskQueue {
     /** Reconciliation is part of the same local transaction as each edit/import. */
     fun reconcile(before: Snapshot, candidate: Snapshot, configured: (TaskKind) -> Boolean = { true }, online: Boolean = true): Snapshot {
         var s = candidate
-        if (before.preferences.memoryEnabled != s.preferences.memoryEnabled || before.preferences.autoAnalysis != s.preferences.autoAnalysis) {
+        if (before.preferences.memoryEnabled != s.preferences.memoryEnabled) {
             s = s.copy(preferences = s.preferences.copy(contextEpoch = maxOf(now(), before.preferences.contextEpoch + 1)), messages = Learning.invalidateSummaries(s))
         }
         // Media roles/additions also invalidate requests even when the text editor wasn't used.
@@ -54,11 +56,14 @@ object TaskQueue {
         if (s.preferences.autoAnalysis && s.preferences.autoConsent) changed.forEach { s = enqueue(s, TaskKind.ORGANIZE, it.id, automatic = true) }
         s = s.copy(tasks = s.tasks.map { t -> if (t.status == TaskStatus.QUEUED && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !configured(if (t.stage == TaskStage.CHECK) TaskKind.CHECK else t.kind)) t.copy(status = TaskStatus.WAITING_CONFIG)
             else if (t.status == TaskStatus.QUEUED && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !online) t.copy(status = TaskStatus.WAITING_NETWORK) else t })
+        val editedIds = changed.filter { item -> before.items.any { it.id == item.id } }.map { it.id }.toSet()
+        val invalidSummaries = s.tasks.filter { it.kind == TaskKind.SUMMARY && !validInput(s, it) }.map { it.responseId }.toSet()
+        s = s.copy(messages = s.messages.map { if (it.id in invalidSummaries || it.task == TaskKind.SUMMARY && it.citations.any(editedIds::contains)) it.copy(status = "来源已变更，历史总结已失效") else it })
         val inactiveResponses = s.tasks.filter { it.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE, TaskStatus.PAUSED) }.associateBy { it.responseId }
-        return s.copy(messages = s.messages.map { m -> inactiveResponses[m.id]?.let { m.copy(status = "${it.status} · 内容不完整") } ?: m })
+        return Knowledge.refreshEvaluated(s.copy(messages = s.messages.map { m -> inactiveResponses[m.id]?.let { m.copy(status = "${it.status.displayName()} · 内容不完整") } ?: m }))
     }
     fun validInput(s: Snapshot, task: StudyTask): Boolean =
-        (task.itemId == null || s.items.any { it.id == task.itemId && !it.archived && it.inputVersion == task.inputVersion } && digest(s, task.itemId) == task.inputDigest) &&
+        ((task.itemId == null && (task.kind != TaskKind.SUMMARY || task.inputDigest == globalEvidenceDigest(s))) || task.itemId != null && s.items.any { it.id == task.itemId && !it.archived && it.inputVersion == task.inputVersion } && digest(s, task.itemId) == task.inputDigest) &&
         task.contextEpoch == s.preferences.contextEpoch
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
         it.status == TaskStatus.RUNNING && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }

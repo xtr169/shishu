@@ -6,6 +6,28 @@ import kotlinx.serialization.decodeFromString
 
 @Serializable data class SavedAnswer(val text: String, val citations: List<String> = emptyList(), val review: String = "")
 object TaskResults {
+    fun variantItemId(taskId: String): String = java.util.UUID.nameUUIDFromBytes("variant-result:$taskId".toByteArray()).toString()
+    fun saveVariant(s: Snapshot, id: String): Snapshot {
+        val task = s.tasks.first { it.id == id }
+        val generatedId = variantItemId(id)
+        if (s.items.any { it.id == generatedId }) return s
+        require(task.kind == TaskKind.VARIANT && task.status == TaskStatus.COMPLETED && TaskQueue.validInput(s, task)) { "结果尚未完成或来源已变更，请重新生成" }
+        val variant = StructuredOutput.variant(task.artifact)
+        val source = s.item(requireNotNull(task.itemId))
+        val item = Item(id = generatedId, title = variant.title, text = variant.text, answer = variant.answer, generated = true, needsCheck = true,
+            trainingGoal = variant.trainingGoal, verification = "模型复核过，待人工核验", checkReport = task.checkArtifact.take(8000),
+            sourceIds = listOf(source.id), knowledge = source.knowledge, methods = source.methods, collection = ItemCollection.SAVED)
+        return TaskQueue.update(s.saveItem(item), task.copy(artifact = "", checkArtifact = ""))
+    }
+    fun acceptMemory(s: Snapshot, id: String): Snapshot {
+        val task = s.tasks.first { it.id == id }
+        require(task.kind == TaskKind.MEMORY && task.status == TaskStatus.COMPLETED && TaskQueue.validInput(s, task)) { "候选来源已变化，请重新生成" }
+        val candidate = StructuredOutput.memory(task.artifact, s).copy(userEdited = true)
+        require(candidate.itemId == task.itemId)
+        return TaskQueue.update(s.copy(memories = s.memories + candidate,
+            preferences = s.preferences.copy(contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1))), task.copy(artifact = ""))
+    }
+
     fun saveStage(s: Snapshot, id: String, lease: String, artifact: String, stage: TaskStage, check: Boolean = false): Snapshot {
         if (!TaskQueue.owns(s, id, lease)) return s
         require(artifact.length <= 200000)

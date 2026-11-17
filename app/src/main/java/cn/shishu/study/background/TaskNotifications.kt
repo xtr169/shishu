@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.ForegroundInfo
 import cn.shishu.core.StudyTask
+import cn.shishu.core.displayName
 import cn.shishu.study.MainActivity
 import cn.shishu.study.R
 
@@ -27,8 +28,8 @@ object TaskNotifications {
         val cancel = PendingIntent.getBroadcast(context, notificationId,
             Intent(context, CancelTaskReceiver::class.java).setAction(CancelTaskReceiver.ACTION).putExtra("taskId", task.id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("拾数 · 正在处理学习任务").setContentText("阶段 ${task.stage.name} · 点击查看进度")
+        val notification = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_task)
+            .setContentTitle("拾数 · 正在处理学习任务").setContentText("阶段 ${task.stage.displayName()} · 点击查看进度")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "取消任务", cancel).build()

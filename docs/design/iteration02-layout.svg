@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1660" height="920" viewBox="0 0 1660 920">
+<rect width="1660" height="920" fill="#e8edf6"/>
+<text x="32" y="36" font-family="sans-serif" font-size="23" fill="#1c2b43" font-weight="600">拾数 0.2 · 页面设计示意（合成内容，非 Android 运行截图）</text>
+<rect x="24" y="64" width="386" height="822" rx="28" fill="#f5f7fc"/>
+<text x="48" y="108" font-family="sans-serif" font-size="22" fill="#1c2b43" font-weight="600">首页</text>
+<text x="304" y="108" font-family="sans-serif" font-size="12" fill="#1c2b43" font-weight="400">任务   设置</text>
+<rect x="34" y="808" width="366" height="58" rx="20" fill="#fff"/>
+<text x="59" y="843" font-family="sans-serif" font-size="17" fill="#1c2b43" font-weight="400">首页        题库        知识        复习</text>
+<rect x="434" y="64" width="386" height="822" rx="28" fill="#f5f7fc"/>
+<text x="458" y="108" font-family="sans-serif" font-size="22" fill="#1c2b43" font-weight="600">题库</text>
+<text x="714" y="108" font-family="sans-serif" font-size="12" fill="#1c2b43" font-weight="400">任务   设置</text>
+<rect x="444" y="808" width="366" height="58" rx="20" fill="#fff"/>
+<text x="469" y="843" font-family="sans-serif" font-size="17" fill="#1c2b43" font-weight="400">首页        题库        知识        复习</text>
+<rect x="844" y="64" width="386" height="822" rx="28" fill="#f5f7fc"/>
+<text x="868" y="108" font-family="sans-serif" font-size="22" fill="#1c2b43" font-weight="600">知识详情</text>
+<text x="1124" y="108" font-family="sans-serif" font-size="12" fill="#1c2b43" font-weight="400">任务   设置</text>
+<rect x="854" y="808" width="366" height="58" rx="20" fill="#fff"/>
+<text x="879" y="843" font-family="sans-serif" font-size="17" fill="#1c2b43" font-weight="400">首页        题库        知识        复习</text>
+<rect x="1254" y="64" width="386" height="822" rx="28" fill="#f5f7fc"/>
+<text x="1278" y="108" font-family="sans-serif" font-size="22" fill="#1c2b43" font-weight="600">后台任务</text>
+<text x="1534" y="108" font-family="sans-serif" font-size="12" fill="#1c2b43" font-weight="400">任务   设置</text>
+<rect x="1264" y="808" width="366" height="58" rx="20" fill="#fff"/>
+<text x="1289" y="843" font-family="sans-serif" font-size="17" fill="#1c2b43" font-weight="400">首页        题库        知识        复习</text>
+<text x="48" y="159" font-family="sans-serif" font-size="23" fill="#1c2b43" font-weight="600">把思路，一点点拾起来</text>
+<text x="48" y="192" font-family="sans-serif" font-size="14" fill="#56657b" font-weight="400">今天，从一道值得再想的题开始。</text>
+<rect x="44" y="218" width="346" height="215" rx="28" fill="#3264dc"/>
+<text x="70" y="278" font-family="sans-serif" font-size="36" fill="#fff" font-weight="400">▣</text>
+<text x="70" y="332" font-family="sans-serif" font-size="25" fill="#fff" font-weight="600">拾起一道题</text>
+<text x="70" y="383" font-family="sans-serif" font-size="18" fill="#fff" font-weight="400">拍照收录 →</text>
+<rect x="44" y="451" width="164" height="48" rx="20" fill="#e3eafe"/>
+<rect x="222" y="451" width="168" height="48" rx="20" fill="#fff"/>
+<text x="66" y="481" font-family="sans-serif" font-size="16" fill="#1c2b43" font-weight="400">相册收题</text>
+<text x="246" y="481" font-family="sans-serif" font-size="16" fill="#1c2b43" font-weight="400">文字记录</text>
+<text x="48" y="538" font-family="sans-serif" font-size="13" fill="#1c2b43" font-weight="400">本次收录到  ·  错题 / 课堂重点 / 笔记</text>
+<text x="48" y="591" font-family="sans-serif" font-size="21" fill="#1c2b43" font-weight="600">最近学习</text>
+<rect x="44" y="614" width="346" height="155" rx="20" fill="#fff"/>
+<text x="66" y="654" font-family="sans-serif" font-size="18" fill="#1c2b43" font-weight="600">留住第一次思考</text>
+<text x="66" y="695" font-family="sans-serif" font-size="14" fill="#56657b" font-weight="400">没有网络，也能先收好。</text>
+<rect x="454" y="140" width="346" height="56" rx="20" fill="#fff"/>
+<text x="472" y="175" font-family="sans-serif" font-size="16" fill="#56657b" font-weight="400">⌕  搜索题干、知识或笔记</text>
+<text x="458" y="232" font-family="sans-serif" font-size="14" fill="#1c2b43" font-weight="400">全部   错题   课堂重点   笔记   收藏</text>
+<rect x="454" y="260" width="346" height="178" rx="20" fill="#fff"/>
+<text x="474" y="298" font-family="sans-serif" font-size="18" fill="#1c2b43" font-weight="600">函数零点的有限取点</text>
+<text x="474" y="337" font-family="sans-serif" font-size="14" fill="#56657b" font-weight="400">题干摘要与原图可回看</text>
+<text x="474" y="379" font-family="sans-serif" font-size="13" fill="#3264dc" font-weight="400">错题 · 函数零点</text>
+<text x="474" y="412" font-family="sans-serif" font-size="12" fill="#148d91" font-weight="400">补充过程后可分析错因</text>
+<rect x="454" y="460" width="346" height="178" rx="20" fill="#fff"/>
+<text x="474" y="498" font-family="sans-serif" font-size="18" fill="#1c2b43" font-weight="600">课堂重点：数列与求和</text>
+<text x="474" y="537" font-family="sans-serif" font-size="14" fill="#56657b" font-weight="400">题干摘要与原图可回看</text>
+<text x="474" y="579" font-family="sans-serif" font-size="13" fill="#3264dc" font-weight="400">课堂重点 · 等差数列</text>
+<text x="474" y="612" font-family="sans-serif" font-size="12" fill="#148d91" font-weight="400">已整理 · 不产生负面评估</text>
+<text x="868" y="160" font-family="sans-serif" font-size="14" fill="#148d91" font-weight="400">函数与导数</text>
+<text x="868" y="207" font-family="sans-serif" font-size="28" fill="#1c2b43" font-weight="600">函数零点</text>
+<text x="868" y="256" font-family="sans-serif" font-size="16" fill="#1c2b43" font-weight="400">概述      相关资料      个人表现</text>
+<rect x="864" y="284" width="346" height="191" rx="20" fill="#fff"/>
+<text x="886" y="324" font-family="sans-serif" font-size="21" fill="#1c2b43" font-weight="600">证据不足</text>
+<text x="886" y="366" font-family="sans-serif" font-size="15" fill="#1c2b43" font-weight="400">涉及某知识不代表薄弱。</text>
+<text x="886" y="410" font-family="sans-serif" font-size="14" fill="#56657b" font-weight="400">独立表现和错因引用均可核对。</text>
+<rect x="864" y="495" width="346" height="148" rx="20" fill="#fff"/>
+<text x="886" y="537" font-family="sans-serif" font-size="18" fill="#1c2b43" font-weight="600">相关错题 / 重点 / 笔记</text>
+<text x="886" y="582" font-family="sans-serif" font-size="14" fill="#56657b" font-weight="400">从知识回到原题，保留真实来源。</text>
+<text x="1278" y="159" font-family="sans-serif" font-size="23" fill="#1c2b43" font-weight="600">每一步，都有记录</text>
+<text x="1278" y="197" font-family="sans-serif" font-size="13" fill="#56657b" font-weight="400">已保存阶段会复用，未完成请求可能重发。</text>
+<rect x="1274" y="230" width="346" height="188" rx="20" fill="#fff"/>
+<text x="1296" y="271" font-family="sans-serif" font-size="18" fill="#1c2b43" font-weight="600">资料整理 · 等待网络</text>
+<text x="1296" y="313" font-family="sans-serif" font-size="15" fill="#1c2b43" font-weight="400">本地原图已保存</text>
+<text x="1296" y="363" font-family="sans-serif" font-size="15" fill="#3264dc" font-weight="400">暂停             取消任务</text>
+<rect x="1274" y="440" width="346" height="187" rx="20" fill="#fff"/>
+<text x="1296" y="482" font-family="sans-serif" font-size="18" fill="#1c2b43" font-weight="600">一点提示 · 处理中</text>
+<text x="1296" y="525" font-family="sans-serif" font-size="15" fill="#1c2b43" font-weight="400">已保存的回应 · 内容不完整</text>
+<text x="1296" y="576" font-family="sans-serif" font-size="15" fill="#3264dc" font-weight="400">查看来源         取消任务</text>
+<text x="1278" y="681" font-family="sans-serif" font-size="12" fill="#56657b" font-weight="400">系统强停后需重新打开；不承诺永久保活。</text>
+</svg>

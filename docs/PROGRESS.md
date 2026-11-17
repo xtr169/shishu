@@ -94,3 +94,11 @@
 - 首次编译出现集合名称与 Kotlin Collection 冲突/跨模块 smart cast 错误，已改名 ItemCollection 并修复。`tools/build.sh :core:test :app:compileDebugKotlin` 重跑成功（1m33s），64 项测试通过；日志 `.orchestration/i02-background-fix.log`。初次失败日志 `.orchestration/i02-background.log` 保留。
 - `python3 tools/check_background_architecture.py` 静态架构约束通过：应用作用域所有权、WorkManager、阶段保存、前台声明、取消入口；这不是设备生命周期测试。新增4项验证离线应用已保存结果、变式复核复用、迟到结果和旧画像失效。
 - 包版本已增至0.2.0/code2，包名和私钥路径保持。UI任务入口/通知授权说明正在整合；锁屏/划走/强停/通知取消在手机上的行为未验。
+
+### I02-5 原生UI整合与回归
+- 四底部入口、突出拍照收录的首页、真实证据巩固入口、分类搜索与缩略图题卡、独立知识/详情、题目四分区及底部辅导、折叠高级编辑和分组设置均已实现。新增自动联网授权与后台任务页、通知权限说明/主动系统设置入口。
+- 学习记录/复习可明确选择被检验知识，事件修订/排除/删除可用；结果低置信确认、跨题判断依据和双向题库跳转接入。已完成变式/记忆候选在任务页可重开查看与保存，变式按任务ID幂等。
+- 自审修复输入修改后单题推荐仍读取旧证据、历史总结失效、重复原图/重复题干计数、取消误触及其他任务，以及规范知识名/旧别名筛选遗漏。所有画像/复习/模型上下文共用有效事件边界。
+- `.orchestration/i02-ui-fix.log`（3m31s）、`i02-regression.log`（3m34s）、`i02-final.log`（3m16s）、`i02-delivery.log`（2m59s）实际测试/assembleDebug/lintDebug成功，Lint无问题。最后一次别名回归 `i02-alias-final.log` 已完成79项测试与APK构建，Lint在本阶段提交时继续执行，结果记下一交付阶段。
+- 当前79项=旧31+新增48，0 failures/errors/skipped；包含模拟HTTP自动流水线、schema1记忆/消息/任务/复习/媒体迁移、schema2新实体备份往返、SQLite重开。静态后台架构与源码凭证扫描通过。
+- Compose浅色/暗色大字@Preview定义已编译；另提供明确标注非截图的SVG设计示意。没有原生渲染截图，不声称UI视觉/手机生命周期已验收；下一步完成最终签名/资源/凭证检查与交付文档。

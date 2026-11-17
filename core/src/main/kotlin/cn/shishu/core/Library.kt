@@ -9,11 +9,16 @@ data class SearchFilter(
     val kind: ItemKind? = null, val collection: ItemCollection? = null,
 )
 fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).trim()
+fun Snapshot.matchesKnowledge(item: Item, query: String): Boolean {
+    if (query.isBlank()) return true
+    val linked = Knowledge.forItem(this, item.id)
+    return linked.any { it.id == query } || (item.knowledge + linked.flatMap { it.aliases + it.name }).any { normalize(query) in normalize(it) }
+}
 fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.asSequence().filter { !it.archived }.filter { item ->
     val hay = normalize(listOf(item.title, item.text, item.work, item.annotation, item.source, item.reason,
-        item.knowledge.joinToString(" "), item.methods.joinToString(" ")).joinToString("\n"))
+        (item.knowledge + Knowledge.forItem(this, item.id).flatMap { it.aliases + it.name }).joinToString(" "), item.methods.joinToString(" ")).joinToString("\n"))
     normalize(filter.query).split(Regex("\\s+")).filter { it.isNotEmpty() }.all { it in hay } &&
-        (filter.knowledge.isBlank() || item.knowledge.any { normalize(filter.knowledge) in normalize(it) }) &&
+        matchesKnowledge(item, filter.knowledge) &&
         (filter.method.isBlank() || item.methods.any { normalize(filter.method) in normalize(it) }) &&
         (filter.source.isBlank() || item.source == filter.source) &&
         (filter.reason.isBlank() || item.reason == filter.reason) &&

@@ -15,8 +15,9 @@ fun TaskKind.label() = when(this) {
     TaskKind.SEARCH -> "查找题目"; TaskKind.SUMMARY -> "学习总结"; TaskKind.VARIANT -> "生成变式"; TaskKind.CHECK -> "独立复核"; TaskKind.MEMORY -> "记忆候选"
 }
 
-@Composable fun SettingsScreen(vm: StudyViewModel, s: Snapshot, memory: () -> Unit, data: () -> Unit) {
+@Composable fun SettingsScreen(vm: StudyViewModel, s: Snapshot, memory: () -> Unit, data: () -> Unit, tasks: () -> Unit) {
     var editing by remember { mutableStateOf<Provider?>(null) }; var removing by remember { mutableStateOf<Provider?>(null) }
+    var autoConsent by remember { mutableStateOf(false) }
     val p = s.preferences
     if (editing != null) {
         ProviderEditor(vm, editing!!, { editing = null }) { provider, key -> vm.action {
@@ -24,13 +25,13 @@ fun TaskKind.label() = when(this) {
             if (key.isNotBlank()) vm.ai.vault.put(provider.id, key)
             vm.repo.change { it.copy(providers = it.providers.filterNot { old -> old.id == provider.id } + provider,
                 preferences = if (it.preferences.defaultProviderId == null) it.preferences.copy(defaultProviderId = provider.id) else it.preferences) }
-            editing = null; vm.notice.value = "配置已保存，新的请求会使用这些参数"
+            editing = null; if (s.providers.isEmpty() && !s.preferences.autoConsent) autoConsent = true; vm.notice.value = "配置已保存，新的请求会使用这些参数"
         } }
         return
     }
     Page {
         SheetCard("模型提供商") {
-            Text("只有你主动执行 AI 任务时才联网。当前任务会发送必要资料；本地题库不整体上传。")
+            Text("${s.providers.size} 个配置 · ${s.providers.find { it.id == p.defaultProviderId }?.model ?: "尚未选择默认模型"}", style = MaterialTheme.typography.bodySmall)
             if (s.providers.isEmpty()) Text("尚未配置 · 离线收录、检索与备份仍可用")
             s.providers.forEach { provider ->
                 Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.titleSmall)
@@ -43,7 +44,7 @@ fun TaskKind.label() = when(this) {
             }
             Button({ editing = Provider() }) { Text("添加提供商") }
         }
-        if (s.providers.isNotEmpty()) SheetCard("按任务覆盖") {
+        if (s.providers.isNotEmpty()) ExpandSection("按任务覆盖", "识别 / 辅导 / 总结使用的模型") {
             TaskKind.entries.forEach { task ->
                 Text(task.label())
                 Choices(listOf("跟随默认") + s.providers.map { "${it.name} · ${it.id.take(4)}" },
@@ -53,7 +54,12 @@ fun TaskKind.label() = when(this) {
                 }
             }
         }
-        SheetCard("阅读与动效") {
+        SheetCard("收录后的自动处理") {
+            Row { Switch(p.autoAnalysis, { enabled -> if (enabled) autoConsent = true else vm.preferences { it.copy(autoAnalysis = false) } }); Text("自动整理与分析", Modifier.padding(12.dp)) }
+            Text(if (p.autoAnalysis) "新收录、补充过程和题干校正后自动排队。只发送当前任务必要资料。" else "当前手动模式，原始资料始终先保存本机。", style = MaterialTheme.typography.bodySmall)
+            TextButton(tasks) { Text("后台任务与通知设置") }
+        }
+        ExpandSection("阅读与动效", "主题 / 字号 / 减少动态效果") {
             Choices(listOf("跟随系统", "浅色", "深色"), when(p.theme) { "light" -> "浅色"; "dark" -> "深色"; else -> "跟随系统" }) { value -> vm.preferences { it.copy(theme = when(value) { "浅色" -> "light"; "深色" -> "dark"; else -> "system" }) } }
             Text("字号 ${(p.fontScale * 100).toInt()}%（叠加系统字号）")
             var scale by remember(p.fontScale) { mutableFloatStateOf(p.fontScale) }
@@ -61,16 +67,21 @@ fun TaskKind.label() = when(this) {
             Choices(listOf("跟随系统", "标准", "减少"), when(p.motion) { "standard" -> "标准"; "reduce" -> "减少"; else -> "跟随系统" }) { value -> vm.preferences { it.copy(motion = when(value) { "减少" -> "reduce"; "标准" -> "standard"; else -> "system" }) } }
             Text("系统关闭动画时始终减少动效。", style = MaterialTheme.typography.bodySmall)
         }
-        SheetCard("学习偏好") {
+        ExpandSection("学习偏好与记忆", if (p.memoryEnabled) "个性化记忆已开启" else "已关闭跨题画像") {
             var style by remember(p.tutoringStyle) { mutableStateOf(p.tutoringStyle) }
             Field(style, "讲解风格（不改变高中数学规范）", { style = it.take(500) }, 2)
             TextButton({ vm.preferences { it.copy(tutoringStyle = style) } }) { Text("保存偏好") }
             Row { Switch(p.memoryEnabled, { enabled -> vm.preferences { it.copy(memoryEnabled = enabled, contextEpoch = now()) } }); Text("个性化学习记忆", Modifier.padding(12.dp)) }
+            Text("关闭后不计算或发送跨题画像，当前题仍可识别和分析。", style = MaterialTheme.typography.bodySmall)
             TextButton(memory) { Text("查看、修订与排除记忆") }
         }
         OutlinedButton(data, Modifier.fillMaxWidth()) { Text("数据与备份恢复") }
-        Text("拾数 0.1.0 · 提示词 ${Prompts.VERSION}\n模型与程序复核均不能保证数学正确。", style = MaterialTheme.typography.bodySmall)
+        Text("拾数 0.2.0 · 提示词 ${Prompts.VERSION}\n模型与程序复核均不能保证数学正确。", style = MaterialTheme.typography.bodySmall)
     }
+    if (autoConsent) AlertDialog(onDismissRequest = { autoConsent = false }, title = { Text("开启收录后自动分析？") },
+        text = { Text("新保存的题图、题干及过程会发送给你配置的在线提供商，产生接口用量。资料先保存本机；纯题干不推断具体错因，低置信内容需核对。可随时关闭并取消自动任务。") },
+        confirmButton = { TextButton({ vm.preferences { it.copy(autoAnalysis = true, autoConsent = true) }; autoConsent = false }) { Text("开启自动模式") } },
+        dismissButton = { TextButton({ autoConsent = false }) { Text("保持手动") } })
     removing?.let { provider -> Confirm("删除提供商？", "删除此配置和其加密密钥，学习资料会保留。任务覆盖将回到默认配置。", { removing = null }) {
         vm.action {
             vm.repo.change { it.copy(providers = it.providers.filterNot { old -> old.id == provider.id }, preferences = it.preferences.copy(

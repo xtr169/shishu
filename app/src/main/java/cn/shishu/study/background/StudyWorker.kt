@@ -85,7 +85,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                 }
                 TaskKind.MEMORY -> {
                     require(s.preferences.memoryEnabled) { "个性化记忆已关闭" }
-                    val events = s.events.filter { it.itemId == task.itemId && !it.excluded && it.id !in s.preferences.suppressedEventIds }.takeLast(8).map { it.copy(detail = it.detail.take(800)) }
+                    val events = s.evidenceEvents().filter { it.itemId == task.itemId }.takeLast(8).map { it.copy(detail = it.detail.take(800)) }
                     require(events.isNotEmpty()) { "没有可用事件，不能生成记忆判断" }
                     val reply = api.complete(p, key, Prompts.forTask(TaskKind.MEMORY), listOf(Turn("user", codec.encodeToString(events))))
                     val memory = StructuredOutput.memory(reply.text, s); require(memory.itemId == task.itemId)

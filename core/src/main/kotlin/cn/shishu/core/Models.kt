@@ -84,7 +84,11 @@ fun Snapshot.provider(task: TaskKind): Provider =
     providers.firstOrNull { it.id == (preferences.overrides[task] ?: preferences.defaultProviderId) }
         ?: error("请先在设置中配置当前任务的模型提供商")
 
-fun Snapshot.learningState(id: String): LearningState = when (events.filter { it.itemId == id && !it.excluded && it.id !in preferences.suppressedEventIds && it.kind in setOf(EvidenceKind.STUCK, EvidenceKind.SELF_UNDERSTOOD, EvidenceKind.INDEPENDENT_CORRECT) }.maxByOrNull { it.time }?.kind) {
+fun Snapshot.evidenceEvents(): List<LearningEvent> = events.filter { e -> !e.excluded && e.id !in preferences.suppressedEventIds &&
+    items.any { it.id == e.itemId && !it.archived && (e.inputVersion == null || e.inputVersion == it.inputVersion) } &&
+    (e.analysisId == null || analyses.any { it.id == e.analysisId && it.confidence != Confidence.PENDING })
+}
+fun Snapshot.learningState(id: String): LearningState = when (evidenceEvents().filter { it.itemId == id && it.kind in setOf(EvidenceKind.STUCK, EvidenceKind.SELF_UNDERSTOOD, EvidenceKind.INDEPENDENT_CORRECT) }.maxByOrNull { it.time }?.kind) {
     EvidenceKind.STUCK -> LearningState.STUCK
     EvidenceKind.SELF_UNDERSTOOD -> LearningState.UNDERSTOOD
     EvidenceKind.INDEPENDENT_CORRECT -> LearningState.VERIFIED

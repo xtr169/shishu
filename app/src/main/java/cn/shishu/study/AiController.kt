@@ -1,18 +1,16 @@
 package cn.shishu.study
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Base64
 import cn.shishu.core.*
 import cn.shishu.study.data.KeyVault
 import cn.shishu.study.data.StudyRepository
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.serialization.encodeToString
 import java.io.ByteArrayOutputStream
 
 data class AiState(val running: Boolean = false, val status: String = "", val partial: String = "", val error: String = "",
-    val itemId: String? = null, val task: TaskKind = TaskKind.HINT, val request: String = "", val variant: Variant? = null, val review: String = "", val memory: Memory? = null)
+    val itemId: String? = null, val task: TaskKind = TaskKind.HINT, val request: String = "", val variant: Variant? = null, val review: String = "", val memory: Memory? = null, val taskId: String? = null)
 
 class AiController(private val repo: StudyRepository, val vault: KeyVault, private val scope: CoroutineScope,
     private val scheduler: cn.shishu.study.background.TaskScheduler,
@@ -21,19 +19,19 @@ class AiController(private val repo: StudyRepository, val vault: KeyVault, priva
     private val api = ProviderApi()
     private var active: Job? = null
     fun cancel() {
-        active?.cancel()
-        scope.launch { repo.state.value.tasks.filter { it.status == TaskStatus.RUNNING }.forEach { scheduler.stop(it.id) } }
+        if (active?.isActive == true) active?.cancel()
+        else state.value.taskId?.let { id -> scope.launch { scheduler.stop(id) } }
     }
     init { scope.launch { repo.state.collect { s ->
         if (active?.isActive == true) return@collect
         val task = s.tasks.filter { it.kind != TaskKind.ORGANIZE }.maxByOrNull { it.updatedAt } ?: return@collect
         val message = s.messages.find { it.id == task.responseId }
-        state.value = AiState(running = task.status in TaskQueue.runnable + TaskStatus.RUNNING, status = "${task.status} · ${task.stage}",
+        state.value = AiState(running = task.status in TaskQueue.runnable + TaskStatus.RUNNING, status = "${task.status.displayName()} · ${task.stage.displayName()}",
             partial = if (task.status == TaskStatus.RUNNING) message?.text.orEmpty() else "", error = task.error,
-            itemId = task.itemId, task = task.kind, request = task.request,
-            variant = if (task.kind == TaskKind.VARIANT && task.artifact.isNotBlank()) runCatching { StructuredOutput.variant(task.artifact) }.getOrNull() else null,
+            itemId = task.itemId, task = task.kind, request = task.request, taskId = task.id,
+            variant = if (task.kind == TaskKind.VARIANT && task.artifact.isNotBlank() && TaskQueue.validInput(s, task)) runCatching { StructuredOutput.variant(task.artifact) }.getOrNull() else null,
             review = task.checkArtifact,
-            memory = if (task.kind == TaskKind.MEMORY && task.artifact.isNotBlank()) runCatching { StructuredOutput.memory(task.artifact, s) }.getOrNull() else null)
+            memory = if (task.kind == TaskKind.MEMORY && task.artifact.isNotBlank() && TaskQueue.validInput(s, task)) runCatching { StructuredOutput.memory(task.artifact, s) }.getOrNull() else null)
     } } }
     private fun submit(kind: TaskKind, itemId: String?, request: String = "") = scope.launch {
         try { repo.change { TaskQueue.enqueue(it, kind, itemId, request) }; notify("任务已保存，可在后台任务中查看") }
@@ -45,8 +43,8 @@ class AiController(private val repo: StudyRepository, val vault: KeyVault, priva
     fun variant(itemId: String) = submit(TaskKind.VARIANT, itemId)
     fun memory(itemId: String) = submit(TaskKind.MEMORY, itemId)
     fun summary(since: Long, count: Int, until: Long = now()) = submit(TaskKind.SUMMARY, null, "$since,$count,$until")
-    fun consumed(kind: TaskKind, itemId: String?) = scope.launch { repo.change { s -> s.copy(tasks = s.tasks.map {
-        if (it.kind == kind && it.itemId == itemId && it.status == TaskStatus.COMPLETED) it.copy(artifact = "", checkArtifact = "") else it }) } }
+    fun consumed(kind: TaskKind, itemId: String?) = scope.launch { val id = state.value.taskId; repo.change { s -> s.copy(tasks = s.tasks.map {
+        if (it.id == id && it.kind == kind && it.itemId == itemId && it.status == TaskStatus.COMPLETED) it.copy(artifact = "", checkArtifact = "") else it }) } }
 
     private fun launch(task: TaskKind, itemId: String?, request: String, body: suspend () -> Unit) {
         if (active?.isActive == true) { notify("已有任务进行中，请先取消或等待完成"); return }

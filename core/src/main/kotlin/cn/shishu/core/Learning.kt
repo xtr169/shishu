@@ -7,7 +7,7 @@ object Learning {
         var next = s.copy(events = s.events + e)
         if (!s.preferences.memoryEnabled || e.excluded) return next
         if (s.memories.any { it.itemId == e.itemId && it.userEdited }) return next
-        val evidence = next.events.filter { it.itemId == e.itemId && !it.excluded && it.id !in next.preferences.suppressedEventIds }.sortedBy { it.time }.takeLast(8)
+        val evidence = next.evidenceEvents().filter { it.itemId == e.itemId }.sortedBy { it.time }.takeLast(8)
         if (evidence.isEmpty()) return next
         val latest = evidence.last()
         val description = when(latest.kind) {
@@ -26,25 +26,25 @@ object Learning {
         require(s.preferences.memoryEnabled) { "个性化记忆已关闭" }
         require(m.text.isNotBlank() && m.text.length <= 2000 && !Regex("人格|智商|懒惰|勤奋程度|天赋|掌握率|\\d+(\\.\\d+)?%").containsMatchIn(m.text)) { "记忆不能包含人格评价或伪精确掌握率" }
         require(m.eventIds.isNotEmpty() && m.eventIds.size <= 20 && m.eventIds.all { id ->
-            id !in s.preferences.suppressedEventIds && s.events.any { it.id == id && it.itemId == m.itemId && !it.excluded }
+            id !in s.preferences.suppressedEventIds && s.evidenceEvents().any { it.id == id && it.itemId == m.itemId }
         }) { "记忆来源无效、已排除或已删除" }
     }
     fun removeMemory(s: Snapshot, id: String): Snapshot {
         val m = s.memories.first { it.id == id }
         return s.copy(memories = s.memories.filterNot { it.id == id || it.eventIds.any(m.eventIds::contains) }, messages = invalidateSummaries(s),
-            preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + m.eventIds, contextEpoch = now()))
+            preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + m.eventIds, contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)))
     }
     fun excludeEvent(s: Snapshot, id: String): Snapshot = s.copy(
         events = s.events.map { if (it.id == id) it.copy(excluded = true) else it },
         memories = s.memories.filterNot { id in it.eventIds },
         messages = invalidateSummaries(s),
-        preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + id, contextEpoch = now()))
+        preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + id, contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)))
     fun invalidateSummaries(s: Snapshot): List<Message> = s.messages.map { if (it.task == TaskKind.SUMMARY) it.copy(status = "来源已变更，历史总结已失效") else it }
     fun relevant(s: Snapshot, itemId: String?, query: String): List<Memory> {
         if (!s.preferences.memoryEnabled) return emptyList()
         val related = s.search(SearchFilter(query = query)).take(4).map { it.id }.toSet()
         return s.memories.filter { m -> (m.itemId == itemId || m.itemId in related) &&
-            m.eventIds.all { id -> id !in s.preferences.suppressedEventIds && s.events.any { it.id == id && !it.excluded } }
+            m.eventIds.all { id -> id !in s.preferences.suppressedEventIds && s.evidenceEvents().any { it.id == id } }
         }.sortedByDescending { it.updatedAt }.take(5)
     }
 }
@@ -55,9 +55,9 @@ object ReviewPlanner {
         require(minutes in 1..180) { "可用时间应为 1–180 分钟" }
         val assessments = Assessments.all(s).associateBy { it.knowledgeId }
         return s.items.filter { !it.archived && it.kind == ItemKind.QUESTION && it.id !in excluded && it.deferredUntil <= time &&
-            (!it.generated || it.verification == "用户已核验") && (topic.isBlank() || it.knowledge.any { k -> normalize(topic) in normalize(k) })
+            (!it.generated || it.verification == "用户已核验") && s.matchesKnowledge(it, topic)
         }.map { item ->
-            val events = s.events.filter { s.preferences.memoryEnabled && it.itemId == item.id && !it.excluded && it.id !in s.preferences.suppressedEventIds }.sortedBy { it.time }
+            val events = s.evidenceEvents().filter { s.preferences.memoryEnabled && it.itemId == item.id }.sortedBy { it.time }
             val state = if (s.preferences.memoryEnabled) s.learningState(item.id) else LearningState.UNASSESSED
             val reason = when { state == LearningState.STUCK -> "最近仍有卡点"; state == LearningState.UNDERSTOOD -> "自述理解后还未独立验证"
                 state == LearningState.VERIFIED -> "独立做对后的间隔回看"; item.reason == "不会" -> "你标注了收录原因：不会"; item.reason == "课堂重点" -> "你标注的课堂重点"; else -> "尚未评估，可选一次尝试" }
@@ -70,6 +70,6 @@ object ReviewPlanner {
         }.sortedWith(compareByDescending<ReviewChoice> { it.priority }.thenBy { it.item.id }).take((minutes / 5).coerceIn(1, 20))
     }
     fun evidenceSummary(s: Snapshot, since: Long, maxEvents: Int = 30, until: Long = Long.MAX_VALUE): List<LearningEvent> =
-        s.events.filter { s.preferences.memoryEnabled && it.time in since..until && !it.excluded && it.id !in s.preferences.suppressedEventIds }
+        s.evidenceEvents().filter { s.preferences.memoryEnabled && it.time in since..until }
             .sortedByDescending { it.time }.take(maxEvents.coerceIn(1, 60))
 }

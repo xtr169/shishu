@@ -18,6 +18,8 @@ class KnowledgeMigrationTest {
         val old = legacy(); val next = Migrations.upgrade(old); Validation.snapshot(next)
         assertEquals(2, next.schema); assertEquals(old.media, next.media); assertEquals(old.links, next.links)
         assertEquals(old.providers, next.providers); assertEquals(old.preferences, next.preferences)
+        assertEquals(old.memories, next.memories); assertEquals(old.messages, next.messages)
+        assertEquals(old.jobs, next.jobs); assertEquals(old.reviews, next.reviews)
         assertEquals(old.items.map { it.sourceIds to it.relatedIds }, next.items.map { it.sourceIds to it.relatedIds })
         assertEquals(old.events.single().detail, next.events.single().detail)
         assertTrue(next.events.single().topicIds.isEmpty()); assertTrue(next.knowledgeLinks.all { it.role == LinkRole.INVOLVED })
@@ -114,4 +116,14 @@ class KnowledgeMigrationTest {
         assertThrows(IllegalArgumentException::class.java) { Validation.snapshot(Snapshot(knowledgePoints = listOf(a.copy(parentId = b.id), b))) }
         assertThrows(IllegalArgumentException::class.java) { Validation.snapshot(Snapshot(knowledgeLinks = listOf(ItemKnowledgeLink(newId(), a.id)))) }
     }
+    @Test fun canonicalKnowledgeAndAliasesSearchAndReviewTheSameLinkedItems() {
+        val s = Snapshot().saveItem(Item(title = "合成例题", knowledge = listOf("导数")))
+        val topic = s.knowledgePoints.single()
+        assertEquals(1, s.search(SearchFilter(query = "导函数")).size)
+        assertEquals(1, s.search(SearchFilter(knowledge = topic.name)).size)
+        assertEquals(1, ReviewPlanner.choose(s, 5, topic.name).size)
+        assertEquals(1, ReviewPlanner.choose(s, 5, topic.id).size)
+        assertEquals(1, ReviewPlanner.choose(s, 5, "导函数").size)
+    }
+
 }

@@ -52,4 +52,29 @@ class TaskResultsTest {
         assertEquals(invalidated, TaskResults.finish(invalidated, id, "apply"))
         assertTrue(invalidated.messages.last().status.contains("不完整"))
     }
+    private fun finishedVariant(): Snapshot {
+        val s = running(TaskKind.VARIANT); val id = s.tasks.single().id
+        val artifact = codec.encodeToString(Variant("变式", "合成练习", "训练目标", "参考答案"))
+        val generated = TaskResults.saveStage(s, id, "worker", artifact, TaskStage.CHECK)
+        val check = TaskQueue.claim(generated, id, "check")
+        val checked = TaskResults.saveStage(check, id, "check", "仍需人工核验", TaskStage.APPLY, true)
+        return TaskResults.finish(TaskQueue.claim(checked, id, "apply"), id, "apply")
+    }
+    @Test fun recoveredVariantIsSavedOnceAndRetainsSourceAndReview() {
+        val recovered = RecordCodec.decode(RecordCodec.encode(finishedVariant()))
+        val id = recovered.tasks.single().id
+        val saved = TaskResults.saveVariant(recovered, id)
+        assertEquals(saved, TaskResults.saveVariant(saved, id))
+        val generated = saved.item(TaskResults.variantItemId(id))
+        assertEquals("参考答案", generated.answer); assertEquals("仍需人工核验", generated.checkReport)
+        assertEquals(listOf(recovered.items.single().id), generated.sourceIds)
+        assertTrue(generated.generated); assertTrue(saved.tasks.single().artifact.isEmpty())
+        Validation.snapshot(saved)
+    }
+    @Test fun completedVariantFromOldInputCannotBecomeANewCurrentExercise() {
+        val done = finishedVariant(); val id = done.tasks.single().id
+        val edited = done.saveItem(done.items.single().copy(text = "用户更正题干"))
+        assertThrows(IllegalArgumentException::class.java) { TaskResults.saveVariant(edited, id) }
+    }
+
 }

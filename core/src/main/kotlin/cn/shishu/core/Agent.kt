@@ -30,9 +30,7 @@ class ToolExecutor(private val snapshot: () -> Snapshot) {
             }
             "get_related_learning_events" -> {
                 keys("itemId"); val id = value("itemId"); s.item(id)
-                if (!s.preferences.memoryEnabled) "{\"memoryDisabled\":true}" else codec.encodeToString(s.events.filter {
-                    it.itemId == id && !it.excluded && it.id !in s.preferences.suppressedEventIds
-                }.sortedByDescending { it.time }.take(6).map { it.copy(detail = it.detail.take(800)) })
+                if (!s.preferences.memoryEnabled) "{\"memoryDisabled\":true}" else codec.encodeToString(s.evidenceEvents().filter { it.itemId == id }.sortedByDescending { it.time }.take(6).map { it.copy(detail = it.detail.take(800)) })
             }
             else -> {
                 keys("minutes", "topic"); val minutes = args["minutes"]!!.jsonPrimitive.int; val topic = value("topic"); require(topic.length <= 100)
@@ -72,6 +70,10 @@ class StudyAgent(private val api: ProviderApi = ProviderApi()) {
             if (item != null) put("currentItem", codec.encodeToJsonElement(item.forContext()))
             if (images.isNotEmpty()) put("imageRoles", codec.encodeToJsonElement(s.links.filter { it.itemId == itemId }.distinctBy { it.mediaId }.map { it.role }))
             put("relevantEvidence", codec.encodeToJsonElement(memories))
+            val topics = if (itemId == null || !s.preferences.memoryEnabled) emptyList() else Knowledge.forItem(s, itemId).take(3).map { point ->
+                buildJsonObject { put("name", point.name); put("assessment", codec.encodeToJsonElement(Assessments.topic(s, point.id))) }
+            }
+            put("topicAssessments", codec.encodeToJsonElement(topics))
         }
         val turns = mutableListOf(Turn("user", data.toString(), images))
         var historyBudget = 6000

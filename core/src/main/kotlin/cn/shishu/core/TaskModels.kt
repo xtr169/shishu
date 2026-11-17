@@ -25,3 +25,11 @@ import kotlinx.serialization.Serializable
     val errors: List<ErrorCandidate> = emptyList(), val pendingReason: String = "尚缺过程、待补充",
     val confidence: Confidence = Confidence.PENDING, val userEdited: Boolean = false, val updatedAt: Long = now(),
 )
+
+fun TaskStatus.displayName() = when(this) {
+    TaskStatus.WAITING_CONFIG -> "待配置模型"; TaskStatus.WAITING_NETWORK -> "等待网络"; TaskStatus.QUEUED -> "已排队"
+    TaskStatus.RUNNING -> "处理中"; TaskStatus.INTERRUPTED -> "已中断 · 等待恢复"; TaskStatus.PAUSED -> "已暂停"
+    TaskStatus.FAILED -> "失败 · 待重试"; TaskStatus.CANCELLED -> "已取消"; TaskStatus.STALE -> "输入已更新 · 已失效"
+    TaskStatus.NEEDS_CONFIRMATION -> "待核对确认"; TaskStatus.COMPLETED -> "已完成"
+}
+fun TaskStage.displayName() = when(this) { TaskStage.REQUEST -> "识别 / 请求"; TaskStage.RESULT_SAVED -> "结果已保存"; TaskStage.CHECK -> "独立复核"; TaskStage.APPLY -> "归档与评估"; TaskStage.DONE -> "已归档" }

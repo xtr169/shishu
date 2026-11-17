@@ -36,14 +36,14 @@ import kotlinx.coroutines.withContext
         }
         Button({ export.launch("拾数备份-${java.time.LocalDate.now()}.zip") }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("导出完整备份") }
         OutlinedButton({ restore.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("选择备份并检查") }
-        Text("首版支持 schema 1、总大小不超过 256 MB。先检查全部附件与引用，再确认覆盖；失败保留现有资料。")
+        Text("支持 schema 1 / 2、总大小不超过 256 MB。先检查全部附件与引用，再确认覆盖；失败保留现有资料。")
         TextButton({ cleanup = true }, enabled = !working) { Text("清理已不被资料引用的图片文件") }
         if (working) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("正在处理本地文件…") }
     }
     pending?.let { staged -> Confirm("备份检查通过，覆盖恢复？", "将以备份中的 ${staged.snapshot.items.size} 条资料和 ${staged.snapshot.media.size} 张图片替换当前题库、讨论、事件与设置。请先导出现有资料。所有提供商都需重新配置密钥。", {
         staged.close(); pending = null
     }) { vm.action {
-        require(!vm.ai.state.value.running) { "请先取消当前 AI 请求，再恢复备份" }
+        require(vm.state.value.tasks.none { it.status == TaskStatus.RUNNING }) { "请先取消当前 AI 请求，再恢复备份" }
         working = true
         try { vm.repo.restore(staged); runCatching { vm.ai.vault.clear() }; staged.close(); pending = null; vm.notice.value = "恢复完成，请重新填写提供商密钥"; restored() }
         finally { working = false }
