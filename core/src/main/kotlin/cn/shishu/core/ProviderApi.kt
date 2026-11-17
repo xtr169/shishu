@@ -13,9 +13,9 @@ import kotlin.coroutines.resumeWithException
 
 data class ToolCall(val id: String, val name: String, val arguments: String)
 data class Turn(val role: String, val text: String = "", val images: List<String> = emptyList(),
-    val calls: List<ToolCall> = emptyList(), val callId: String? = null)
+    val calls: List<ToolCall> = emptyList(), val callId: String? = null, val responseItems: List<JsonObject> = emptyList())
 data class ToolSpec(val name: String, val description: String, val parameters: JsonObject)
-data class ModelReply(val text: String, val calls: List<ToolCall> = emptyList())
+data class ModelReply(val text: String, val calls: List<ToolCall> = emptyList(), val continuation: List<JsonObject> = emptyList())
 class ProviderFailure(message: String) : IOException(message)
 
 object ProtocolAdapter {
@@ -38,6 +38,7 @@ object ProtocolAdapter {
     fun body(p: Provider, instructions: String, turns: List<Turn>, tools: List<ToolSpec> = emptyList()): JsonObject {
         validate(p)
         require(turns.size <= 40 && tools.size <= 8) { "请求上下文或工具过多" }
+        require(turns.sumOf { it.text.length } <= 80_000) { "文字上下文超过预算，请缩小请求范围" }
         require(p.vision || turns.none { it.images.isNotEmpty() }) { "当前配置未声明支持图片" }
         require(p.tools || tools.isEmpty()) { "当前模型未声明支持工具调用，无法执行 Agent 检索" }
         return buildJsonObject {
@@ -45,8 +46,10 @@ object ProtocolAdapter {
             if (p.protocol == Protocol.RESPONSES) {
                 put("instructions", instructions); put("max_output_tokens", p.outputTokens)
                 if (p.effort.isNotEmpty()) putJsonObject("reasoning") { put("effort", p.effort) }
+                if (tools.isNotEmpty() && p.effort.isNotEmpty()) put("include", JsonArray(listOf(JsonPrimitive("reasoning.encrypted_content"))))
                 putJsonArray("input") { turns.forEach { turn ->
                     if (turn.role == "tool") add(buildJsonObject { put("type", "function_call_output"); put("call_id", turn.callId); put("output", turn.text) })
+                    else if (turn.responseItems.isNotEmpty()) turn.responseItems.forEach { add(it) }
                     else {
                         if (turn.text.isNotEmpty() || turn.images.isNotEmpty()) add(buildJsonObject {
                             put("role", turn.role)
@@ -86,16 +89,20 @@ object ProtocolAdapter {
 }
 
 class ProviderApi(private val allowTestHttp: Boolean = false) {
-    private fun client(p: Provider) = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
+    private val baseClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+    private fun client(p: Provider): OkHttpClient {
+        require(p.timeoutSeconds in 10..300) { "超时需为 10–300 秒" }
+        return baseClient.newBuilder().connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(p.timeoutSeconds.toLong(), TimeUnit.SECONDS).callTimeout(p.timeoutSeconds.toLong(), TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+    }
     private fun request(p: Provider, key: String, suffix: String): Request.Builder {
         require(key.isNotBlank()) { "尚未配置此提供商的 API Key，请到设置填写" }
         require(!key.contains('\n') && !key.contains('\r')) { "API Key 格式错误" }
         return Request.Builder().url(ProtocolAdapter.base(p, allowTestHttp) + suffix).header("Authorization", "Bearer $key")
     }
     suspend fun models(p: Provider, key: String): List<String> = execute(client(p), request(p, key, "/models").get().build()) { response ->
-        parseObject(readBounded(response.body!!, 2_000_000))["data"]?.jsonArray?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.content }?.take(500)
+        parseObject(readBounded(response.body!!, 2_000_000))["data"]?.jsonArray?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.content }?.filter { it.length <= 200 && !it.contains(key) }?.take(500)
             ?: throw ProviderFailure("模型列表格式不支持，可直接手工输入模型 ID")
     }
     suspend fun complete(p: Provider, key: String, instructions: String, turns: List<Turn>, tools: List<ToolSpec> = emptyList(), onDelta: (String) -> Unit = {}): ModelReply {
@@ -103,10 +110,12 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
         require(body.length <= 24_000_000) { "请求图片或上下文过大，请减少图片" }
         val request = request(p, key, if (p.protocol == Protocol.RESPONSES) "/responses" else "/chat/completions")
             .post(body.toRequestBody("application/json".toMediaType())).build()
-        return execute(client(p), request) { response ->
-            if (p.stream && response.header("Content-Type", "")!!.contains("text/event-stream")) readStream(response.body!!, p.protocol, onDelta)
-            else decodeReply(parseObject(readBounded(response.body!!, 2_000_000)), p.protocol).also { onDelta(it.text) }
+        val clean: (String) -> String = { it.replace(key, "[密钥已脱敏]") }
+        val reply = execute(client(p), request) { response ->
+            if (p.stream && response.header("Content-Type", "")!!.contains("text/event-stream")) readStream(response.body!!, p.protocol) { onDelta(clean(it)) }
+            else decodeReply(parseObject(readBounded(response.body!!, 2_000_000)), p.protocol).also { onDelta(clean(it.text)) }
         }
+        return reply.copy(text = clean(reply.text), calls = reply.calls.map { it.copy(arguments = clean(it.arguments)) })
     }
     private suspend fun <T> execute(client: OkHttpClient, request: Request, parse: (Response) -> T): T = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
@@ -143,7 +152,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
     }
     private fun parseObject(value: String): JsonObject = codec.parseToJsonElement(value).jsonObject
     private fun decodeReply(root: JsonObject, protocol: Protocol): ModelReply {
-        if (root["error"] != null) throw ProviderFailure("提供商返回错误，请检查能力测试结果")
+        if (root["error"]?.let { it !is JsonNull } == true) throw ProviderFailure("提供商返回错误，请检查能力测试结果")
         if (protocol == Protocol.CHAT) {
             val choice = root["choices"]!!.jsonArray.first().jsonObject
             if (choice["finish_reason"]?.jsonPrimitive?.content in setOf("length", "content_filter")) throw ProviderFailure("输出被截断或被服务过滤，请调整输出上限后重试")
@@ -161,15 +170,16 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
             }
         }
         if (text.isEmpty() && calls.isEmpty()) throw ProviderFailure("模型没有返回可显示的内容")
-        return ModelReply(text.toString(), calls)
+        return ModelReply(text.toString(), calls, root["output"]?.jsonArray?.map { it.jsonObject }.orEmpty())
     }
     private fun readStream(body: ResponseBody, protocol: Protocol, onDelta: (String) -> Unit): ModelReply {
         val text = StringBuilder(); val pending = linkedMapOf<String, MutableCall>(); var completed = false
         var total = 0L; val data = StringBuilder()
+        var continuation: List<JsonObject> = emptyList()
         fun process(event: String) {
             if (event == "[DONE]") { completed = true; return }
             val o = parseObject(event)
-            if (o["error"] != null || o["type"]?.jsonPrimitive?.content in setOf("error", "response.failed", "response.incomplete")) throw ProviderFailure("流式响应失败或被截断，请重试")
+            if (o["error"]?.let { it !is JsonNull } == true || o["type"]?.jsonPrimitive?.content in setOf("error", "response.failed", "response.incomplete")) throw ProviderFailure("流式响应失败或被截断，请重试")
             if (protocol == Protocol.CHAT) {
                 o["choices"]?.jsonArray?.forEach { node -> val choice = node.jsonObject
                     val finish = choice["finish_reason"]?.jsonPrimitive?.content
@@ -198,6 +208,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
                     val final = o["response"]?.jsonObject
                     if (final != null && final["output"] != null) {
                         val reply = decodeReply(final, protocol)
+                        continuation = reply.continuation
                         if (text.isEmpty()) { text.append(reply.text); onDelta(text.toString()) }
                         if (reply.calls.isNotEmpty()) { pending.clear(); reply.calls.forEach { c -> pending[c.id] = MutableCall(c.id, c.name, StringBuilder(c.arguments)) } }
                     }
@@ -217,7 +228,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
         if (!completed) throw ProviderFailure("连接中断，收到的内容不完整，可重试")
         val calls = pending.values.map { require(it.id.isNotBlank() && it.name.isNotBlank()); ToolCall(it.id, it.name, it.args.toString()) }
         if (text.isEmpty() && calls.isEmpty()) throw ProviderFailure("模型没有返回内容")
-        return ModelReply(text.toString(), calls)
+        return ModelReply(text.toString(), calls, continuation)
     }
     private data class MutableCall(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
 }

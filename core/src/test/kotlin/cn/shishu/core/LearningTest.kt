@@ -28,6 +28,8 @@ class LearningTest {
         val s = Learning.append(initial(), LearningEvent(itemId = item.id, kind = EvidenceKind.STUCK, detail = "本次错误"))
         val excluded = Learning.excludeEvent(s, s.events.single().id)
         assertTrue(excluded.memories.isEmpty()); assertTrue(Learning.relevant(excluded, item.id, "导数").isEmpty())
+        assertEquals(LearningState.UNASSESSED, excluded.learningState(item.id))
+        assertFalse(ReviewPlanner.choose(excluded, 5).single().reason.contains("卡点"))
         assertTrue(Learning.relevant(s.copy(preferences = s.preferences.copy(memoryEnabled = false)), item.id, "导数").isEmpty())
         assertEquals(1, excluded.items.size)
     }
@@ -44,5 +46,12 @@ class LearningTest {
         assertEquals(3, ReviewPlanner.choose(s, 15, "导数", 500).size)
         assertFalse(ReviewPlanner.choose(s, 180, time = 500).any { it.item.title in setOf("暂缓", "变式") })
         assertTrue(ReviewPlanner.choose(s, 15, "圆锥曲线", 500).isEmpty())
+    }
+    @Test fun anAttemptDoesNotEraseAssessmentAndUserJudgmentTakesPriority() {
+        val s = Learning.append(initial(), LearningEvent(itemId = item.id, kind = EvidenceKind.STUCK, detail = "卡点", time = 10))
+        val edited = s.copy(memories = s.memories.map { it.copy(text = "用户修订：本次条件读错", userEdited = true) })
+        val next = Learning.append(edited, LearningEvent(itemId = item.id, kind = EvidenceKind.ATTEMPT, detail = "继续尝试", time = 20))
+        assertEquals(LearningState.STUCK, next.learningState(item.id))
+        assertEquals(edited.memories, next.memories)
     }
 }

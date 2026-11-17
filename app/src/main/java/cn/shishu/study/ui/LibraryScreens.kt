@@ -67,8 +67,9 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     }
 }
 
-@Composable fun EditorScreen(original: Item?, s: Snapshot, save: (Item) -> Unit) {
-    val initial = remember(original?.id) { original ?: Item() }
+@Composable fun EditorScreen(original: Item?, s: Snapshot, save: (Item) -> Unit, dirty: (Boolean) -> Unit = {}) {
+    val draftId = rememberSaveable(original?.id) { original?.id ?: newId() }
+    val initial = remember(draftId) { original ?: Item(id = draftId) }
     var title by rememberSaveable(initial.id) { mutableStateOf(initial.title) }
     var text by rememberSaveable(initial.id) { mutableStateOf(initial.text) }
     var work by rememberSaveable(initial.id) { mutableStateOf(initial.work) }
@@ -80,6 +81,8 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     var reason by rememberSaveable(initial.id) { mutableStateOf(initial.reason) }
     var checked by rememberSaveable(initial.id) { mutableStateOf(!initial.needsCheck) }
     var related by rememberSaveable(initial.id) { mutableStateOf(initial.relatedIds) }
+    SideEffect { dirty(title != initial.title || text != initial.text || work != initial.work || annotation != initial.annotation ||
+        kind != initial.kind || source != initial.source || reason != initial.reason || knowledge != initial.knowledge.joinToString("，") || method != initial.methods.joinToString("，") || checked == initial.needsCheck || related != initial.relatedIds) }
     Page {
         Choices(ItemKind.entries.map { it.label() }, kind.label()) { value -> kind = ItemKind.entries.first { it.label() == value } }
         Field(title, "标题", { title = it }); Field(text, "题干 / 笔记正文（支持 LaTeX）", { text = it }, 5)
@@ -116,7 +119,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
         Text("学习情况：${s.learningState(item.id).label()}；收录原因：${item.reason}", style = MaterialTheme.typography.bodySmall)
         if (item.archived) Text("原始来源已归档，保留内容供核对。")
         if (item.needsCheck) SheetCard("待核验") { Text(item.uncertainty.ifBlank { "请对照原图检查题干与条件，再编辑校正。" }) }
-        SheetCard("${item.kind.label()}正文") { Text(item.text.ifBlank { "原图已保存，尚未填写或识别正文。" }) }
+        SheetCard("${item.kind.label()}正文") { MathText(item.text.ifBlank { "原图已保存，尚未填写或识别正文。" }) }
         s.links.filter { it.itemId == item.id }.forEach { link ->
             Card(onClick = { zoom = link.mediaId }) {
                 AsyncImage(vm.repo.mediaFile(link.mediaId), "原始图片，点击放大", Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 340.dp))
@@ -127,18 +130,22 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedButton(pick) { Text("追加图片") }; OutlinedButton(camera) { Text("拍照追加") }; TextButton(edit) { Text("编辑") } }
-        if (item.work.isNotBlank()) SheetCard("我的作答") { Text(item.work) }
-        if (item.annotation.isNotBlank()) SheetCard("批注") { Text(item.annotation) }
+        if (item.work.isNotBlank()) SheetCard("我的作答") { MathText(item.work) }
+        if (item.annotation.isNotBlank()) SheetCard("批注") { MathText(item.annotation) }
+        if (item.originalText.isNotBlank() && item.originalText != item.text) SheetCard("保留的原始输入") { MathText(item.originalText) }
         if (item.generated) SheetCard("AI 生成练习 · ${item.verification}") {
             Text("训练目标：${item.trainingGoal}")
             TextButton({ answer = !answer }) { Text(if (answer) "收起参考答案" else "展开参考答案") }
-            AnimatedVisibility(answer, enter = fadeIn(tween(if (LocalReduceMotion.current) 0 else 180)), exit = fadeOut()) { Text(item.answer) }
+            AnimatedVisibility(answer, enter = fadeIn(tween(if (LocalReduceMotion.current) 0 else 180)), exit = fadeOut(tween(if (LocalReduceMotion.current) 0 else 150))) {
+                Column { MathText(item.answer); if (item.checkReport.isNotBlank()) MathText("模型复核（不保证正确）：\n${item.checkReport}") }
+            }
+            if (item.verification != "用户已核验") TextButton({ vm.action { vm.repo.change { it.saveItem(item.copy(verification = "用户已核验")) } } }) { Text("我已对照条件和答案核验，可加入复习") }
         }
         item.sourceIds.forEach { id -> TextButton({ open(id) }) { Text("原始来源：${s.item(id).title}") } }
         (item.relatedIds + s.items.filter { item.id in it.relatedIds }.map { it.id }).distinct().forEach { id -> TextButton({ open(id) }) { Text("关联资料：${s.item(id).title}") } }
         extras()
         if (s.events.any { it.itemId == item.id }) SheetCard("学习记录") {
-            s.events.filter { it.itemId == item.id }.sortedByDescending { it.time }.forEach { Text("${dateLabel(it.time)} · ${it.kind}\n${it.detail}") }
+            s.events.filter { it.itemId == item.id }.sortedByDescending { it.time }.forEach { Text("${dateLabel(it.time)} · ${it.kind.label()}\n${it.detail}") }
         }
         if (!item.archived) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton({ operation = "split" }) { Text("手动拆分") }

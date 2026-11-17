@@ -60,8 +60,8 @@ fun Snapshot.deleteItem(id: String): Snapshot {
     return copy(items = items.filterNot { it.id == id }.map { it.copy(relatedIds = it.relatedIds - id) },
         links = links.filterNot { it.itemId == id }, events = events.filterNot { it.itemId == id },
         memories = memories.filterNot { it.itemId == id || it.eventIds.any(eventIds::contains) },
-        messages = messages.filterNot { it.itemId == id }.map { it.copy(citations = it.citations - id) },
+        messages = messages.filterNot { it.itemId == id }.map { it.copy(citations = it.citations - id, status = if (id in it.citations) "来源已删除，历史内容已失效" else it.status) },
         jobs = jobs.filterNot { it.itemId == id }, reviews = reviews.map { it.copy(itemIds = it.itemIds - id,
             completedIds = it.completedIds - id, skippedIds = it.skippedIds - id) },
-        preferences = preferences.copy(suppressedEventIds = preferences.suppressedEventIds - eventIds))
+        preferences = preferences.copy(suppressedEventIds = preferences.suppressedEventIds - eventIds, contextEpoch = now()))
 }

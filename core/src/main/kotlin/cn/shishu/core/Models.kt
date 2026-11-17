@@ -70,11 +70,14 @@ fun now(): Long = System.currentTimeMillis()
 )
 
 fun Snapshot.item(id: String): Item = items.firstOrNull { it.id == id } ?: error("题目不存在或已删除")
+fun Item.forContext(): Item = copy(text = text.take(9000) + if (text.length > 9000) "\n（正文因上下文预算截断，缺失部分不能猜测）" else "",
+    work = work.take(4000), annotation = annotation.take(2000), originalText = "", answer = "", checkReport = "",
+    uncertainty = uncertainty.take(600), trainingGoal = trainingGoal.take(600), sourceIds = sourceIds.take(8), relatedIds = relatedIds.take(8))
 fun Snapshot.provider(task: TaskKind): Provider =
     providers.firstOrNull { it.id == (preferences.overrides[task] ?: preferences.defaultProviderId) }
         ?: error("请先在设置中配置当前任务的模型提供商")
 
-fun Snapshot.learningState(id: String): LearningState = when (events.filter { it.itemId == id && it.kind in setOf(EvidenceKind.STUCK, EvidenceKind.SELF_UNDERSTOOD, EvidenceKind.INDEPENDENT_CORRECT) }.maxByOrNull { it.time }?.kind) {
+fun Snapshot.learningState(id: String): LearningState = when (events.filter { it.itemId == id && !it.excluded && it.id !in preferences.suppressedEventIds && it.kind in setOf(EvidenceKind.STUCK, EvidenceKind.SELF_UNDERSTOOD, EvidenceKind.INDEPENDENT_CORRECT) }.maxByOrNull { it.time }?.kind) {
     EvidenceKind.STUCK -> LearningState.STUCK
     EvidenceKind.SELF_UNDERSTOOD -> LearningState.UNDERSTOOD
     EvidenceKind.INDEPENDENT_CORRECT -> LearningState.VERIFIED

@@ -11,4 +11,16 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
-tasks.test { maxHeapSize = "512m" }
+tasks.test {
+    maxHeapSize = "512m"
+    val testTemp = layout.buildDirectory.dir("tmp/tests").get().asFile
+    doFirst { testTemp.mkdirs() }
+    systemProperty("java.io.tmpdir", testTemp.absolutePath)
+}
+tasks.register<JavaExec>("liveSmoke") {
+    description = "Opt-in two-request protocol smoke; credentials only read from environment"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("cn.shishu.core.LiveSmoke")
+    maxHeapSize = "256m"
+}

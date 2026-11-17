@@ -7,8 +7,13 @@ import kotlinx.serialization.decodeFromString
     val knowledge: List<String> = emptyList(), val methods: List<String> = emptyList(), val uncertainty: String = "")
 @Serializable data class Organization(val items: List<OrganizedItem>)
 @Serializable data class Variant(val title: String, val text: String, val trainingGoal: String, val answer: String)
+@Serializable data class MemoryProposal(val itemId: String, val text: String, val eventIds: List<String>)
 
 object StructuredOutput {
+    fun memory(text: String, s: Snapshot): Memory {
+        val proposal = codec.decodeFromString<MemoryProposal>(unwrap(text))
+        return Memory(itemId = proposal.itemId, text = proposal.text, eventIds = proposal.eventIds).also { Learning.validateCandidate(s, it) }
+    }
     private fun unwrap(text: String): String {
         require(text.length <= 200_000) { "结构化响应过大" }
         val value = text.trim()

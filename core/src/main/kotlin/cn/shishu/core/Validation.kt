@@ -12,6 +12,7 @@ object Validation {
         val events = ids(s.events.map { it.id }); ids(s.memories.map { it.id }); ids(s.messages.map { it.id })
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
         require(s.items.all { i -> i.sourceIds.all { it in items && it != i.id } && i.relatedIds.all { it in items && it != i.id } &&
+            i.sourceIds.size <= 100 && i.relatedIds.size <= 200 && i.knowledge.size <= 20 && i.methods.size <= 20 && (i.knowledge + i.methods).all { it.length in 1..60 } &&
             i.title.length <= 300 && i.text.length <= 60_000 && i.originalText.length <= 60_000 && i.checkReport.length <= 8000 && i.work.length <= 60_000 && i.annotation.length <= 30_000 && i.answer.length <= 60_000 }) { "题目内容或来源引用非法" }
         val itemMap = s.items.associateBy { it.id }
         val complete = mutableSetOf<String>()

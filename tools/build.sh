@@ -3,7 +3,8 @@ set -euo pipefail
 TASK_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$TASK_ROOT"
 export GRADLE_USER_HOME="$TASK_ROOT/.gradle-home"
-export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-arm64}"
+export ANDROID_USER_HOME="$TASK_ROOT/.toolchain/android-user"
+if [[ -z "${JAVA_HOME:-}" && -d /usr/lib/jvm/java-17-openjdk-arm64 ]]; then export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64; fi
 mkdir -p .orchestration dist .toolchain
 TASK_ARGS=()
 TASK_GRADLE=./gradlew

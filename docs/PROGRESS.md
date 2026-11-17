@@ -1,10 +1,12 @@
 # 开发进度
 
-## 当前状态
-- 产品需求、数学规范、提示词与记忆原则、UI 动效、模型设置和验收基线已整理。
-- 新项目位于 `/workspace/MathStudyApp`，独立于用户其他项目。
-- Git 已初始化，将在开发分支按阶段本地提交，不推送远程。
-- 尚未实现应用业务代码，尚无 APK、自动测试或真机通过记录。
+## 当前状态（第一版交付）
+- 原生 Compose + Room 第一版核心闭环已实现：离线收录/编辑/拆并/检索 → 模型设置/整理/辅导 → 事件/可修订记忆 → 灵活复习/总结/变式 → 数据与媒体备份恢复。
+- 31 项 JVM 测试通过；assembleDebug 成功；Android Lint 0 errors / 0 warnings。
+- 少量真实请求验证 Chat Completions 和 Responses 的 gpt-6-astra / max 字段均被环境中转接受；总计 3 次玩具文本请求，无个人资料。真实题图、工具、流式、数学行为尚未验证。
+- `dist/MathStudyApp-debug.apk` 已生成，17,889,733 bytes；签名 v2、zipalign、包名/版本/离线资源/DEX 构建专用类排除均通过。
+- APK SHA256：`afddbb9c1320f78b606a9d96c08ccb77aa62d6c51854c25b405f088f2993508e`。
+- 未执行真机/模拟器验收、安装、发布或 Git push。完整限制与逐项状态见 TEST_REPORT.md。
 
 ## 已完成环境检查
 - Ubuntu 24.04 / aarch64 / proot。
@@ -50,6 +52,16 @@
 - `.orchestration/p4-build.log`：整合构建成功，加入备份 round-trip、损坏/缺失附件、路径穿越、大小上限、重复 ID/引用/循环检查测试。
 - 自审发现并修复：图片导入与清理竞争、取消边界后的提交一致性、变式复核文字可能提前泄露答案、一次普通尝试错误覆盖旧学习状态、记忆排除后历史总结失效标记。正在执行最终回归与 APK 检查。
 - 无设备或模拟器，尚未执行相机、SAF、Keystore、Compose 布局和进程恢复的真机验收。
+- `p5-build.log`：单元测试/assembleDebug/lintDebug 成功，lint 0 error / 1 warning（Android12 数据提取规则）。已补充明确排除云备份和设备迁移的 XML，等待最终复验。
+- 首轮真实无个人数据冒烟通过实际 core ProviderApi 发起两次请求：Chat Completions + gpt-6-astra + max 返回成功；Responses 暴露成功响应 `error:null` 的误判。已修正 JsonNull 检查并加入回归用例，只追加一次 Responses 重测。环境密钥未输出、未写入文件、未加入 APK；日志仅记录协议/成功与否/响应字符数。
+
+### P5 最终验证与交付
+- `.orchestration/release-validation.log`：31 tests / assembleDebug / lintDebug 成功；Responses 重测成功（响应 2 字符），未再增加真实请求。
+- 最后修复排除事件仍影响复习优先级的问题、共用来源的记忆失效，以及归档导出大小需包含清单/ZIP 开销的边界；`.orchestration/delivery-validation.log` 完整回归成功，耗时 3m03s。31 tests、0 failures/errors/skipped；Lint `No issues found.`。
+- `tools/package_debug.sh --existing`：生成 dist APK/SHA256/安装说明/签名报告；`tools/inspect_apk.py` 验证 minSdk26、targetSdk34、包名 cn.shishu.study、版本0.1.0、10 个提示词和离线公式资源；检查 25,679 个 DEX 类，无 SDK/Java 基础类或 LiveSmoke 测试代码混入。
+- 交付产物与日志均忽略。自动检查跟踪文件/APK 未包含开发环境密钥；没有输出密钥值。
+- Room schema 1 已导出版本化。测试临时目录和 Android 构建用户目录均限定项目路径；未改其他项目、全局 Codex 配置，不使用整任务 timeout。
+- 后续验收重点：实际设备相机/多图/文件选择与恢复、Keystore/杀进程、长内容/大字号/暗色、真实图片和工具流、逐题高中数学人工复核。后续优化：大规模库分页、自动后台整理续跑、精密裁剪。
 
 ## 核验约束
 未实际运行的测试不得写通过；构建失败不得宣称存在 APK；无真机记录不得声称 UI/设备兼容性已验证。

@@ -31,7 +31,7 @@ object Learning {
     }
     fun removeMemory(s: Snapshot, id: String): Snapshot {
         val m = s.memories.first { it.id == id }
-        return s.copy(memories = s.memories.filterNot { it.id == id }, messages = invalidateSummaries(s),
+        return s.copy(memories = s.memories.filterNot { it.id == id || it.eventIds.any(m.eventIds::contains) }, messages = invalidateSummaries(s),
             preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + m.eventIds, contextEpoch = now()))
     }
     fun excludeEvent(s: Snapshot, id: String): Snapshot = s.copy(
@@ -56,7 +56,7 @@ object ReviewPlanner {
         return s.items.filter { !it.archived && it.kind == ItemKind.QUESTION && it.id !in excluded && it.deferredUntil <= time &&
             (!it.generated || it.verification == "用户已核验") && (topic.isBlank() || it.knowledge.any { k -> normalize(topic) in normalize(k) })
         }.map { item ->
-            val events = s.events.filter { it.itemId == item.id }.sortedBy { it.time }
+            val events = s.events.filter { it.itemId == item.id && !it.excluded && it.id !in s.preferences.suppressedEventIds }.sortedBy { it.time }
             val state = s.learningState(item.id)
             val reason = when { state == LearningState.STUCK -> "最近仍有卡点"; state == LearningState.UNDERSTOOD -> "自述理解后还未独立验证"
                 state == LearningState.VERIFIED -> "独立做对后的间隔回看"; item.reason == "不会" -> "你标注了收录原因：不会"; item.reason == "课堂重点" -> "你标注的课堂重点"; else -> "尚未评估，可选一次尝试" }
@@ -66,7 +66,7 @@ object ReviewPlanner {
             ReviewChoice(item, reason, base + repeated + interval)
         }.sortedWith(compareByDescending<ReviewChoice> { it.priority }.thenBy { it.item.id }).take((minutes / 5).coerceIn(1, 20))
     }
-    fun evidenceSummary(s: Snapshot, since: Long, maxEvents: Int = 30): List<LearningEvent> =
-        s.events.filter { it.time >= since && !it.excluded && it.id !in s.preferences.suppressedEventIds }
+    fun evidenceSummary(s: Snapshot, since: Long, maxEvents: Int = 30, until: Long = Long.MAX_VALUE): List<LearningEvent> =
+        s.events.filter { it.time in since..until && !it.excluded && it.id !in s.preferences.suppressedEventIds }
             .sortedByDescending { it.time }.take(maxEvents.coerceIn(1, 60))
 }

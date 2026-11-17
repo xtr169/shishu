@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.shishu.core.*
+import cn.shishu.study.data.KeyVault
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +18,7 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
     val loading = mutableLoading.asStateFlow()
     val notice = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
+    val ai = AiController(repo, KeyVault(app), viewModelScope) { notice.value = it }
     init { viewModelScope.launch { try { repo.initialize() } catch (e: Exception) { notice.value = "本地资料加载失败，请勿覆盖恢复：${e.message?.take(160)}" } finally { mutableLoading.value = false } } }
 
     fun action(block: suspend () -> Unit) = viewModelScope.launch {

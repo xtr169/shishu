@@ -80,4 +80,21 @@ class ProviderApiTest {
             delay(150); withTimeout(2000) { job.cancelAndJoin() }; assertTrue(job.isCancelled)
         }
     }
+    @Test fun responsesToolContinuationPreservesOpaqueReasoning() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"status":"completed","output":[{"type":"reasoning","id":"r1","summary":[],"encrypted_content":"opaque"},{"type":"function_call","id":"i1","call_id":"c1","name":"search_items","arguments":"{\"query\":\"导数\"}"}]}"""))
+            val provider = p().copy(baseUrl = server.url("/v1").toString(), stream = false)
+            val reply = ProviderApi(true).complete(provider, "test-only", "policy", listOf(Turn("user", "search")), ToolExecutor.specs)
+            val next = ProtocolAdapter.body(provider, "policy", listOf(Turn("assistant", calls = reply.calls, responseItems = reply.continuation), Turn("tool", "[]", callId = "c1")), ToolExecutor.specs)
+            assertEquals("opaque", next["input"]!!.jsonArray.first().jsonObject["encrypted_content"]!!.jsonPrimitive.content)
+            assertEquals("c1", next["input"]!!.jsonArray.last().jsonObject["call_id"]!!.jsonPrimitive.content)
+        }
+    }
+    @Test fun successfulResponsesCannotEchoCredentialsIntoStoredText() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"status":"completed","error":null,"output":[{"type":"message","content":[{"type":"output_text","text":"server echoed test-only-secret"}]}]}"""))
+            val reply = ProviderApi(true).complete(p().copy(baseUrl = server.url("/v1").toString(), stream = false), "test-only-secret", "policy", listOf(Turn("user", "test")))
+            assertFalse(reply.text.contains("test-only-secret")); assertTrue(reply.text.contains("脱敏"))
+        }
+    }
 }
