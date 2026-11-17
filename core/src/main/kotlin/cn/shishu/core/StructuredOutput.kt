@@ -29,6 +29,7 @@ object StructuredOutput {
             it.trainingGoal.isNotBlank() && it.trainingGoal.length <= 2000 && it.answer.isNotBlank() && it.answer.length <= 60_000) { "变式条件、目标或答案不完整" }
     }
     fun apply(s: Snapshot, jobId: String, proposal: Organization): Snapshot {
+        require(s.jobs.firstOrNull { it.id == jobId }?.itemId?.let { !Captures.blocked(s, it) } == true) { "请先完成收录再应用整理结果" }
         val job = s.jobs.first { it.id == jobId }; val original = s.item(job.itemId)
         require(job.state == JobState.SUCCEEDED) { "整理任务尚未完成" }
         val result = if (proposal.items.size == 1) {

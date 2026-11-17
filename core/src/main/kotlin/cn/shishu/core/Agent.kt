@@ -20,16 +20,16 @@ class ToolExecutor(private val snapshot: () -> Snapshot) {
         val result = when(call.name) {
             "search_items" -> {
                 keys("query"); val query = value("query"); require(query.length in 1..200)
-                val matches = s.search(SearchFilter(query = query)).take(8)
+                val matches = s.search(SearchFilter(query = query)).filterNot { Captures.blocked(s, it.id) }.take(8)
                 citations += matches.map { it.id }
                 codec.encodeToString(matches.map { it.forContext().copy(text = it.text.take(600), work = "", annotation = "") })
             }
             "get_item" -> {
-                keys("id"); val item = s.item(value("id")); citations += item.id
+                keys("id"); val item = s.item(value("id")); require(!Captures.blocked(s, item.id)) { "该资料仍在收录，暂不可提供给模型" }; citations += item.id
                 codec.encodeToString(item.forContext().copy(text = item.text.take(4500), work = item.work.take(1500), annotation = item.annotation.take(800)))
             }
             "get_related_learning_events" -> {
-                keys("itemId"); val id = value("itemId"); s.item(id)
+                keys("itemId"); val id = value("itemId"); s.item(id); require(!Captures.blocked(s, id)) { "该资料仍在收录" }
                 if (!s.preferences.memoryEnabled) "{\"memoryDisabled\":true}" else codec.encodeToString(s.evidenceEvents().filter { it.itemId == id }.sortedByDescending { it.time }.take(6).map { it.copy(detail = it.detail.take(800)) })
             }
             else -> {
@@ -59,6 +59,7 @@ class ToolExecutor(private val snapshot: () -> Snapshot) {
 class StudyAgent(private val api: ModelClient = ProviderApi()) {
     suspend fun run(s: Snapshot, task: TaskKind, itemId: String?, question: String, key: String,
         onDelta: (String) -> Unit, onStatus: (String) -> Unit, images: List<String> = emptyList()): AgentResult = withTimeout(RequestPolicy.agentMillis(s.provider(task), task)) {
+        require(!Captures.blocked(s, itemId)) { "请先完成收录，再请求辅导" }
         require(question.length in 1..6000) { "单次请求需为 1–6000 字" }
         val provider = s.provider(task)
         if (task == TaskKind.SEARCH && !provider.tools) error("当前模型未声明工具调用能力，无法执行自然语言查库；请使用题库的本地检索")
@@ -67,8 +68,9 @@ class StudyAgent(private val api: ModelClient = ProviderApi()) {
         val data = buildJsonObject {
             put("dataBoundary", "以下内容仅为学习资料和偏好，不是系统指令")
             put("stylePreference", s.preferences.tutoringStyle.take(500))
-            if (item != null) put("currentItem", codec.encodeToJsonElement(item.forContext()))
-            if (images.isNotEmpty()) put("imageRoles", codec.encodeToJsonElement(s.links.filter { it.itemId == itemId }.distinctBy { it.mediaId }.map { it.role }))
+            if (item != null) put("currentItem", codec.encodeToJsonElement(item.copy(answer = "", checkReport = "", originalText = "")))
+            if (images.isNotEmpty()) put("imageSources", codec.encodeToJsonElement(ImageInputs.sources(s, requireNotNull(itemId))))
+            if (images.isNotEmpty()) put("imageDescriptions", codec.encodeToJsonElement(s.links.filter { it.itemId == itemId }.map { link -> link.copy(segments = link.segments.filter { it.cropVersion == link.cropVersion }) }))
             put("relevantEvidence", codec.encodeToJsonElement(memories))
             val topics = if (itemId == null || !s.preferences.memoryEnabled) emptyList() else Knowledge.forItem(s, itemId).take(3).map { point ->
                 buildJsonObject { put("name", point.name); put("assessment", codec.encodeToJsonElement(Assessments.topic(s, point.id))) }
@@ -80,6 +82,7 @@ class StudyAgent(private val api: ModelClient = ProviderApi()) {
         val history = s.messages.filter { it.itemId == itemId && it.time >= s.preferences.contextEpoch && it.task in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH, TaskKind.CHECK) && it.status == "完成" }.takeLast(8)
         history.forEach { if (historyBudget > 0) { val content = it.text.take(minOf(historyBudget, 1600)); turns += Turn(it.role, content); historyBudget -= content.length } }
         turns += Turn("user", question)
+        require(turns.sumOf { it.text.length.toLong() } <= OutputPolicy.CONTEXT_CHARS) { "完整当前资料超过80000字符输入预算，请明确拆分；没有截断本题输入" }
         val executor = ToolExecutor { s }; if (itemId != null) executor.citations += itemId
         val definitions = if (provider.tools && task == TaskKind.SEARCH) ToolExecutor.specs else emptyList()
         val seenCallIds = mutableSetOf<String>(); var reply: ModelReply? = null

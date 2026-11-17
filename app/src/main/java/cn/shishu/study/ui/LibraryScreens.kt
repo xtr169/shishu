@@ -73,47 +73,6 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     }
 }
 
-@Composable fun EditorScreen(original: Item?, s: Snapshot, save: (Item) -> Unit, dirty: (Boolean) -> Unit = {}) {
-    val draftId = rememberSaveable(original?.id) { original?.id ?: newId() }
-    val initial = remember(draftId) { original ?: Item(id = draftId, collection = s.preferences.importCollection, reason = when(s.preferences.importCollection) { ItemCollection.WRONG -> "不会"; ItemCollection.CLASSROOM -> "课堂重点"; ItemCollection.NOTE -> "笔记"; else -> "收藏" }, kind = if (s.preferences.importCollection == ItemCollection.NOTE) ItemKind.NOTE else ItemKind.QUESTION) }
-    var title by rememberSaveable(initial.id) { mutableStateOf(initial.title) }
-    var text by rememberSaveable(initial.id) { mutableStateOf(initial.text) }
-    var work by rememberSaveable(initial.id) { mutableStateOf(initial.work) }
-    var annotation by rememberSaveable(initial.id) { mutableStateOf(initial.annotation) }
-    var knowledge by rememberSaveable(initial.id) { mutableStateOf(initial.knowledge.joinToString("，")) }
-    var method by rememberSaveable(initial.id) { mutableStateOf(initial.methods.joinToString("，")) }
-    var collection by rememberSaveable(initial.id) { mutableStateOf(initial.collection) }
-    var kind by rememberSaveable(initial.id) { mutableStateOf(initial.kind) }
-    var source by rememberSaveable(initial.id) { mutableStateOf(initial.source) }
-    var reason by rememberSaveable(initial.id) { mutableStateOf(initial.reason) }
-    var checked by rememberSaveable(initial.id) { mutableStateOf(!initial.needsCheck) }
-    var related by rememberSaveable(initial.id) { mutableStateOf(initial.relatedIds) }
-    SideEffect { dirty(title != initial.title || text != initial.text || work != initial.work || annotation != initial.annotation ||
-        collection != initial.collection || kind != initial.kind || source != initial.source || reason != initial.reason || knowledge != initial.knowledge.joinToString("，") || method != initial.methods.joinToString("，") || checked == initial.needsCheck || related != initial.relatedIds) }
-    Page {
-        Choices(ItemCollection.entries.map { it.label() }, collection.label()) { value ->
-            collection = ItemCollection.entries.first { it.label() == value }; kind = if (collection == ItemCollection.NOTE) ItemKind.NOTE else ItemKind.QUESTION
-            reason = when(collection) { ItemCollection.WRONG -> "不会"; ItemCollection.CLASSROOM -> "课堂重点"; ItemCollection.NOTE -> "笔记"; else -> "收藏" }
-        }
-        Field(title, "标题", { title = it }); Field(text, "题干 / 笔记正文（支持 LaTeX）", { text = it }, 5)
-        Field(work, "我的作答过程", { work = it }, 3); Field(annotation, "老师批注（不作为学生原始错误）", { annotation = it }, 2)
-        ExpandSection("更多资料信息", "知识关联 / 来源 / 方法") {
-        Field(knowledge, "知识点（逗号分隔）", { knowledge = it }); Field(method, "方法（逗号分隔）", { method = it })
-        Text("来源"); Choices(listOf("课堂重点", "作业", "考试", "补充"), source) { source = it }
-        Text("收录原因（与学习表现分开记录）"); Choices(listOf("不会", "典型", "课堂重点", "收藏"), reason) { reason = it }
-        Row { Checkbox(checked, { checked = it }); Text("我已对照原图核对题干", Modifier.padding(top = 12.dp)) }
-        if (s.items.any { it.id != initial.id && !it.archived }) {
-            Text("关联题目 / 笔记", style = MaterialTheme.typography.titleMedium)
-            s.items.filter { it.id != initial.id && !it.archived }.take(60).forEach { item ->
-                Row { Checkbox(item.id in related, { related = if (it) related + item.id else related - item.id }); Text(item.title, Modifier.padding(top = 12.dp)) }
-            }
-        }
-        }
-        Button({ save(initial.copy(title = title.trim(), text = text, work = work, annotation = annotation, knowledge = tags(knowledge),
-            methods = tags(method), kind = kind, collection = collection, source = source, reason = reason, needsCheck = !checked, relatedIds = related)) }, Modifier.fillMaxWidth()) { Text("保存到本机") }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun DetailScreen(vm: StudyViewModel, s: Snapshot, item: Item, open: (String) -> Unit,
     edit: () -> Unit, pick: () -> Unit, camera: () -> Unit, deleted: () -> Unit, topic: (String) -> Unit,
@@ -143,14 +102,10 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     items(itemLinks, key = { it.mediaId + it.role }, contentType = { "media" }) { link ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Card(onClick = { zoom = link.mediaId }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                            AsyncImage(vm.repo.mediaFile(link.mediaId), "原图，点击放大", Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 320.dp))
-                            Text("${when(link.role) { MediaRole.QUESTION -> "题干 / 附图"; MediaRole.WORK -> "学生原始作答"; MediaRole.ANNOTATION -> "教师批注" }} · 点击放大", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                            AsyncImage(index.media[link.effectiveMediaId ?: link.mediaId]?.let { java.io.File(vm.repo.mediaDir, it.file) }, "原图，点击放大", Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 320.dp))
+                            Text("${link.role.label()} · 点击放大", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                         }
-                        ExpandSection("图片角色", "选择学生过程或教师批注可提高分析准确性") {
-                            Choices(listOf("题干", "作答", "批注"), when(link.role) { MediaRole.QUESTION -> "题干"; MediaRole.WORK -> "作答"; else -> "批注" }) { value -> vm.action {
-                                vm.repo.change { current -> current.copy(links = current.links.map { if (it == link) it.copy(role = when(value) { "作答" -> MediaRole.WORK; "批注" -> MediaRole.ANNOTATION; else -> MediaRole.QUESTION }) else it }.distinct()) }
-                            } }
-                        }
+                        TextButton(edit) { Text("编辑 / 校正角色 / 重新裁剪") }
                     }
                     }
                     block("details") {
@@ -230,7 +185,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
         var scale by remember { mutableFloatStateOf(1f) }; var x by remember { mutableFloatStateOf(0f) }; var y by remember { mutableFloatStateOf(0f) }
         Surface { Column {
             Text("双指缩放与平移", Modifier.padding(12.dp))
-            AsyncImage(vm.repo.mediaFile(mediaId), "原始资料大图", Modifier.fillMaxWidth().height(440.dp).pointerInput(Unit) {
+            AsyncImage(index.media[mediaId]?.let { java.io.File(vm.repo.mediaDir, it.file) }, "原始资料大图", Modifier.fillMaxWidth().height(440.dp).pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomFactor, _ -> scale = (scale * zoomFactor).coerceIn(1f, 6f); x += pan.x; y += pan.y }
             }.graphicsLayer(scaleX = scale, scaleY = scale, translationX = x, translationY = y))
             TextButton({ zoom = null }) { Text("关闭") }

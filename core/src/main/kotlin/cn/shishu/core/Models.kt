@@ -12,7 +12,7 @@ fun now(): Long = System.currentTimeMillis()
 @Serializable enum class TaskKind { ORGANIZE, HINT, EXPLAIN, ANALYZE, SEARCH, SUMMARY, VARIANT, CHECK, MEMORY }
 @Serializable enum class JobState { QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED }
 @Serializable enum class Protocol { RESPONSES, CHAT }
-@Serializable enum class MediaRole { QUESTION, WORK, ANNOTATION }
+@Serializable enum class MediaRole { AUTO, QUESTION, WORK, ANNOTATION, NOTE, MIXED, UNKNOWN }
 
 @Serializable data class Item(
     val id: String = newId(), val kind: ItemKind = ItemKind.QUESTION,
@@ -24,9 +24,14 @@ fun now(): Long = System.currentTimeMillis()
     val generated: Boolean = false, val trainingGoal: String = "", val answer: String = "",
     val verification: String = "未核验", val deferredUntil: Long = 0, val originalText: String = "", val checkReport: String = "",
     val collection: ItemCollection = ItemCollection.SAVED, val inputVersion: Long = 1,
+    val aiFilledText: Boolean = false, val aiFilledTitle: Boolean = false,
+    val aiKnowledge: List<String> = emptyList(), val aiMethods: List<String> = emptyList(), val sourceProblemIndex: Int? = null,
 )
-@Serializable data class Media(val id: String = newId(), val file: String, val sha256: String, val size: Long, val mime: String)
-@Serializable data class ItemMedia(val itemId: String, val mediaId: String, val role: MediaRole = MediaRole.QUESTION)
+@Serializable data class Media(val id: String = newId(), val file: String, val sha256: String, val size: Long, val mime: String, val sourceId: String? = null, val crop: CropSpec? = null)
+@Serializable data class ItemMedia(val itemId: String, val mediaId: String, val role: MediaRole = MediaRole.AUTO,
+    val effectiveMediaId: String? = null, val choice: ImageChoice = ImageChoice.UNCONFIRMED,
+    val crop: CropSpec? = null, val cropVersion: Long = 0, val userRole: Boolean = false,
+    val segments: List<ImageSegment> = emptyList(), val order: Int = 0, val legacyRoles: List<MediaRole> = emptyList())
 @Serializable data class LearningEvent(
     val id: String = newId(), val itemId: String, val kind: EvidenceKind, val detail: String,
     val time: Long = now(), val excluded: Boolean = false, val hintLevel: Int = 0,
@@ -68,13 +73,14 @@ fun now(): Long = System.currentTimeMillis()
     val createdAt: Long = now(), val completedIds: List<String> = emptyList(), val skippedIds: List<String> = emptyList(),
 )
 @Serializable data class Snapshot(
-    val schema: Int = 2, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
+    val schema: Int = 3, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
     val links: List<ItemMedia> = emptyList(), val events: List<LearningEvent> = emptyList(),
     val memories: List<Memory> = emptyList(), val messages: List<Message> = emptyList(),
     val jobs: List<ImportJob> = emptyList(), val providers: List<Provider> = emptyList(),
     val preferences: Preferences = Preferences(), val reviews: List<ReviewSession> = emptyList(),
     val knowledgePoints: List<KnowledgePoint> = emptyList(), val knowledgeLinks: List<ItemKnowledgeLink> = emptyList(),
     val analyses: List<ItemAnalysis> = emptyList(), val tasks: List<StudyTask> = emptyList(),
+    val captures: List<CaptureSession> = emptyList(), val pendingImages: List<PendingImage> = emptyList(),
 )
 
 fun Snapshot.item(id: String): Item = items.firstOrNull { it.id == id } ?: error("题目不存在或已删除")

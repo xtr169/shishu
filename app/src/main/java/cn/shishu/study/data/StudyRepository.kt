@@ -19,7 +19,7 @@ import java.io.File
 import java.security.MessageDigest
 
 class StudyRepository(val context: Context) {
-    private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").addMigrations(StudyDatabase.MIGRATION_1_2).build()
+    private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").addMigrations(StudyDatabase.MIGRATION_1_2, StudyDatabase.MIGRATION_2_3).build()
     private val mutex = Mutex()
     private val encoder = RecordCodec.Encoder()
     private var persisted = emptyMap<Pair<String, String>, StoredRecord>()
@@ -42,12 +42,13 @@ class StudyRepository(val context: Context) {
 
     suspend fun change(transform: (Snapshot) -> Snapshot) = withContext(Dispatchers.IO) { mutex.withLock {
         check(ready) { "资料正在加载，请稍后" }
-        val before = mutable.value
-        val candidate = transform(before)
-        val next = TaskQueue.reconcile(before, candidate, { kind -> configured(candidate, kind) }, online())
+        commit(transform(mutable.value))
+    } }
+    private suspend fun commit(candidate: Snapshot) {
+        val next = TaskQueue.reconcile(mutable.value, candidate, { kind -> configured(candidate, kind) }, online())
         Validation.snapshot(next)
         withContext(NonCancellable) { persist(next); mutable.value = next }
-    } }
+    }
 
     /** Entire logical snapshot is committed atomically; no uncheckpointed database file copies. */
     private fun configured(s: Snapshot, task: TaskKind): Boolean = runCatching { val p = s.provider(task); p.model.isNotBlank() && KeyVault(context).has(p.id) }.getOrDefault(false)
@@ -67,28 +68,51 @@ class StudyRepository(val context: Context) {
     }
     suspend fun addImages(uris: List<Uri>, itemId: String? = null): String = withContext(Dispatchers.IO) { mutex.withLock {
         check(ready) { "资料正在加载" }
-        require(uris.isNotEmpty() && uris.size <= 12) { "每次选择 1–12 张图片" }
-        val added = mutableListOf<Media>()
-        var committed = false
+        val id = itemId ?: newId()
+        val item = mutable.value.items.find { it.id == id } ?: newCaptureItem(id)
+        commit(Captures.begin(mutable.value, item))
+        val beforeIds = mutable.value.pendingImages.map { it.id }.toSet()
+        commit(Captures.reserve(mutable.value, id, uris.map { it.toString() }))
+        val pending = mutable.value.pendingImages.filter { it.id !in beforeIds }
+        pending.forEach { p -> copyPending(p) }
+        id
+    } }
+    fun newCaptureItem(id: String = newId()): Item {
+        val c = mutable.value.preferences.importCollection
+        return Item(id = id, needsCheck = true, collection = c, kind = if (c == ItemCollection.NOTE) ItemKind.NOTE else ItemKind.QUESTION,
+            reason = when(c) { ItemCollection.WRONG -> "不会"; ItemCollection.CLASSROOM -> "课堂重点"; ItemCollection.NOTE -> "笔记"; else -> "收藏" })
+    }
+    private suspend fun copyPending(p: PendingImage) {
+        var created: Media? = null
         try {
-            for (uri in uris) added += copyImage(uri)
-            val id = itemId ?: newId()
-            run {
-                val s = mutable.value
-                val target = if (itemId == null) Item(id = id, title = "待整理资料", needsCheck = true,
-                    collection = s.preferences.importCollection, kind = if (s.preferences.importCollection == ItemCollection.NOTE) ItemKind.NOTE else ItemKind.QUESTION,
-                    reason = when(s.preferences.importCollection) { ItemCollection.WRONG -> "不会"; ItemCollection.CLASSROOM -> "课堂重点"; ItemCollection.NOTE -> "笔记"; else -> "收藏" }) else s.item(id)
-                val saved = s.copy(items = if (itemId == null) s.items + target else s.items,
-                    media = s.media + added, links = s.links + added.map { ItemMedia(id, it.id) },
-                    jobs = s.jobs)
-                val next = TaskQueue.reconcile(s, saved, { kind -> configured(saved, kind) }, online())
-                Validation.snapshot(next)
-                withContext(NonCancellable) { persist(next); mutable.value = next; committed = true }
-            }
-            id
-        } catch (e: Exception) { if (!committed) added.forEach { File(mediaDir, it.file).delete() }; throw e }
+            created = copyImage(Uri.parse(p.sourceUri))
+            commit(Captures.copied(mutable.value, p.id, created))
+        } catch (e: Exception) {
+            created?.let { if (mutable.value.media.none { m -> m.id == it.id }) File(mediaDir, it.file).delete() }
+            commit(mutable.value.copy(pendingImages = mutable.value.pendingImages.map { if (it.id == p.id) it.copy(state = PendingImageState.FAILED,
+                error = if (e is IllegalArgumentException || e is IllegalStateException) e.message.orEmpty().take(200) else "图片保存失败，原有资料未受影响，请重新选择") else it }))
+        }
+    }
+    suspend fun retryImage(id: String) = withContext(Dispatchers.IO) { mutex.withLock {
+        val p = mutable.value.pendingImages.first { it.id == id }
+        require(p.sourceUri.isNotBlank()) { "请重新选择此图片" }
+        copyPending(p)
+    } }
+    suspend fun confirmCrop(id: String, spec: CropSpec, whole: Boolean) = withContext(Dispatchers.IO) { mutex.withLock {
+        val p = mutable.value.pendingImages.first { it.id == id }
+        val original = mutable.value.media.first { it.id == p.originalMediaId }
+        val chosen = if (whole) spec.copy(rect = CropRect()) else spec
+        val derived = AndroidCrop.write(original, File(mediaDir, original.file), mediaDir, chosen)
+        try { commit(Captures.confirmImage(mutable.value, id, derived, chosen, whole)) }
+        finally { if (mutable.value.media.none { it.id == derived.id }) File(mediaDir, derived.file).delete() }
     } }
     private fun copyImage(uri: Uri): Media {
+        require(uri.scheme in setOf("content", "file")) { "图片来源无效，请通过系统相册或相机选择" }
+        if (uri.scheme == "file") {
+            val capture = File(context.filesDir, "capture").canonicalFile
+            val file = File(requireNotNull(uri.path)).canonicalFile
+            require(file.parentFile == capture && file.name.matches(Regex("[a-f0-9-]{36}\\.jpg"))) { "仅能读取本次相机输出" }
+        }
         val id = newId(); val temp = File(mediaDir, "$id.part")
         try {
             context.contentResolver.openInputStream(uri).use { input ->
@@ -105,7 +129,7 @@ class StudyRepository(val context: Context) {
             require(bounds.outWidth > 0 && bounds.outHeight > 0 && bounds.outWidth.toLong() * bounds.outHeight <= 100_000_000) { "图片格式不支持或像素过大" }
             val mime = bounds.outMimeType
             val ext = when (mime) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; else -> error("请使用 JPEG、PNG 或 WebP 图片") }
-            val hash = MessageDigest.getInstance("SHA-256").digest(temp.readBytes()).joinToString("") { "%02x".format(it) }
+            val hash = Backup.sha(temp)
             val target = File(mediaDir, "$id.$ext")
             check(temp.renameTo(target)) { "无法保存图片，检查存储空间" }
             return Media(id, target.name, hash, target.length(), mime)
@@ -137,6 +161,7 @@ class StudyRepository(val context: Context) {
             val restored = original.copy(media = restoredMedia, providers = original.providers.map { it.copy(id = idMap.getValue(it.id), capabilityReport = "从备份恢复；需重新填写密钥并测试") },
                 preferences = original.preferences.copy(defaultProviderId = original.preferences.defaultProviderId?.let(idMap::getValue),
                     overrides = original.preferences.overrides.mapValues { idMap.getValue(it.value) }, contextEpoch = maxOf(now(), mutable.value.preferences.contextEpoch + 1), autoAnalysis = false, autoConsent = false),
+                pendingImages = original.pendingImages.map { if (it.originalMediaId == null) it.copy(state = PendingImageState.FAILED, sourceUri = "", error = "备份未包含尚未保存的外部图片，请重新选择") else it },
                 tasks = original.tasks.map { if (it.status !in TaskQueue.terminal) it.copy(status = TaskStatus.PAUSED, lease = "", error = "从备份恢复；重新确认输入、提供商和用量后发起任务") else it },
                 messages = original.messages.map { if (it.status != "完成") it.copy(status = "备份中的未完成内容") else it },
                 jobs = original.jobs.map { if (it.state == JobState.RUNNING) it.copy(state = JobState.FAILED, error = "备份中的任务中断，请重试") else it })
@@ -147,7 +172,7 @@ class StudyRepository(val context: Context) {
 
     suspend fun clearUnusedMedia(): Long = withContext(Dispatchers.IO) { mutex.withLock {
         check(ready)
-        val used = mutable.value.links.map { it.mediaId }.toSet()
+        val used = mutable.value.referencedMedia()
         val next = mutable.value.copy(media = mutable.value.media.filter { it.id in used })
         val files = next.media.map { it.file }.toSet()
         persist(next); mutable.value = next

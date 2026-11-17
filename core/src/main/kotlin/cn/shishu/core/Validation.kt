@@ -7,12 +7,39 @@ object Validation {
         return values.toSet()
     }
     fun snapshot(s: Snapshot) {
-        require(s.schema == 2) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        require(s.schema == 3) { "不支持的数据版本 ${s.schema}，请先升级应用" }
         val items = ids(s.items.map { it.id }); val media = ids(s.media.map { it.id })
         val events = ids(s.events.map { it.id }); ids(s.memories.map { it.id }); ids(s.messages.map { it.id })
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
         val topics = ids(s.knowledgePoints.map { it.id }); val analyses = ids(s.analyses.map { it.id }); ids(s.tasks.map { it.id })
-        require(s.items.all { it.inputVersion >= 1 }) { "资料版本非法" }
+        ids(s.captures.map { it.id }); ids(s.pendingImages.map { it.id })
+        require(s.captures.map { it.itemId }.distinct().size == s.captures.size && s.captures.all { it.itemId in items && it.baseVersion >= 0 && it.createdAt >= 0 }) { "收录会话无效" }
+        require(s.pendingImages.all { p -> p.itemId in items && Captures.active(s, p.itemId) != null &&
+            (p.originalMediaId == null || p.originalMediaId in media) && (p.state != PendingImageState.CROP || p.originalMediaId != null) &&
+            p.order >= 0 && p.sourceUri.length <= 4096 && p.error.length <= 2000 }) { "待处理图片无效" }
+        s.pendingImages.forEach { CropGeometry.validate(it.crop) }
+        fun segments(values: List<ImageSegment>, source: String? = null) {
+            require(values.size <= 100 && values.map { it.id }.distinct().size == values.size && values.all { e ->
+                idPattern.matches(e.id) && e.mediaId in media && (source == null || e.mediaId == source) &&
+                e.text.length <= 12000 && e.attribution.length <= 2000 && (e.problemIndex == null || e.problemIndex in 0..11) && e.cropVersion >= 0 &&
+                e.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) }) { "图片分段来源无效" }
+        }
+        s.links.forEach { l ->
+            require(l.order >= 0 && l.cropVersion >= 0 && (l.effectiveMediaId == null || l.effectiveMediaId in media) &&
+                (l.choice == ImageChoice.UNCONFIRMED || l.effectiveMediaId != null) &&
+                (l.choice != ImageChoice.CROPPED || l.effectiveMediaId != l.mediaId)) { "图片范围确认或派生图引用无效" }
+            l.crop?.let(CropGeometry::validate); segments(l.segments, l.mediaId)
+        }
+        s.analyses.forEach { a -> segments(a.segments)
+            require(a.imageSources.all { it.mediaId in media && it.effectiveMediaId in media && it.cropVersion >= 0 }) { "分析图片来源缺失" }
+        }
+        val mediaById = s.media.associateBy { it.id }
+        s.media.forEach { m ->
+            m.crop?.let(CropGeometry::validate)
+            var id: String? = m.sourceId; val seen = mutableSetOf(m.id)
+            while (id != null) { require(id in media && seen.add(id) && seen.size <= 10) { "图片来源引用无效或循环" }; id = mediaById[id]?.sourceId }
+        }
+        require(s.items.all { it.inputVersion >= 1 && (it.sourceProblemIndex == null || it.sourceProblemIndex in 0..11) }) { "资料版本非法" }
         require(s.knowledgePoints.all { p -> p.name.length in 1..60 && p.chapter.length <= 100 && p.aliases.size <= 30 && p.aliases.all { it.length in 1..60 } &&
             (p.parentId == null || p.parentId in topics && p.parentId != p.id) && listOf(p.concept, p.conditions, p.methods, p.pitfalls).all { it.length <= 12000 } && p.source.length <= 1000 }) { "知识内容或父级非法" }
         val topicMap = s.knowledgePoints.associateBy { it.id }
@@ -38,7 +65,7 @@ object Validation {
             complete += id
         }
         s.items.forEach { visit(it.id, emptySet(), 0) }
-        require(s.links.size <= 40_000 && s.links.distinct().size == s.links.size && s.links.all { it.itemId in items && it.mediaId in media }) { "图片关联无效" }
+        require(s.links.size <= 40_000 && s.links.map { it.itemId to it.mediaId }.distinct().size == s.links.size && s.links.all { it.itemId in items && it.mediaId in media }) { "图片关联无效" }
         require(s.media.map { it.file }.distinct().size == s.media.size && s.media.all { m ->
             m.file.matches(Regex("[a-f0-9-]{36}\\.(jpg|png|webp)")) && m.size in 1..25L * 1024 * 1024 &&
                 m.sha256.matches(Regex("[a-f0-9]{64}")) && m.mime in setOf("image/jpeg", "image/png", "image/webp")

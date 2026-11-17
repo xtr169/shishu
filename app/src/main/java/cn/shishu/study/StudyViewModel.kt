@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 
 class StudyViewModel(app: Application) : AndroidViewModel(app) {
@@ -27,15 +29,44 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
     val notice = application.notices
     val busy = MutableStateFlow(false)
     val ai = application.ai
+    val draft = MutableStateFlow<Item?>(null)
+    private val captureCommands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    init {
+        application.scope.launch {
+            for (command in captureCommands) withContext(Dispatchers.Main.immediate) {
+                try { command() } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { notice.value = e.message?.take(250) ?: "保存失败，草稿保留，请重试" }
+            }
+        }
+    }
+    fun captureAction(block: suspend () -> Unit) { check(captureCommands.trySend(block).isSuccess) }
+    fun beginCapture(id: String? = null, done: (String) -> Unit) = captureAction {
+        val item = id?.let { repo.state.value.item(it) } ?: repo.newCaptureItem()
+        repo.change { Captures.begin(it, item) }
+        draft.value = repo.state.value.item(item.id); done(item.id)
+    }
+    fun editDraft(item: Item) {
+        draft.value = item
+        captureAction { repo.change { current ->
+            require(Captures.active(current, item.id) != null) { "收录已结束，请重新进入编辑" }
+            current.saveItem(item)
+        } }
+    }
+    fun finishCapture(id: String, done: () -> Unit) = captureAction {
+        repo.change { current -> Captures.finish(draft.value?.takeIf { it.id == id }?.let { current.saveItem(it) } ?: current, id) }
+        notice.value = if (Captures.blocked(repo.state.value, id)) "草稿已保存，仍有图片待确认；继续草稿后完成裁剪再整理" else "资料已保存；已按自动分析授权处理最终版本"
+        draft.value = null; done()
+    }
     init { viewModelScope.launch { try { application.initialized.await() } catch (e: Exception) { notice.value = "本地资料加载失败，请勿覆盖恢复：${e.message?.take(160)}" } finally { mutableLoading.value = false } } }
 
     fun action(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { notice.value = e.message?.take(250) ?: "操作失败，请重试" }
     }
-    fun save(item: Item, done: () -> Unit) = action { repo.change { it.saveItem(item) }; notice.value = "已保存到本机"; done() }
-    fun images(uris: List<Uri>, itemId: String? = null, done: (String) -> Unit) = action {
+
+    fun images(uris: List<Uri>, itemId: String? = null, done: (String) -> Unit) = captureAction {
         busy.value = true
-        try { done(repo.addImages(uris, itemId)); notice.value = if (state.value.preferences.autoAnalysis) "原图已保存，分析已加入后台队列" else "原图已保存；自动分析尚未开启" } finally { busy.value = false }
+        try { val id = repo.addImages(uris, itemId); if (draft.value?.id != id) draft.value = state.value.item(id); done(id); notice.value = "原图已保存，请逐张确认识别范围；收录结束前不会联网" }
+        finally { busy.value = false }
     }
     fun preferences(transform: (Preferences) -> Preferences) = action { repo.change { it.copy(preferences = transform(it.preferences)) } }
 }

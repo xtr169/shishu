@@ -14,7 +14,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 @Serializable data class BackupEntry(val size: Long, val sha256: String)
-@Serializable data class BackupManifest(val format: Int = 1, val schema: Int = 2, val entries: Map<String, BackupEntry>)
+@Serializable data class BackupManifest(val format: Int = 1, val schema: Int = 3, val entries: Map<String, BackupEntry>)
 data class StagedBackup(val snapshot: Snapshot, val directory: File) : Closeable { override fun close() { directory.deleteRecursively() } }
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -30,7 +30,7 @@ object Backup {
     }
     private fun sha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     fun write(snapshot: Snapshot, mediaDir: File, output: OutputStream) {
-        val used = snapshot.links.map { it.mediaId }.toSet()
+        val used = snapshot.referencedMedia()
         val s = snapshot.copy(media = snapshot.media.filter { it.id in used })
         Validation.snapshot(s)
         mediaDir.mkdirs()
@@ -85,7 +85,7 @@ object Backup {
             }
             require(seen.containsAll(listOf("manifest.json", "data.json"))) { "备份缺少清单或数据文件" }
             val manifest = codec.decodeFromString<BackupManifest>(File(temp, "manifest.json").readText())
-            require(manifest.format == 1 && manifest.schema in 1..2) { "不支持此备份版本，请先升级应用" }
+            require(manifest.format == 1 && manifest.schema in 1..3) { "不支持此备份版本，请先升级应用" }
             require(manifest.entries.keys + "manifest.json" == seen) { "清单与归档文件不一致" }
             manifest.entries.forEach { (name, expected) ->
                 require(validName(name) && name != "manifest.json" && expected.size >= 0 && expected.sha256.matches(Regex("[a-f0-9]{64}"))) { "备份清单非法" }

@@ -48,7 +48,7 @@ fun LazyListScope.block(key: String, content: @Composable ColumnScope.() -> Unit
     }
 }
 @Composable fun Field(value: String, label: String, change: (String) -> Unit, minLines: Int = 1) {
-    OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, minLines = minLines)
+    OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, minLines = minLines, maxLines = maxOf(minLines, 12))
 }
 @Composable fun EmptyState(title: String, description: String) {
     SheetCard(title) { Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -102,6 +102,7 @@ fun ErrorCategory.label() = when(this) { ErrorCategory.CONCEPT -> "概念与条�
             val task = projection.tasks[item.id]
             val analysis = row?.analysis
             val status = when {
+                item.id in projection.drafts -> "资料已保存 · 待完成收录"
                 task != null && task.status != TaskStatus.COMPLETED -> task.status.label()
                 analysis?.errors?.isEmpty() == true && item.collection == ItemCollection.WRONG -> "补充过程后可分析错因"
                 analysis != null -> "已整理 · 错因可核对"

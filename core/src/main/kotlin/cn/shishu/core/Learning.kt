@@ -55,7 +55,7 @@ object ReviewPlanner {
         require(minutes in 1..180) { "可用时间应为 1–180 分钟" }
         val index = LibraryIndex(LibraryInputs(s))
         val assessments = index.assessments
-        return s.items.filter { !it.archived && it.kind == ItemKind.QUESTION && it.id !in excluded && it.deferredUntil <= time &&
+        return s.items.filter { !it.archived && !Captures.blocked(s, it.id) && it.kind == ItemKind.QUESTION && it.id !in excluded && it.deferredUntil <= time &&
             (!it.generated || it.verification == "用户已核验") && s.matchesKnowledge(it, topic)
         }.map { item ->
             val events = index.eventsByItem[item.id].orEmpty().filter { s.preferences.memoryEnabled }.sortedBy { it.time }

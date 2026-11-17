@@ -72,8 +72,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                 TaskKind.ORGANIZE -> {
                     val item = s.item(requireNotNull(task.itemId))
                     val images = withContext(Dispatchers.IO) { TaskImages.imageData(repo, s, item.id) }
-                    val reply = api.complete(p, key, Prompts.automaticAnalysis(), listOf(Turn("user", codec.encodeToString(item.forContext()) +
-                        "\n图片角色：" + s.links.filter { it.itemId == item.id }.distinctBy { it.mediaId }.joinToString { it.role.name }, images)), onDelta = delta)
+                    val reply = api.complete(p, key, Prompts.automaticAnalysis(), listOf(Turn("user", ImageInputs.fullText(s, item.id), images)), onDelta = delta)
                     codec.encodeToString(AnalysisPipeline.parse(reply.text))
                 }
                 TaskKind.VARIANT -> {

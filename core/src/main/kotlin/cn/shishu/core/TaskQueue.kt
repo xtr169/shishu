@@ -8,13 +8,14 @@ object TaskQueue {
     val runnable = setOf(TaskStatus.QUEUED, TaskStatus.WAITING_NETWORK, TaskStatus.INTERRUPTED)
     fun digest(s: Snapshot, id: String): String {
         val i = s.item(id)
-        val data = listOf(i.inputVersion, i.title, i.text, i.work, i.annotation, i.collection, i.kind, i.knowledge, i.methods,
-            s.links.filter { it.itemId == id }.sortedBy { it.mediaId + it.role.name }).joinToString("\u0000")
+        val data = listOf(i.inputVersion, i.title, i.text, i.work, i.annotation, i.collection, i.kind, i.knowledge, i.methods, i.source, i.reason,
+            s.links.filter { it.itemId == id }).joinToString("\u0000")
         return MessageDigest.getInstance("SHA-256").digest(data.toByteArray()).joinToString("") { "%02x".format(it) }
     }
     private fun globalEvidenceDigest(s: Snapshot): String = MessageDigest.getInstance("SHA-256")
         .digest(codec.encodeToString(s.evidenceEvents()).toByteArray()).joinToString("") { "%02x".format(it) }
     fun enqueue(s: Snapshot, kind: TaskKind, itemId: String? = null, request: String = "", automatic: Boolean = false): Snapshot {
+        require(!Captures.blocked(s, itemId)) { "资料已保存；请离开收录页或完成收录后再整理" }
         val item = itemId?.let(s::item)
         require(item?.archived != true) { "来源已归档，请在新条目发起任务" }
         if (automatic) require(s.preferences.autoAnalysis && s.preferences.autoConsent) { "尚未授权自动联网" }
@@ -31,32 +32,42 @@ object TaskQueue {
     /** Reconciliation is part of the same local transaction as each edit/import. */
     fun reconcile(before: Snapshot, candidate: Snapshot, configured: (TaskKind) -> Boolean = { true }, online: Boolean = true): Snapshot {
         var s = candidate
+        val oldItems = before.items.associateBy { it.id }
+        val oldLinks = before.links.groupBy { it.itemId }
+        val newLinks = s.links.groupBy { it.itemId }
         if (before.preferences.memoryEnabled != s.preferences.memoryEnabled) {
             s = s.copy(preferences = s.preferences.copy(contextEpoch = maxOf(now(), before.preferences.contextEpoch + 1)), messages = Learning.invalidateSummaries(s))
         }
         // Media roles/additions also invalidate requests even when the text editor wasn't used.
         s = s.copy(items = s.items.map { item ->
-            val old = before.items.find { it.id == item.id }
-            if (old != null && item.inputVersion == old.inputVersion && before.links.filter { it.itemId == item.id } != s.links.filter { it.itemId == item.id })
+            val old = oldItems[item.id]
+            if (old != null && item.inputVersion == old.inputVersion && oldLinks[item.id].orEmpty() != newLinks[item.id].orEmpty())
                 item.copy(inputVersion = old.inputVersion + 1) else item
         })
-        s.items.filter { item -> !item.archived && (before.items.none { it.id == item.id } || before.items.find { it.id == item.id }?.knowledge != item.knowledge) }
+        s.items.filter { item -> !item.archived && (item.id !in oldItems || oldItems[item.id]?.knowledge != item.knowledge) }
             .forEach { s = Knowledge.sync(s, it.id) }
-        val changed = s.items.filter { i -> !i.archived && !i.generated && (before.items.none { it.id == i.id } || before.items.find { it.id == i.id }?.inputVersion != i.inputVersion) }
+        s = Captures.settle(s)
+        val completedCaptures = s.captures.filter { c -> c.state == CaptureState.CLOSED && before.captures.any { it.id == c.id && it.state != CaptureState.CLOSED } }.associateBy { it.itemId }
+        val changed = s.items.filter { i -> !i.archived && !i.generated && (i.id !in oldItems || oldItems[i.id]?.inputVersion != i.inputVersion || completedCaptures[i.id]?.let { it.baseVersion != i.inputVersion } == true) }
         s = s.copy(tasks = s.tasks.map { t ->
             if (t.status in terminal) t else when {
                 t.automatic && (!s.preferences.autoAnalysis || !s.preferences.autoConsent) -> t.copy(status = TaskStatus.CANCELLED, error = "自动模式已关闭", lease = "")
                 !validInput(s, t) -> t.copy(status = TaskStatus.STALE, error = "资料或记忆来源已变更，请按新版本发起任务", lease = "")
+                Captures.blocked(s, t.itemId) && t.status != TaskStatus.WAITING_CAPTURE -> t.copy(status = TaskStatus.WAITING_CAPTURE, lease = "", generation = t.generation + 1,
+                    captureResumeStatus = if (t.status == TaskStatus.RUNNING) { if (t.manualRetry && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK)) TaskStatus.FAILED else TaskStatus.INTERRUPTED } else t.status,
+                    error = "收录会话尚未结束，暂不联网；长请求中断后需手动重试")
+                t.status == TaskStatus.WAITING_CAPTURE && !Captures.blocked(s, t.itemId) -> t.copy(status = t.captureResumeStatus ?: TaskStatus.QUEUED, captureResumeStatus = null,
+                    error = if (t.captureResumeStatus == TaskStatus.FAILED) "编辑结束；长请求需手动重试（可能再次计费）" else "")
                 t.status in runnable + TaskStatus.WAITING_CONFIG && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !configured(if (t.stage == TaskStage.CHECK) TaskKind.CHECK else t.kind) -> t.copy(status = TaskStatus.WAITING_CONFIG, error = "请配置此任务的提供商和密钥")
                 t.status in runnable + TaskStatus.WAITING_CONFIG && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !online -> t.copy(status = TaskStatus.WAITING_NETWORK, error = "等待网络连接")
                 t.status in setOf(TaskStatus.WAITING_CONFIG, TaskStatus.WAITING_NETWORK) -> t.copy(status = TaskStatus.QUEUED, error = "")
                 else -> t
             }
         })
-        if (s.preferences.autoAnalysis && s.preferences.autoConsent) changed.forEach { s = enqueue(s, TaskKind.ORGANIZE, it.id, automatic = true) }
+        if (s.preferences.autoAnalysis && s.preferences.autoConsent) changed.filterNot { Captures.blocked(s, it.id) || s.analyses.any { a -> a.itemId == it.id && a.inputVersion == it.inputVersion } }.forEach { s = enqueue(s, TaskKind.ORGANIZE, it.id, automatic = true) }
         s = s.copy(tasks = s.tasks.map { t -> if (t.status == TaskStatus.QUEUED && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !configured(if (t.stage == TaskStage.CHECK) TaskKind.CHECK else t.kind)) t.copy(status = TaskStatus.WAITING_CONFIG)
             else if (t.status == TaskStatus.QUEUED && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !online) t.copy(status = TaskStatus.WAITING_NETWORK) else t })
-        val editedIds = changed.filter { item -> before.items.any { it.id == item.id } }.map { it.id }.toSet()
+        val editedIds = changed.filter { item -> item.id in oldItems }.map { it.id }.toSet()
         val invalidSummaries = s.tasks.filter { it.kind == TaskKind.SUMMARY && !validInput(s, it) }.map { it.responseId }.toSet()
         s = s.copy(messages = s.messages.map { if (it.id in invalidSummaries || it.task == TaskKind.SUMMARY && it.citations.any(editedIds::contains)) it.copy(status = "来源已变更，历史总结已失效") else it })
         val inactiveResponses = s.tasks.filter { it.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE, TaskStatus.PAUSED) }.associateBy { it.responseId }
@@ -66,10 +77,10 @@ object TaskQueue {
         ((task.itemId == null && (task.kind != TaskKind.SUMMARY || task.inputDigest == globalEvidenceDigest(s))) || task.itemId != null && s.items.any { it.id == task.itemId && !it.archived && it.inputVersion == task.inputVersion } && digest(s, task.itemId) == task.inputDigest) &&
         task.contextEpoch == s.preferences.contextEpoch
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
-        it.status == TaskStatus.RUNNING && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }
+        it.status == TaskStatus.RUNNING && !Captures.blocked(s, it.itemId) && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }
     fun claim(s: Snapshot, id: String, lease: String, time: Long = now()): Snapshot {
         val t = s.tasks.firstOrNull { it.id == id } ?: return s
-        if (t.status !in runnable || t.nextAttemptAt > time || !validInput(s, t)) return s
+        if (Captures.blocked(s, t.itemId) || t.status !in runnable || t.nextAttemptAt > time || !validInput(s, t)) return s
         val network = t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK)
         if (network && t.attempts >= t.maxAttempts) return update(s, t.copy(status = TaskStatus.FAILED, error = "已到重试上限，请手动确认后重试"))
         val manual = network && runCatching { RequestPolicy.isLong(s.provider(if (t.stage == TaskStage.CHECK) TaskKind.CHECK else t.kind)) }.getOrDefault(false)
@@ -108,6 +119,7 @@ object TaskQueue {
     fun retry(s: Snapshot, id: String): Snapshot {
         val t = s.tasks.first { it.id == id }
         require(t.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED, TaskStatus.INTERRUPTED, TaskStatus.WAITING_CONFIG)) { "此任务不需要重试；取消任务请重新发起" }
+        require(!Captures.blocked(s, t.itemId)) { "请先完成收录" }
         require(validInput(s, t)) { "输入已修改，请发起新任务" }
         return update(s, t.copy(status = TaskStatus.QUEUED, attempts = 0, nextAttemptAt = 0, error = "", lease = "", generation = t.generation + 1))
     }
@@ -119,7 +131,7 @@ object TaskQueue {
             next.copy(messages = next.messages.map { if (it.id == t.responseId) it.copy(status = "请求中断 · 内容不完整") else it })
         }
     }
-    fun recover(s: Snapshot): Snapshot = s.copy(tasks = s.tasks.map { t ->
+    fun recover(s: Snapshot): Snapshot = Captures.recover(s).copy(tasks = s.tasks.map { t ->
         if (t.status == TaskStatus.RUNNING) t.copy(status = if (t.manualRetry || t.attempts >= t.maxAttempts && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK)) TaskStatus.FAILED else TaskStatus.INTERRUPTED,
             lease = "", error = if (t.manualRetry) "长请求被系统中断；已保存部分保留，请手动重试（可能再次计费）" else "系统中断；已保存阶段会复用，未完成请求可能重新计费", updatedAt = now()) else t
     }, messages = s.messages.map { if (it.status == "进行中" || it.status.startsWith("处理中")) it.copy(status = "系统中断 · 内容不完整") else it })

@@ -44,8 +44,13 @@ class AnalysisAssessmentTest {
         assertTrue(s.events.isEmpty())
     }
     @Test fun imageExtractedEvidenceNeedsExplicitConfirmation() {
-        val p = proposal(listOf(error(QuoteSource.EXTRACTED_WORK)), "x² 的导数是 x")
-        val pending = apply(initial(), p)
+        val original = Media(file = "${newId()}.png", sha256 = "0".repeat(64), size = 1, mime = "image/png")
+        val base = initial().let { it.copy(media = listOf(original), links = listOf(ItemMedia(it.items.single().id, original.id,
+            effectiveMediaId = original.id, choice = ImageChoice.WHOLE))) }
+        val p = proposal(listOf(error(QuoteSource.EXTRACTED_WORK)), "x² 的导数是 x").copy(segments = listOf(
+            ImageSegment(mediaId = original.id, role = MediaRole.WORK, author = ImageAuthor.STUDENT, text = "x² 的导数是 x",
+                problemIndex = 0, attribution = "明确标注学生原始作答", confidence = Confidence.SUPPORTED)))
+        val pending = apply(base, p)
         assertEquals(TaskStatus.NEEDS_CONFIRMATION, pending.tasks.single().status); assertTrue(pending.events.isEmpty())
         val confirmed = AnalysisPipeline.confirm(pending, pending.tasks.single().id)
         assertEquals(1, confirmed.events.size); assertEquals(Confidence.CONFIRMED, confirmed.analyses.single().confidence)

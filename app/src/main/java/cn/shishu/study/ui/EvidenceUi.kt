@@ -1,6 +1,8 @@
 package cn.shishu.study.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import cn.shishu.study.StudyViewModel
     var correction by remember { mutableStateOf(false) }; var reason by remember { mutableStateOf("") }
     SheetCard("知识识别与错因") {
         if (task != null) { Text(task.status.label(), color = MaterialTheme.colorScheme.secondary); if (task.error.isNotBlank()) Text(task.error, style = MaterialTheme.typography.bodySmall) }
+        if (analysis == null && s.analyses.any { it.itemId == item.id }) Text("资料已更新，旧分析已失效；离开收录页后按完整新输入重新分析。", color = MaterialTheme.colorScheme.tertiary)
         if (analysis == null) Text(if (item.work.isBlank()) "补充原始作答或卡点后，才能分析具体错因。" else "已有作答过程，可以进行有依据的分析。")
         else {
             Text(analysis.pendingReason, style = MaterialTheme.typography.bodySmall)
@@ -59,6 +62,15 @@ import cn.shishu.study.StudyViewModel
                 Text("原文依据：${error.quote}")
                 Text("AI 推断：${error.explanation}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (analysis.segments.isNotEmpty()) ExpandSection("图片角色与来源", "同图可含多个片段，人工修订请进入编辑") {
+                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(analysis.segments, key = { it.id }, contentType = { "source-segment" }) { segment ->
+                    Column {
+                    Text("图${s.links.filter { it.itemId == item.id }.indexOfFirst { it.mediaId == segment.mediaId } + 1} · ${segment.role.label()} · ${segment.author.label()} · ${segment.problemIndex?.plus(1)?.let { "第${it}题" } ?: "题目归属待核验"}", style = MaterialTheme.typography.labelMedium)
+                    MathText(segment.text); Text(segment.attribution.ifBlank { "归属依据不足，不能作错误证据" }, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+                } }
             if (analysis.extractedWork.isNotBlank()) ExpandSection("提取的学生过程", "请对照原图核验") { MathText(analysis.extractedWork) }
             if (analysis.extractedAnnotation.isNotBlank()) ExpandSection("提取的批注", "不作为学生原始错误") { MathText(analysis.extractedAnnotation) }
             TextButton({ correction = true }) { Text("修订：这些归因不成立") }
@@ -67,6 +79,8 @@ import cn.shishu.study.StudyViewModel
             if (task == null || task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.ai.analyze(item.id) }) { Text("整理 / 重新分析") }
             TextButton(tasks) { Text(if (task?.status == TaskStatus.NEEDS_CONFIRMATION) "预览并确认结果" else "查看后台任务") }
         }
+        if (s.analyses.any { it.itemId == item.id && it.inputVersion != item.inputVersion })
+            TextButton(tasks) { Text("查看历史分析（任务中的原始回应）") }
         Text("收题不会公布答案。数学判断和图片识别仍需核对。", style = MaterialTheme.typography.bodySmall)
     }
     if (correction && analysis != null) AlertDialog(onDismissRequest = { correction = false }, title = { Text("修订错因分析") }, text = { Field(reason, "修订依据（将排除本次归因证据）", { reason = it }, 3) },

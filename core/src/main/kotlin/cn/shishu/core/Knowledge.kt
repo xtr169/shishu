@@ -72,15 +72,21 @@ object Knowledge {
 
 object Migrations {
     fun upgrade(s: Snapshot): Snapshot {
-        require(s.schema in 1..2) { "不支持的数据版本 ${s.schema}，请先升级应用" }
-        if (s.schema == 2) return s
-        var next = s.copy(schema = 2, items = s.items.map { item -> item.copy(collection = when {
+        require(s.schema in 1..3) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        if (s.schema == 3) return s
+        if (s.schema == 2) return s.copy(schema = 3,
+            items = s.items.map { item ->
+                if (item.originalText.isBlank() && s.analyses.any { it.itemId == item.id } && s.links.any { it.itemId == item.id })
+                    item.copy(aiFilledText = item.text.isNotBlank(), aiFilledTitle = item.title.isNotBlank()) else item
+            }, links = combineImageLinks(s.links).groupBy { it.itemId }.values.flatMap { links -> links.mapIndexed { index, link -> link.copy(order = index) } })
+
+        var next = s.copy(schema = 3, items = s.items.map { item -> item.copy(collection = when {
             item.kind == ItemKind.NOTE -> ItemCollection.NOTE
             item.reason == "不会" -> ItemCollection.WRONG
             item.reason == "课堂重点" || item.source == "课堂重点" -> ItemCollection.CLASSROOM
             else -> ItemCollection.SAVED
         }) }, events = s.events.map { it.copy(origin = EvidenceOrigin.LEGACY) })
         next.items.forEach { next = Knowledge.sync(next, it.id, EvidenceOrigin.LEGACY) }
-        return next
+        return next.copy(links = combineImageLinks(next.links))
     }
 }

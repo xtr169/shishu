@@ -17,7 +17,7 @@ data class LibraryInputs(
 data class ItemRow(val item: Item, val thumbnail: Media?, val points: List<KnowledgePoint>,
     val state: LearningState, val analysis: ItemAnalysis?, val searchText: String, val knowledgeText: String, val methods: String)
 data class TaskBadge(val itemId: String?, val status: TaskStatus, val createdAt: Long)
-data class LibraryProjection(val index: LibraryIndex, val tasks: Map<String?, TaskBadge>)
+data class LibraryProjection(val index: LibraryIndex, val tasks: Map<String?, TaskBadge>, val drafts: Set<String> = emptySet())
 
 class LibraryProjector {
     private var inputs: LibraryInputs? = null
@@ -29,8 +29,9 @@ class LibraryProjector {
         val badges = s.tasks.asSequence().filter { it.kind == TaskKind.ORGANIZE }
             .map { TaskBadge(it.itemId, it.status, it.createdAt) }.groupBy { it.itemId }
             .mapValues { (_, tasks) -> tasks.maxBy { it.createdAt } }
-        return if (projection?.index === index && projection?.tasks == badges) projection!!
-        else LibraryProjection(index, badges).also { projection = it }
+        val drafts = s.captures.filter { it.state != CaptureState.CLOSED }.map { it.itemId }.toSet() + s.pendingImages.map { it.itemId }
+        return if (projection?.drafts == drafts && projection?.index === index && projection?.tasks == badges) projection!!
+        else LibraryProjection(index, badges, drafts).also { projection = it }
     }
 }
 
@@ -58,7 +59,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
         val linked = topicLinks[item.id].orEmpty().mapNotNull { points[it.knowledgeId] }.distinctBy { it.id }
         val knowledge = normalize((item.knowledge + linked.flatMap { it.aliases + it.name }).joinToString("\n"))
         val methods = normalize(item.methods.joinToString("\n"))
-        item.id to ItemRow(item, links[item.id]?.firstOrNull()?.let { media[it.mediaId] }, linked,
+        item.id to ItemRow(item, links[item.id]?.firstOrNull()?.let { media[it.effectiveMediaId ?: it.mediaId] }, linked,
             learningState(eventsByItem[item.id].orEmpty()), currentAnalyses[item.id],
             normalize(listOf(item.title, item.text, item.work, item.annotation, item.source, item.reason, knowledge, methods).joinToString("\n")), knowledge, methods)
     }

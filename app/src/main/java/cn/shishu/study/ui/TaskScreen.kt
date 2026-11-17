@@ -52,7 +52,7 @@ import kotlinx.coroutines.delay
         if (tasks.isEmpty()) block("empty") { EmptyState("当前没有待处理任务", "可以安心离开。原始资料和已保存的进度都在本机。") }
         items(tasks, key = { it.id }, contentType = { "task" }) { task ->
             SheetCard("${task.kind.label()} · ${task.status.label()}") {
-                task.itemId?.let { id -> TextButton({ openItem(id) }) { Text(s.item(id).title.ifBlank { "查看原始资料" }) } }
+                task.itemId?.let { id -> TextButton({ openItem(id) }) { Text(s.items.find { it.id == id }?.title?.ifBlank { "查看原始资料" } ?: "资料已移除") } }
                 Text("${task.stage.label()} · 本阶段 ${task.attempts}/${task.maxAttempts} 次 · 输入 v${task.inputVersion}", style = MaterialTheme.typography.bodySmall)
                 if (task.status == TaskStatus.RUNNING) { LinearProgressIndicator(Modifier.fillMaxWidth()); TaskWaiting(task) }
                 if (task.error.isNotBlank()) Text(task.error, color = MaterialTheme.colorScheme.onSurfaceVariant)

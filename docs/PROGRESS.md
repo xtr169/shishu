@@ -150,3 +150,17 @@
 - :core:performanceFixture 已生成并通过备份自检的5000题合成包 core/build/performance/synthetic-only.zip；不自动导入或安装。原生Perfetto/gfxinfo与重组验证方法见 PERFORMANCE.md。
 - 首次全量build因Compose Lint对通用produceState赋值检查报1错失败（8m18s，i04-performance-check.log）；已改用remember状态与LaunchedEffect明确更新，正在重跑debug/optimized/Lint，最终结果补记后提交。设备帧率、触控及R8后的设备冒烟均未验证。
 - 性能阶段提交前：重跑中的 :core:test 114项保持通过、:app:assembleDebug 已成功；debug APK包内容/DEX/环境凭证扫描通过，与保留0.2.1证书相同。i04-performance-final.log 中optimized与Lint仍在执行，最终核验会在本轮交付报告补充，不把它们提前记为通过。性能结构和领域回归先独立提交，继续收录功能。
+
+### I04-1 补记最终验证
+- 性能提交为 `18a3867`，先于以下收录/裁剪功能。`.orchestration/i04-performance-final.log` 最终 BUILD SUCCESSFUL（7m31s），114项测试、debug/optimized构建、lintDebug通过。初次produceState Lint问题已修复。
+- 优化包检查发现R8生成3个带synthetic标记、仅抛NoClassDefFoundError的API兼容桩；不是整个SDK混入。最终交付将限定名称、类/方法结构、字节码及mapping标记校验，不关闭SDK类禁止规则。R8设备运行仍未验证。
+
+### I04-2/3 收录会话、混合角色与真实裁剪
+- CaptureSession/PendingImage、统一队列门控、应用作用域FIFO保存接入：仅明确返回/完成才结束；异步原图、未确认范围协调后提交一次最终版本。相机/相册、锁屏、旋转、恢复与裁剪返回不提交。未改动编辑恢复旧任务，长请求需手动重试；实际追加/重裁/文本/角色更正使旧租约和自动证据失效，人工历史保留。
+- 默认AUTO、同图多片段/作者/题号/来源与人工校正；单次请求联合所有当前图片，不凭笔色判断作者。教师/未知作者不产生学生错误，多题只分配明确归属证据。旧AI填充与原输入区分，追加后发送完整最新资料。
+- 拍照/相册逐张自由矩形裁剪：边角/移动、缩放、旋转、重置、预览及明确整图。原图保留；派生PNG原子写入、EXIF 1–8方向/镜像、分区异步解码与尺寸预算，整数像素映射避免逐像素临时对象。所有联网图片路径校验当前派生来源/参数/大小/哈希，缺图不回退原图。相同重裁幂等，选图顺序不受确认顺序影响。
+- Room schema3非破坏迁移，记录/备份新增会话、待处理图、人工片段、选区和历史来源；备份与清理共用引用闭包。旧图先确认范围，provider ID/KeyVault/既有设置保留。恢复未复制URI要求重选。详见 `CAPTURE_AND_SCHEMA.md`。
+- 实际验证：`i04-capture-regression.log` 148测试/Android编译成功（55s）；`i04-capture-check.log` 150测试/assembleDebug/lintDebug成功（3m59s）；`i04-capture-final-compile.log` 150测试/Android编译成功（1m56s）。新增4项迁移回归后 `tools/build.sh :core:test` 成功（53s，`i04-migration-tests.log`），154 tests / 0 failures/errors/skipped。
+- 最后整数像素映射、题卡有效图、历史入口及逐图UI状态修正后，`tools/build.sh :core:test :app:compileDebugKotlin` 再次成功（1m56s，`i04-capture-ready.log`），154项通过。静态收录/后台架构、凭证检查及 `git diff --check` 均通过。
+- 原108项未删除。4处旧用例按新契约更新：BackupTest未来schema3→4；KnowledgeMigrationTest期望2→3及未来3→4；AnalysisAssessmentTest图片证据补充真实来源与明确学生片段，保留待确认/确认后断言。新测试包含业务生命周期模拟、队列门控、SQLite重开、真实PNG像素、EXIF×旋转、原子失败、双协议本地HTTP图片载荷、辅导/重试和备份往返。
+- 未调用真实模型、未操作手机。宿主SQLite/像素/业务事件测试不是Android Room迁移、ExifInterface/BitmapRegionDecoder、相机/手势/生命周期或识别准确率验收。下一步升0.3.0/code4，完整双构建/Lint、APK检查、同签名交付和报告。

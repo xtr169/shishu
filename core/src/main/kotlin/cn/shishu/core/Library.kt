@@ -29,12 +29,16 @@ fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.a
 }.sortedByDescending { it.updatedAt }.toList()
 
 fun Snapshot.saveItem(item: Item): Snapshot {
-    require(item.title.isNotBlank() || item.text.isNotBlank() || links.any { it.itemId == item.id }) { "请输入题目、笔记或添加图片" }
+    require(item.title.isNotBlank() || item.text.isNotBlank() || links.any { it.itemId == item.id } || Captures.active(this, item.id) != null) { "请输入题目、笔记或添加图片" }
     require(item.title.length <= 300 && item.text.length <= 60_000 && item.work.length <= 60_000 && item.annotation.length <= 30_000) { "文字超过单条资料限制" }
     val old = items.find { it.id == item.id }
-    val changed = old != null && listOf(old.title, old.text, old.work, old.annotation, old.collection, old.knowledge, old.methods, old.kind) !=
-        listOf(item.title, item.text, item.work, item.annotation, item.collection, item.knowledge, item.methods, item.kind)
+    val changed = old != null && listOf(old.title, old.text, old.work, old.annotation, old.collection, old.knowledge, old.methods, old.kind, old.source, old.reason) !=
+        listOf(item.title, item.text, item.work, item.annotation, item.collection, item.knowledge, item.methods, item.kind, item.source, item.reason)
+    if (old == item) return this
     return Knowledge.sync(copy(items = items.filterNot { it.id == item.id } + item.copy(updatedAt = now(),
+        aiFilledText = item.aiFilledText && old?.text == item.text, aiFilledTitle = item.aiFilledTitle && old?.title == item.title,
+        aiKnowledge = if (old?.knowledge == item.knowledge) item.aiKnowledge else emptyList(),
+        aiMethods = if (old?.methods == item.methods) item.aiMethods else emptyList(),
         inputVersion = if (changed) old!!.inputVersion + 1 else old?.inputVersion ?: 1,
         originalText = item.originalText.ifEmpty { old?.let { prior -> prior.originalText.ifEmpty { prior.text } } ?: item.text })), item.id, EvidenceOrigin.USER_CORRECTION)
 }
@@ -50,6 +54,17 @@ fun Snapshot.split(id: String, parts: List<Pair<String, String>>): Snapshot {
         links = links + children.flatMap { child -> links.filter { it.itemId == id }.map { it.copy(itemId = child.id) } })
 }
 
+/** Same original with conflicting crops cannot be merged by silently choosing one. */
+fun combineImageLinks(links: List<ItemMedia>, target: String? = null): List<ItemMedia> =
+    links.groupBy { (target ?: it.itemId) to it.mediaId }.values.map { group ->
+        require(group.map { Triple(it.effectiveMediaId, it.choice, it.crop) }.distinct().size == 1) { "同一原图存在不同选区，请先明确统一识别范围；没有省略或合并图片" }
+        val first = group.first(); val roles = group.flatMap { it.legacyRoles + it.role }.distinct()
+        val segments = group.flatMap { it.segments }.distinct()
+        require(segments.map { it.id }.distinct().size == segments.size) { "同一片段存在不同人工修订，请先核对后再合并" }
+        first.copy(itemId = target ?: first.itemId, role = if (roles.size == 1) roles.single() else MediaRole.MIXED,
+            legacyRoles = if (group.size > 1) roles else first.legacyRoles, userRole = group.any { it.userRole }, segments = segments)
+    }
+
 fun Snapshot.merge(ids: List<String>, title: String): Snapshot {
     require(ids.distinct().size in 2..12) { "请选择 2–12 条资料合并" }
     val originals = ids.distinct().map { item(it) }
@@ -61,7 +76,7 @@ fun Snapshot.merge(ids: List<String>, title: String): Snapshot {
         knowledge = originals.flatMap { it.knowledge }.distinct(), methods = originals.flatMap { it.methods }.distinct(),
         sourceIds = ids.distinct(), needsCheck = originals.any { it.needsCheck })
     return copy(items = items.map { if (it.id in ids) it.copy(archived = true) else it } + combined,
-        links = links + links.filter { it.itemId in ids }.map { it.copy(itemId = combined.id) }.distinct())
+        links = links + combineImageLinks(links.filter { it.itemId in ids }, combined.id).mapIndexed { index, link -> link.copy(order = index) })
 }
 
 fun Snapshot.deleteItem(id: String): Snapshot {
@@ -75,5 +90,6 @@ fun Snapshot.deleteItem(id: String): Snapshot {
             completedIds = it.completedIds - id, skippedIds = it.skippedIds - id) },
         knowledgeLinks = knowledgeLinks.filterNot { it.itemId == id }, analyses = analyses.filterNot { it.itemId == id },
         tasks = tasks.filterNot { it.itemId == id },
+        captures = captures.filterNot { it.itemId == id }, pendingImages = pendingImages.filterNot { it.itemId == id },
         preferences = preferences.copy(suppressedEventIds = preferences.suppressedEventIds - eventIds, contextEpoch = maxOf(now(), preferences.contextEpoch + 1)))
 }
