@@ -1,13 +1,23 @@
 # 构建记录
 
 ## 标准 SDK 环境
-JDK 17，Android SDK platform 34 与 build-tools 34.0.0。设置 `ANDROID_HOME` 或未跟踪的 `local.properties` 后运行 `tools/build.sh :core:test :app:assembleDebug`。
+JDK 17，Android SDK platform 34 与 build-tools 34.0.0。设置 `ANDROID_HOME` 或未跟踪的 `local.properties` 后运行 `tools/build.sh :core:test :app:assembleDebug`。脚本使用 Bash；打包检查还需 Python3，并将 SDK 的 `build-tools/34.0.0` 加入 PATH，以提供 aapt2/apksigner/zipalign（本次 ARM 宿主直接使用已安装的原生命令）。Windows 可在适合本机 SDK 的 Bash 环境使用脚本，或先用 keytool 在 `.toolchain/debug.keystore` 创建 alias=androiddebugkey、密码=android 的开发签名，再执行 `gradlew.bat :core:test :app:assembleDebug`。
 
 Gradle 8.10.2 / AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.06.00 / Room 2.6.1。Gradle workers ≤2，heap 1536 MB。下载、签名私钥、APK 与日志均不入 Git。
 
 ## 此 ARM/proot 宿主
 官方 Gradle 下载重定向 GitHub 后超时，Google SDK 站连接超时。Gradle 使用华为公开镜像且校验官方发行 SHA256 `31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26`；Google Maven 使用阿里云镜像，Maven Central 直连。
 
-正在验证项目局部兼容工具链：Maven Central 的 Robolectric Android 14 编译框架（仅编译，不打包到应用）与华为镜像的官方 build-tools 29.0.3 辅助文件；本机 ARM aapt2/zipalign/apksigner，D8 由 AGP 提供。兼容目录被标识为 build-tools 34.0.0 供 AGP 识别，但不是 Google 官方完整 SDK 34，不宣称等同官方 SDK 验证。禁用不适用的 JDK image transform。标准电脑不需要这个后备路径。
+已验证项目局部兼容工具链：Maven Central 的 Robolectric Android 14 编译框架（仅编译，不打包到应用）与华为镜像的官方 SDK29 Java 核心桩、build-tools 29.0.3 / platform-tools 29.0.6 辅助文件；本机 ARM aapt2/zipalign/apksigner，D8 由 AGP 提供。兼容目录被标识为 build-tools 34.0.0 供 AGP 识别，但不是 Google 官方完整 SDK 34，不宣称等同官方 SDK 验证。Android 目标字节码为 Java 8，JVM 核心运行/构建使用 JDK17；未使用 Java9+ Android 系统模块变换。标准电脑不需要这个后备路径。
 
-具体构建结果、修复与可复现脚本在验证后更新；当前尚未产生交付 APK。
+```bash
+python3 tools/bootstrap_arm.py
+tools/build.sh :core:test :app:assembleDebug :app:lintDebug
+tools/package_debug.sh --existing
+```
+
+bootstrap 仅写本项目 `.toolchain/` 与 `local.properties`，校验每个下载的固定摘要，最多有限重试，不安装模拟器、不修改其他项目。第一次下载约数百 MB，缓存和转化后占用约数 GB；本次剩余磁盘约 20 GB。
+
+已修复的问题：仓库过滤遗漏 Google 测试平台依赖；AGP 自动查询缺失 platform-tools 导致网络停顿；android-all 缺少 Java 基础类桩导致 Kotlin FIR 错误；SDK29 不含 core-for-system-modules 时改用 Android Java8 字节码目标。详见 PROGRESS 与未跟踪日志 `.orchestration/`。
+
+`tools/build.sh` 默认只在 aarch64 上启用镜像与原生 aapt2 override；其他标准 SDK 主机通过 wrapper 构建。若手动运行 `./gradlew`，需先使用 build.sh 生成项目私有 debug keystore，或按本机惯例提供同一路径的 debug 签名。没有发布签名、自动安装或远程推送。
