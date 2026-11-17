@@ -88,7 +88,10 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
             items(messages, key = { it.id }) { message ->
                 SheetCard(if (message.role == "user") "我的请求" else "拾数 · ${message.task.label()}") {
                     if (message.status != "完成") Text(message.status, color = MaterialTheme.colorScheme.error)
-                    MathText(message.text.ifBlank { "等待处理…" }, streaming = message.status != "完成")
+                    val activeTask = s.tasks.find { it.responseId == message.id && it.status == TaskStatus.RUNNING }
+                    if (activeTask != null) TaskWaiting(activeTask)
+                    if (message.review.isNotBlank()) Text(message.review, style = MaterialTheme.typography.bodySmall)
+                    MathText(message.text.ifBlank { "暂未收到内容，正在等待处理…" }, streaming = activeTask != null)
                     if (message.role == "user") TextButton({ vm.ai.chat(message.task, itemId, message.text) }, enabled = !ai.running) { Text("再次发送此请求") }
                     message.citations.forEach { id -> TextButton({ open(id) }) { Text("查看依据：${s.item(id).title}") } }
                 }
@@ -200,7 +203,10 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
         }
         s.messages.filter { it.task == TaskKind.SUMMARY && it.role == "assistant" }.takeLast(5).reversed().forEach { message -> SheetCard("总结 · ${dateLabel(message.time)}") {
             if (message.status != "完成") Text(message.status, color = MaterialTheme.colorScheme.error)
-            MathText(message.text.ifBlank { "等待处理…" }, streaming = message.status != "完成"); message.citations.forEach { id -> TextButton({ open(id) }) { Text("依据：${s.item(id).title}") } }
+            val activeTask = s.tasks.find { it.responseId == message.id && it.status == TaskStatus.RUNNING }
+                    if (activeTask != null) TaskWaiting(activeTask)
+                    if (message.review.isNotBlank()) Text(message.review, style = MaterialTheme.typography.bodySmall)
+                    MathText(message.text.ifBlank { "暂未收到内容，正在等待处理…" }, streaming = activeTask != null); message.citations.forEach { id -> TextButton({ open(id) }) { Text("依据：${s.item(id).title}") } }
         } }
     }
 }

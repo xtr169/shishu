@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
     val artifact: String = "", val checkArtifact: String = "", val responseId: String = newId(),
     val createdAt: Long = now(), val updatedAt: Long = now(), val nextAttemptAt: Long = 0,
     val lease: String = "", val generation: Int = 0,
+    val startedAt: Long = 0, val phaseDetail: String = "", val manualRetry: Boolean = false,
 )
 @Serializable enum class ErrorCategory { CONCEPT, METHOD, REASONING, CALCULATION, READING }
 @Serializable enum class QuoteSource { STUDENT_WORK, STUDENT_REPORT, TEACHER_ANNOTATION, EXTRACTED_WORK }

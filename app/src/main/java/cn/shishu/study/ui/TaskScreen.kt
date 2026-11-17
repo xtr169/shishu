@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import cn.shishu.core.*
 import cn.shishu.study.StudyViewModel
+import kotlinx.coroutines.delay
 
 @Composable fun BackgroundSettings() {
     val context = LocalContext.current
@@ -38,7 +39,9 @@ import cn.shishu.study.StudyViewModel
     var showFinished by remember { mutableStateOf(false) }
     Page {
         Text("每一步，都有记录", style = MaterialTheme.typography.headlineSmall)
-        Text("未完成的网络阶段可能重发并再次计费；已保存的阶段会复用。每个网络阶段最多自动尝试 3 次，不支持逐 token 续传。", style = MaterialTheme.typography.bodySmall)
+        Text("未完成的网络阶段可能重发并再次计费；已保存的阶段会复用。超过300秒或32768 token的长请求，以及任何超时，均等待手动重试；其他可重试错误最多3次。不支持逐token续传。", style = MaterialTheme.typography.bodySmall)
+        Text("每次请求最多6000秒；Agent最多4轮及一次修订，独立复核使用其覆盖模型的预算。Android调度、前台服务配额、省电与服务端网关仍可能中断，100分钟真机运行未验证。", style = MaterialTheme.typography.bodySmall)
+        Text("可见正文最多4 MiB UTF-8、单个SSE事件32 MiB、整次传输64 MiB；到限保留接收部分并标记不完整。它们不是token换算，不能保证524288个可见token。复核/后续输入另限80000字符，超限保留原文待人工核验，不重新生成。", style = MaterialTheme.typography.bodySmall)
         BackgroundSettings()
         Row { Switch(showFinished, { showFinished = it }); Text("显示完成与已取消任务", Modifier.padding(12.dp)) }
         val tasks = s.tasks.filter { showFinished || it.status !in TaskQueue.terminal }.sortedByDescending { it.createdAt }
@@ -47,7 +50,7 @@ import cn.shishu.study.StudyViewModel
             SheetCard("${task.kind.label()} · ${task.status.label()}") {
                 task.itemId?.let { id -> TextButton({ openItem(id) }) { Text(s.item(id).title.ifBlank { "查看原始资料" }) } }
                 Text("${task.stage.label()} · 本阶段 ${task.attempts}/${task.maxAttempts} 次 · 输入 v${task.inputVersion}", style = MaterialTheme.typography.bodySmall)
-                if (task.status == TaskStatus.RUNNING) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (task.status == TaskStatus.RUNNING) { LinearProgressIndicator(Modifier.fillMaxWidth()); TaskWaiting(task) }
                 if (task.error.isNotBlank()) Text(task.error, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (task.status == TaskStatus.NEEDS_CONFIRMATION) {
                     val p = remember(task.artifact) { runCatching { AnalysisPipeline.parse(task.artifact) }.getOrNull() }
@@ -78,7 +81,7 @@ import cn.shishu.study.StudyViewModel
                     } else Text("候选来源已失效，不能保存。")
                 }
                 s.messages.find { it.id == task.responseId && it.text.isNotBlank() }?.let { message ->
-                    ExpandSection("已保存的回应", message.status) { MathText(message.text, streaming = message.status != "完成") }
+                    ExpandSection("已保存的回应", message.status) { MathText(message.text, streaming = task.status == TaskStatus.RUNNING) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (task.status in TaskQueue.runnable + setOf(TaskStatus.RUNNING, TaskStatus.WAITING_CONFIG))
@@ -91,4 +94,11 @@ import cn.shishu.study.StudyViewModel
             }
         }
     }
+}
+
+@Composable fun TaskWaiting(task: StudyTask) {
+    var current by remember(task.id, task.startedAt) { mutableLongStateOf(now()) }
+    LaunchedEffect(task.id, task.startedAt) { while (true) { delay(1000); current = now() } }
+    val seconds = ((current - task.startedAt.coerceAtLeast(1)) / 1000).coerceAtLeast(0)
+    Text("本阶段已等待 ${seconds / 60}分${seconds % 60}秒 · ${task.phaseDetail.ifBlank { task.stage.displayName() }}", style = MaterialTheme.typography.bodySmall)
 }

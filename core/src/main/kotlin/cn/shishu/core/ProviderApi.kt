@@ -38,7 +38,7 @@ object ProtocolAdapter {
     fun body(p: Provider, instructions: String, turns: List<Turn>, tools: List<ToolSpec> = emptyList()): JsonObject {
         validate(p)
         require(turns.size <= 40 && tools.size <= 8) { "请求上下文或工具过多" }
-        require(turns.sumOf { it.text.length } <= 80_000) { "文字上下文超过预算，请缩小请求范围" }
+        require(turns.sumOf { it.text.length.toLong() } <= OutputPolicy.CONTEXT_CHARS) { "文字上下文超过预算，请缩小请求范围" }
         require(p.vision || turns.none { it.images.isNotEmpty() }) { "当前配置未声明支持图片" }
         require(p.tools || tools.isEmpty()) { "当前模型未声明支持工具调用，无法执行 Agent 检索" }
         return buildJsonObject {
@@ -88,7 +88,11 @@ object ProtocolAdapter {
     }
 }
 
-class ProviderApi(private val allowTestHttp: Boolean = false) {
+interface ModelClient {
+    suspend fun complete(p: Provider, key: String, instructions: String, turns: List<Turn>, tools: List<ToolSpec> = emptyList(), onDelta: (String) -> Unit = {}): ModelReply
+}
+
+class ProviderApi(private val allowTestHttp: Boolean = false) : ModelClient {
     private val baseClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     internal fun client(p: Provider): OkHttpClient {
         RequestPolicy.requestMillis(p)
@@ -109,7 +113,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
         val catalog = ModelCatalog.from(safe)
         catalog.copy(omitted = catalog.omitted + values.size - safe.size)
     }
-    suspend fun complete(p: Provider, key: String, instructions: String, turns: List<Turn>, tools: List<ToolSpec> = emptyList(), onDelta: (String) -> Unit = {}): ModelReply {
+    override suspend fun complete(p: Provider, key: String, instructions: String, turns: List<Turn>, tools: List<ToolSpec>, onDelta: (String) -> Unit): ModelReply {
         val body = ProtocolAdapter.body(p, instructions, turns, tools).toString()
         require(body.length <= 24_000_000) { "请求图片或上下文过大，请减少图片" }
         val request = request(p, key, if (p.protocol == Protocol.RESPONSES) "/responses" else "/chat/completions")
@@ -117,7 +121,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
         val clean: (String) -> String = { it.replace(key, "[密钥已脱敏]") }
         val reply = execute(client(p), request) { response ->
             if (p.stream && response.header("Content-Type", "")!!.contains("text/event-stream")) readStream(response.body!!, p.protocol) { onDelta(clean(it)) }
-            else decodeReply(parseObject(readBounded(response.body!!, 2_000_000)), p.protocol).also { onDelta(clean(it.text)) }
+            else readJsonReply(response.body!!, p.protocol) { onDelta(clean(it)) }
         }
         return reply.copy(text = clean(reply.text), calls = reply.calls.map { it.copy(arguments = clean(it.arguments)) })
     }
@@ -146,6 +150,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
         404 -> "接口路径或模型不存在（HTTP 404），请检查 Base URL、协议和模型 ID"
         400, 422 -> "模型拒绝参数（HTTP $code）；输出 token 上限、思考强度、图片或工具参数可能超出接口支持范围；不会自动降档，请单项测试能力"
         429 -> "请求限流或额度不足（HTTP 429），请稍后重试并检查额度"
+        504 -> "提供商网关超时（HTTP 504）；客户端延长不能突破网关限制，请手动重试"
         in 500..599 -> "提供商暂时不可用（HTTP $code），请稍后重试"
         else -> "请求未成功（HTTP $code），请检查提供商配置"
     }
@@ -154,7 +159,30 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
         while (true) { val n = source.read(buffer, 8192); if (n < 0) break; total += n; if (total > limit) throw ProviderFailure("响应超过安全大小限制") }
         return buffer.readUtf8()
     }
-    private fun parseObject(value: String): JsonObject = codec.parseToJsonElement(value).jsonObject
+    private fun parseObject(value: String): JsonObject {
+        var depth = 0; var nodes = 0; var quoted = false; var escaped = false
+        value.forEach { c ->
+            if (quoted) { if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') quoted = false }
+            else when(c) { '"' -> quoted = true; '{', '[' -> { depth++; nodes++; require(depth <= 48 && nodes <= 100_000) { "响应结构超过安全上限" } }; '}', ']' -> depth-- }
+        }
+        return codec.parseToJsonElement(value).jsonObject
+    }
+    private fun readJsonReply(body: ResponseBody, protocol: Protocol, onDelta: (String) -> Unit): ModelReply {
+        val output = VisibleOutput(onDelta)
+        try {
+            var count = 0L
+            val limited = object : java.io.FilterInputStream(body.byteStream()) {
+                override fun read(): Int { val n = `in`.read(); if (n >= 0) checkBytes(1); return n }
+                override fun read(b: ByteArray, off: Int, len: Int): Int { val n = `in`.read(b, off, len); if (n > 0) checkBytes(n); return n }
+                private fun checkBytes(n: Int) { count += n; if (count > OutputPolicy.WIRE_BYTES) throw ProviderFailure("响应达到64 MiB传输安全上限；已保留可见部分，内容不完整") }
+            }
+            val root = StreamingJson(limited.reader(Charsets.UTF_8).buffered(), protocol, output::append).read()
+            val reply = decodeReply(root, protocol)
+            OutputPolicy.requireText(reply.text)
+            require(reply.calls.size <= 8 && reply.calls.all { it.arguments.length <= 16000 }) { "工具输出超过预算" }
+            return reply
+        } finally { output.flush() }
+    }
     private fun decodeReply(root: JsonObject, protocol: Protocol): ModelReply {
         if (root["error"]?.let { it !is JsonNull } == true) throw ProviderFailure("提供商返回错误，请检查能力测试结果")
         if (protocol == Protocol.CHAT) {
@@ -177,8 +205,8 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
         return ModelReply(text.toString(), calls, root["output"]?.jsonArray?.map { it.jsonObject }.orEmpty())
     }
     private fun readStream(body: ResponseBody, protocol: Protocol, onDelta: (String) -> Unit): ModelReply {
-        val text = StringBuilder(); val pending = linkedMapOf<String, MutableCall>(); var completed = false
-        var total = 0L; val data = StringBuilder()
+        val text = VisibleOutput(onDelta); val pending = linkedMapOf<String, MutableCall>(); var completed = false
+        var total = 0L; var eventBytes = 0L; val data = StringBuilder()
         var continuation: List<JsonObject> = emptyList()
         fun process(event: String) {
             if (event == "[DONE]") { completed = true; return }
@@ -187,10 +215,10 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
             if (protocol == Protocol.CHAT) {
                 o["choices"]?.jsonArray?.forEach { node -> val choice = node.jsonObject
                     val finish = choice["finish_reason"]?.jsonPrimitive?.content
-                    if (finish in setOf("length", "content_filter")) throw ProviderFailure("输出被截断或被服务过滤，请调整输出上限")
                     if (finish in setOf("stop", "tool_calls")) completed = true
                     val delta = choice["delta"]?.jsonObject ?: return@forEach
-                    delta["content"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content?.let { text.append(it); onDelta(text.toString()) }
+                    delta["content"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content?.let { text.append(it) }
+                    if (finish in setOf("length", "content_filter")) throw ProviderFailure("输出被截断或被服务过滤；已保留接收部分，内容不完整")
                     delta["tool_calls"]?.jsonArray?.forEach { tc -> val c = tc.jsonObject
                         val acc = pending.getOrPut(c["index"]!!.jsonPrimitive.content) { MutableCall() }
                         c["id"]?.jsonPrimitive?.content?.let { acc.id = it }
@@ -198,7 +226,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
                     }
                 }
             } else when(o["type"]?.jsonPrimitive?.content) {
-                "response.output_text.delta" -> { text.append(o["delta"]!!.jsonPrimitive.content); onDelta(text.toString()) }
+                "response.output_text.delta" -> { text.append(o["delta"]!!.jsonPrimitive.content) }
                 "response.output_item.added", "response.output_item.done" -> {
                     val item = o["item"]!!.jsonObject
                     if (item["type"]?.jsonPrimitive?.content == "function_call") {
@@ -213,26 +241,36 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
                     if (final != null && final["output"] != null) {
                         val reply = decodeReply(final, protocol)
                         continuation = reply.continuation
-                        if (text.isEmpty()) { text.append(reply.text); onDelta(text.toString()) }
+                        if (text.isEmpty) text.append(reply.text)
+                        else if (reply.text != text.value()) throw ProviderFailure("流式正文与最终正文不一致；已保留流式部分，待核验")
                         if (reply.calls.isNotEmpty()) { pending.clear(); reply.calls.forEach { c -> pending[c.id] = MutableCall(c.id, c.name, StringBuilder(c.arguments)) } }
                     }
                     completed = true
                 }
             }
-            require(text.length <= 80_000 && pending.size <= 8 && pending.values.all { it.args.length <= 16_000 }) { "模型输出超过预算" }
+            require(pending.size <= 8 && pending.values.all { it.args.length <= 16_000 && it.name.length <= 200 && it.id.length <= 200 }) { "模型输出超过预算" }
         }
         val source = body.source()
-        while (!source.exhausted()) {
-            val line = source.readUtf8LineStrict(256_000); total += line.length
-            if (total > 2_000_000) throw ProviderFailure("流式响应超过预算")
-            if (line.isEmpty()) { if (data.isNotEmpty()) { process(data.toString()); data.clear() } }
-            else if (line.startsWith("data:")) { if (data.isNotEmpty()) data.append('\n'); data.append(line.removePrefix("data:").trimStart()) }
-        }
-        if (data.isNotEmpty()) process(data.toString())
-        if (!completed) throw ProviderFailure("连接中断，收到的内容不完整，可重试")
-        val calls = pending.values.map { require(it.id.isNotBlank() && it.name.isNotBlank()); ToolCall(it.id, it.name, it.args.toString()) }
-        if (text.isEmpty() && calls.isEmpty()) throw ProviderFailure("模型没有返回内容")
-        return ModelReply(text.toString(), calls, continuation)
+        try {
+            while (!source.exhausted()) {
+                val line = source.readUtf8LineStrict(OutputPolicy.EVENT_BYTES); total += OutputPolicy.bytes(line) + 1
+                if (total > OutputPolicy.WIRE_BYTES) throw ProviderFailure("流式响应达到64 MiB传输安全上限；已保留接收部分，内容不完整")
+                if (line.isEmpty()) { if (data.isNotEmpty()) { process(data.toString()); data.clear(); eventBytes = 0L } }
+                else if (line.startsWith("data:")) {
+                    val part = line.removePrefix("data:").trimStart()
+                    eventBytes += OutputPolicy.bytes(part) + 1
+                    if (eventBytes > OutputPolicy.EVENT_BYTES) throw ProviderFailure("单个流式事件达到32 MiB安全上限；已保留之前内容，内容不完整")
+                    if (data.isNotEmpty()) data.append('\n'); data.append(part)
+                }
+            }
+            if (data.isNotEmpty()) process(data.toString())
+            if (!completed) throw ProviderFailure("连接中断，收到的内容不完整，请手动重试")
+            val calls = pending.values.map { require(it.id.isNotBlank() && it.name.isNotBlank()); ToolCall(it.id, it.name, it.args.toString()) }
+            if (text.isEmpty && calls.isEmpty()) throw ProviderFailure("模型没有返回内容")
+            return ModelReply(text.value(), calls, continuation)
+        } catch (e: java.io.EOFException) {
+            throw ProviderFailure("流式事件超过32 MiB或连接中断；已保留接收部分，内容不完整")
+        } finally { text.flush() }
     }
     private data class MutableCall(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
 }

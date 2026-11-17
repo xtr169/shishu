@@ -1,5 +1,8 @@
 package cn.shishu.core
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.encodeToStream
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -14,9 +17,11 @@ import java.util.zip.ZipOutputStream
 @Serializable data class BackupManifest(val format: Int = 1, val schema: Int = 2, val entries: Map<String, BackupEntry>)
 data class StagedBackup(val snapshot: Snapshot, val directory: File) : Closeable { override fun close() { directory.deleteRecursively() } }
 
+@OptIn(ExperimentalSerializationApi::class)
 object Backup {
     const val MAX_TOTAL = 256L * 1024 * 1024
     private const val MAX_METADATA = 8L * 1024 * 1024
+    const val MAX_DATA = 64L * 1024 * 1024
     private const val MAX_MEDIA = 25L * 1024 * 1024
     fun sha(file: File): String = file.inputStream().use { input ->
         val digest = MessageDigest.getInstance("SHA-256"); val buffer = ByteArray(64 * 1024)
@@ -28,23 +33,33 @@ object Backup {
         val used = snapshot.links.map { it.mediaId }.toSet()
         val s = snapshot.copy(media = snapshot.media.filter { it.id in used })
         Validation.snapshot(s)
-        val data = codec.encodeToString(s).toByteArray(Charsets.UTF_8)
-        require(data.size <= MAX_METADATA) { "逻辑数据超过备份大小限制" }
-        val entries = linkedMapOf("data.json" to BackupEntry(data.size.toLong(), sha(data)))
-        var total = data.size.toLong()
-        s.media.forEach { media ->
-            val file = File(mediaDir, media.file)
-            require(file.isFile && file.length() == media.size && sha(file) == media.sha256) { "附件缺失或损坏：无法生成完整备份" }
-            total += file.length(); require(total <= MAX_TOTAL) { "备份超过 256 MB 首版限制" }
-            entries["media/${media.file}"] = BackupEntry(media.size, media.sha256)
-        }
-        val manifest = codec.encodeToString(BackupManifest(schema = s.schema, entries = entries)).toByteArray()
-        require(manifest.size <= MAX_METADATA && total + manifest.size <= MAX_TOTAL) { "备份包含清单后的大小超过安全限制" }
-        ZipOutputStream(BufferedOutputStream(LimitedOutputStream(output))).use { zip ->
-            fun bytes(name: String, value: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(value); zip.closeEntry() }
-            bytes("manifest.json", manifest); bytes("data.json", data)
-            s.media.forEach { media -> zip.putNextEntry(ZipEntry("media/${media.file}")); File(mediaDir, media.file).inputStream().use { it.copyTo(zip) }; zip.closeEntry() }
-        }
+        mediaDir.mkdirs()
+        val data = File.createTempFile("backup-", ".part", mediaDir)
+        try {
+            data.outputStream().buffered().use { raw ->
+                val bounded = object : FilterOutputStream(raw) {
+                    private var count = 0L
+                    override fun write(b: Int) { count++; require(count <= MAX_DATA) { "备份逻辑数据超过64 MiB安全上限" }; out.write(b) }
+                    override fun write(b: ByteArray, off: Int, len: Int) { count += len; require(count <= MAX_DATA) { "备份逻辑数据超过64 MiB安全上限" }; out.write(b, off, len) }
+                }
+                codec.encodeToStream(s, bounded)
+            }
+            val entries = linkedMapOf("data.json" to BackupEntry(data.length(), sha(data)))
+            var total = data.length()
+            s.media.forEach { media ->
+                val file = File(mediaDir, media.file)
+                require(file.isFile && file.length() == media.size && sha(file) == media.sha256) { "附件缺失或损坏：无法生成完整备份" }
+                total += file.length(); require(total <= MAX_TOTAL) { "备份超过256 MiB安全限制" }
+                entries["media/${media.file}"] = BackupEntry(media.size, media.sha256)
+            }
+            val manifest = codec.encodeToString(BackupManifest(schema = s.schema, entries = entries)).toByteArray()
+            require(manifest.size <= MAX_METADATA && total + manifest.size <= MAX_TOTAL) { "备份包含清单后的大小超过安全限制" }
+            ZipOutputStream(BufferedOutputStream(LimitedOutputStream(output))).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json")); zip.write(manifest); zip.closeEntry()
+                zip.putNextEntry(ZipEntry("data.json")); data.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
+                s.media.forEach { media -> zip.putNextEntry(ZipEntry("media/${media.file}")); File(mediaDir, media.file).inputStream().use { it.copyTo(zip) }; zip.closeEntry() }
+            }
+        } finally { data.delete() }
     }
     fun inspect(input: InputStream, stagingRoot: File): StagedBackup {
         stagingRoot.mkdirs()
@@ -55,7 +70,7 @@ object Backup {
                 while (true) {
                     val entry = zip.nextEntry ?: break; val name = entry.name
                     require(!entry.isDirectory && name.length <= 100 && validName(name) && seen.add(name) && seen.size <= 20_002) { "备份包含重复、非法路径或过多条目" }
-                    val limit = if (name.startsWith("media/")) MAX_MEDIA else MAX_METADATA
+                    val limit = if (name.startsWith("media/")) MAX_MEDIA else if (name == "data.json") MAX_DATA else MAX_METADATA
                     require(entry.size <= limit) { "备份条目过大" }
                     val file = File(temp, name); file.parentFile?.mkdirs(); var entrySize = 0L
                     file.outputStream().use { out ->
@@ -77,7 +92,7 @@ object Backup {
                 val file = File(temp, name)
                 require(file.length() == expected.size && sha(file) == expected.sha256) { "备份校验失败，原资料不会被覆盖" }
             }
-            val original = codec.decodeFromString<Snapshot>(File(temp, "data.json").readText())
+            val original = File(temp, "data.json").inputStream().buffered().use { codec.decodeFromStream<Snapshot>(it) }
             require(original.schema == manifest.schema) { "清单与数据版本不一致" }
             val s = Migrations.upgrade(original)
             Validation.snapshot(s)

@@ -40,7 +40,7 @@ fun now(): Long = System.currentTimeMillis()
 @Serializable data class Message(
     val id: String = newId(), val itemId: String? = null, val role: String,
     val text: String, val time: Long = now(), val task: TaskKind = TaskKind.HINT,
-    val status: String = "完成", val citations: List<String> = emptyList(),
+    val status: String = "完成", val citations: List<String> = emptyList(), val review: String = "",
 )
 @Serializable data class ImportJob(
     val id: String = newId(), val itemId: String, val state: JobState = JobState.QUEUED,

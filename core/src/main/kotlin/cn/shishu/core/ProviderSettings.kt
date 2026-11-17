@@ -15,6 +15,7 @@ object RequestPolicy {
     const val TEST_TOKENS = 128
     const val AGENT_ROUNDS = 4
     val efforts = listOf("", "none", "minimal", "low", "medium", "high", "xhigh", "max")
+    fun isLong(p: Provider) = p.timeoutSeconds > 300 || p.outputTokens > 32768
     fun newProvider() = Provider(outputTokens = MAX_TOKENS)
     fun requestMillis(p: Provider): Long {
         require(p.timeoutSeconds in MIN_TIMEOUT_SECONDS..MAX_TIMEOUT_SECONDS) { "单次请求超时需为 10–6000 秒" }

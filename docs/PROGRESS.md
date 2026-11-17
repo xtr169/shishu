@@ -123,3 +123,12 @@
 - 统一128..524288及10..6000，建连20秒/写入30秒独立；UI新建工厂524288，旧缺省仍2048/90；一键长思考回填需保存。Agent/Worker预算策略已定义，下一阶段接入。
 - 实际执行 tools/build.sh :core:test :app:compileDebugKotlin：首次因新增测试括号遗漏失败，修复后成功（41s），89项测试全部通过，日志 .orchestration/i03-settings-fix.log。原79项保留，将旧“未声明必须失败”改为未知枚举仍拒绝、未声明max可发送的断言。
 - 此阶段未做设备UI/真实模型测试。正在继续接入多轮时限、大输出分块持久化与备份，不能把此阶段当成最终交付。
+
+### I03-2 长请求预算与大输出闭环
+- Agent按每请求provider预算、最多4轮/一次修订计算上限；Worker按REQUEST或CHECK实际覆盖模型计算阶段上限；本地工具仍2秒。调度只派队首，旧并发Worker取锁失败即退避，不在普通Worker中空等100分钟。
+- 长配置（>300秒或>32768 token）及超时不自动重发，恢复后待手动确认用量；取消/租约/输入版本校验保留。任务显示已等待时间与实际轮次/修订状态。
+- 4 MiB UTF-8可见正文、32 MiB事件、64 MiB传输、26 MiB阶段artifact统一边界。非SSE增量JSON提取可见正文，SSE节流快照；到限/断流/长度终止均保留已收部分并报不完整。输入上下文仍80000字符，超长修订跳过并标记人工核验，不重复高成本生成。
+- 去掉消息/partial/checkArtifact的80k静默剪裁。逻辑记录分成最多24000字符物理行以避开CursorWindow大行，旧未分块记录仍可读；缓存序列化、事务只写变化行；长输出15秒检查点、结束立即刷新。UI每页2400字符及跳页/原文入口。JSON备份流式读写，data.json上限64 MiB、归档总量256 MiB。
+- 实际执行 tools/build.sh :core:test :app:compileDebugKotlin 成功（1m47s），103 tests / 0 failures/errors/skipped，日志 .orchestration/i03-long-regression.log。此前接入编译及89项基础回归亦成功（2m15s，i03-output.log）。
+- 新增虚拟时钟验证350秒、四轮5999秒、一次修订、CHECK覆盖、6000秒有限超时/主动取消；MockWebServer双协议SSE/JSON >2 MB → partial →阶段记录→宿主SQLite关闭重开→最终消息→备份恢复无丢失，4 MiB到限保留前缀，400/422/504、延迟/间歇/中断、9 MiB备份及Unicode分块分页均通过。
+- 宿主SQLite和虚拟时钟不等于Android Room运行/真实100分钟/真机UI验收；这些仍未测。下一步版本、签名、APK与Lint全量交付验证及文档。

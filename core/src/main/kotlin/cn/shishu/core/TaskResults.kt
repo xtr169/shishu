@@ -15,7 +15,7 @@ object TaskResults {
         val variant = StructuredOutput.variant(task.artifact)
         val source = s.item(requireNotNull(task.itemId))
         val item = Item(id = generatedId, title = variant.title, text = variant.text, answer = variant.answer, generated = true, needsCheck = true,
-            trainingGoal = variant.trainingGoal, verification = "模型复核过，待人工核验", checkReport = task.checkArtifact.take(8000),
+            trainingGoal = variant.trainingGoal, verification = "模型复核过，待人工核验", checkReport = task.checkArtifact,
             sourceIds = listOf(source.id), knowledge = source.knowledge, methods = source.methods, collection = ItemCollection.SAVED)
         return TaskQueue.update(s.saveItem(item), task.copy(artifact = "", checkArtifact = ""))
     }
@@ -30,10 +30,11 @@ object TaskResults {
 
     fun saveStage(s: Snapshot, id: String, lease: String, artifact: String, stage: TaskStage, check: Boolean = false): Snapshot {
         if (!TaskQueue.owns(s, id, lease)) return s
-        require(artifact.length <= 200000)
+        OutputPolicy.requireArtifact(artifact)
+        if (check) OutputPolicy.requireText(artifact)
         val t = s.tasks.first { it.id == id }
         return TaskQueue.update(s, t.copy(artifact = if (check) t.artifact else artifact,
-            checkArtifact = if (check) artifact.take(80000) else t.checkArtifact, stage = stage,
+            checkArtifact = if (check) artifact else t.checkArtifact, stage = stage,
             status = TaskStatus.QUEUED, lease = "", attempts = 0, nextAttemptAt = 0, updatedAt = now()))
     }
     fun finish(s: Snapshot, id: String, lease: String): Snapshot {
@@ -46,10 +47,10 @@ object TaskResults {
             TaskKind.MEMORY -> { val m = StructuredOutput.memory(t.artifact, s); require(m.itemId == t.itemId) }
             else -> {
                 val answer = codec.decodeFromString<SavedAnswer>(t.artifact)
-                require(answer.text.length in 1..80000 && answer.citations.all { c -> s.items.any { it.id == c } })
-                next = s.copy(messages = s.messages.map { if (it.id == t.responseId) it.copy(text = answer.text, citations = answer.citations, status = "完成") else it })
+                require(answer.text.isNotEmpty() && OutputPolicy.validText(answer.text) && answer.citations.all { c -> s.items.any { it.id == c } })
+                next = s.copy(messages = s.messages.map { if (it.id == t.responseId) it.copy(text = answer.text, citations = answer.citations, review = answer.review, status = "完成") else it })
             }
         }
-        return TaskQueue.update(next, t.copy(status = TaskStatus.COMPLETED, stage = TaskStage.DONE, lease = "", updatedAt = now(), error = ""))
+        return TaskQueue.update(next, t.copy(artifact = if (t.kind in setOf(TaskKind.VARIANT, TaskKind.MEMORY)) t.artifact else "", status = TaskStatus.COMPLETED, stage = TaskStage.DONE, lease = "", updatedAt = now(), error = ""))
     }
 }

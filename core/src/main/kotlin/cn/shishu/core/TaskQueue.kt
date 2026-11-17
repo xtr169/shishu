@@ -72,19 +72,30 @@ object TaskQueue {
         if (t.status !in runnable || t.nextAttemptAt > time || !validInput(s, t)) return s
         val network = t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK)
         if (network && t.attempts >= t.maxAttempts) return update(s, t.copy(status = TaskStatus.FAILED, error = "已到重试上限，请手动确认后重试"))
-        return update(s, t.copy(status = TaskStatus.RUNNING, lease = lease, attempts = t.attempts + if (network) 1 else 0, error = "", updatedAt = time))
+        val manual = network && runCatching { RequestPolicy.isLong(s.provider(if (t.stage == TaskStage.CHECK) TaskKind.CHECK else t.kind)) }.getOrDefault(false)
+        return update(s, t.copy(status = TaskStatus.RUNNING, lease = lease, attempts = t.attempts + if (network) 1 else 0, error = "", updatedAt = time,
+            startedAt = time, phaseDetail = if (network) "正在连接模型；暂未收到内容不代表故障" else "正在保存结果", manualRetry = manual))
     }
     fun update(s: Snapshot, task: StudyTask) = s.copy(tasks = s.tasks.map { if (it.id == task.id) task else it })
     fun checkpoint(s: Snapshot, id: String, lease: String, artifact: String, stage: TaskStage): Snapshot {
         if (!owns(s, id, lease)) return s
-        require(artifact.length <= 200000)
+        OutputPolicy.requireArtifact(artifact)
         val t = s.tasks.first { it.id == id }
         return update(s, t.copy(artifact = artifact, stage = stage, updatedAt = now()))
     }
     fun partial(s: Snapshot, id: String, lease: String, text: String): Snapshot {
         if (!owns(s, id, lease)) return s
+        OutputPolicy.requireText(text)
         val t = s.tasks.first { it.id == id }
-        return s.copy(messages = s.messages.map { if (it.id == t.responseId) it.copy(text = text.take(80000), status = "处理中 · 内容不完整") else it })
+        // Structured tasks also keep raw partial output; it is never applied as a completed result.
+        val messages = if (s.messages.any { it.id == t.responseId }) s.messages else s.messages +
+            Message(id = t.responseId, itemId = t.itemId, role = "assistant", text = "", task = t.kind)
+        return s.copy(messages = messages.map { if (it.id == t.responseId) it.copy(text = text, status = "处理中 · 内容不完整") else it })
+    }
+    fun progress(s: Snapshot, id: String, lease: String, detail: String): Snapshot {
+        if (!owns(s, id, lease)) return s
+        val t = s.tasks.first { it.id == id }
+        return update(s, t.copy(phaseDetail = detail.take(300)))
     }
     fun stop(s: Snapshot, id: String, paused: Boolean = false): Snapshot {
         val t = s.tasks.firstOrNull { it.id == id } ?: return s
@@ -102,14 +113,14 @@ object TaskQueue {
     }
     fun fail(s: Snapshot, id: String, lease: String, error: String, retryable: Boolean, time: Long = now()): Snapshot {
         if (!owns(s, id, lease)) return s
-        val t = s.tasks.first { it.id == id }; val retry = retryable && t.attempts < t.maxAttempts
+        val t = s.tasks.first { it.id == id }; val retry = retryable && !t.manualRetry && !error.contains("超时") && t.attempts < t.maxAttempts
         return update(s, t.copy(status = if (retry) TaskStatus.INTERRUPTED else TaskStatus.FAILED, error = error.take(2000), lease = "",
             updatedAt = time, nextAttemptAt = if (retry) time + 30_000L * (1L shl (t.attempts - 1).coerceIn(0, 4)) else 0)).let { next ->
             next.copy(messages = next.messages.map { if (it.id == t.responseId) it.copy(status = "请求中断 · 内容不完整") else it })
         }
     }
     fun recover(s: Snapshot): Snapshot = s.copy(tasks = s.tasks.map { t ->
-        if (t.status == TaskStatus.RUNNING) t.copy(status = if (t.attempts >= t.maxAttempts && t.stage == TaskStage.REQUEST) TaskStatus.FAILED else TaskStatus.INTERRUPTED,
-            lease = "", error = "系统中断；已保存阶段会复用，未完成请求可能重新计费", updatedAt = now()) else t
+        if (t.status == TaskStatus.RUNNING) t.copy(status = if (t.manualRetry || t.attempts >= t.maxAttempts && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK)) TaskStatus.FAILED else TaskStatus.INTERRUPTED,
+            lease = "", error = if (t.manualRetry) "长请求被系统中断；已保存部分保留，请手动重试（可能再次计费）" else "系统中断；已保存阶段会复用，未完成请求可能重新计费", updatedAt = now()) else t
     }, messages = s.messages.map { if (it.status == "进行中" || it.status.startsWith("处理中")) it.copy(status = "系统中断 · 内容不完整") else it })
 }

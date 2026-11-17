@@ -27,8 +27,11 @@ class TaskScheduler(private val context: Context, private val repo: StudyReposit
                 (previousIds - ids).forEach { manager.cancelAllWorkByTag(tag(it)) }
                 previousIds = ids
                 s.tasks.forEach { task ->
-                    if (task.status in TaskQueue.runnable) enqueue(task)
                     if (task.status in setOf(TaskStatus.CANCELLED, TaskStatus.PAUSED, TaskStatus.STALE)) manager.cancelAllWorkByTag(tag(task.id))
+                }
+                // Only the head is scheduled: queued workers do not spend ten minutes waiting on a lock.
+                if (s.tasks.none { it.status == TaskStatus.RUNNING }) {
+                    s.tasks.filter { it.status in TaskQueue.runnable }.minWithOrNull(compareBy<StudyTask> { it.nextAttemptAt }.thenBy { it.createdAt })?.let(::enqueue)
                 }
             }
         }

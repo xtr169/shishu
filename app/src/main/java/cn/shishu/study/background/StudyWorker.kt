@@ -6,7 +6,6 @@ import androidx.work.WorkerParameters
 import cn.shishu.core.*
 import cn.shishu.study.StudyApplication
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import java.util.concurrent.atomic.AtomicReference
 
@@ -15,14 +14,15 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
         val app = applicationContext as StudyApplication
         try { app.initialized.await() } catch (_: Exception) { return Result.failure() }
         val repo = app.repository; val id = inputData.getString("taskId") ?: return Result.failure()
-        return app.scheduler.serial.withLock {
-            val before = repo.state.value.tasks.firstOrNull { it.id == id } ?: return@withLock Result.success()
+        if (!app.scheduler.serial.tryLock()) return Result.retry()
+        return try { run stage@ {
+            val before = repo.state.value.tasks.firstOrNull { it.id == id } ?: return@stage Result.success()
             if (before.stage.name != inputData.getString("stage") || before.generation != inputData.getInt("generation", 0) || before.status !in TaskQueue.runnable)
-                return@withLock Result.success()
+                return@stage Result.success()
             val lease = newId()
             repo.change { TaskQueue.claim(it, id, lease) }
             if (!TaskQueue.owns(repo.state.value, id, lease)) {
-                return@withLock if (repo.state.value.tasks.any { it.id == id && it.status in TaskQueue.runnable }) Result.retry() else Result.success()
+                return@stage if (repo.state.value.tasks.any { it.id == id && it.status in TaskQueue.runnable }) Result.retry() else Result.success()
             }
             try {
                 val task = repo.state.value.tasks.first { it.id == id }
@@ -32,12 +32,15 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                     catch (_: Exception) { throw IllegalStateException("系统暂不允许前台执行；任务已保留，请打开应用后在后台任务页重试") }
                 }
                 // One network phase per Worker. Completed phases persist before the next unique work is enqueued.
-                withTimeout(330_000) {
+                withTimeout(RequestPolicy.stageMillis(repo.state.value, task)) {
                     when(task.stage) {
                         TaskStage.REQUEST -> request(app, task, lease)
                         TaskStage.CHECK -> {
                             val s = repo.state.value; val p = s.provider(TaskKind.CHECK)
-                            val response = ProviderApi().complete(p, app.vault.get(p.id), Prompts.forTask(TaskKind.CHECK), listOf(Turn("user", task.artifact)))
+                            require(task.artifact.length <= OutputPolicy.CONTEXT_CHARS) { "已保存生成结果；全文超出独立复核80000字符输入预算，请人工核验。不会重新生成。" }
+                            val response = receive(app, task, lease) { delta, _ ->
+                                ProviderApi().complete(p, app.vault.get(p.id), Prompts.forTask(TaskKind.CHECK), listOf(Turn("user", task.artifact)), onDelta = delta)
+                            }
                             repo.change { TaskResults.saveStage(it, id, lease, response.text, TaskStage.APPLY, check = true) }
                         }
                         TaskStage.RESULT_SAVED, TaskStage.APPLY -> repo.change { TaskResults.finish(it, id, lease) }
@@ -46,48 +49,40 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                 }
                 Result.success()
             } catch (e: CancellationException) {
-                withContext(NonCancellable) { repo.change { TaskQueue.fail(it, id, lease, "系统中断或阶段超时 · 内容不完整；未完成阶段可能重发", true) } }
-                if (e is TimeoutCancellationException) Result.retry() else throw e
+                withContext(NonCancellable) { repo.change { TaskQueue.fail(it, id, lease, "系统中断或请求超时 · 已保存接收部分，内容不完整；请手动重试（可能再次计费）", false) } }
+                if (e is TimeoutCancellationException) Result.failure() else throw e
             } catch (e: Exception) {
                 val message = when(e) {
                     is ProviderFailure, is IllegalArgumentException, is IllegalStateException -> e.message?.take(240) ?: "任务失败"
                     else -> "处理失败，原始资料与已完成阶段已保留"
                 }
-                val retryable = e is ProviderFailure && Regex("网络连接失败|请求超时|HTTP 429|HTTP 5[0-9]{2}").containsMatchIn(message)
+                val retryable = e is ProviderFailure && Regex("网络连接失败|HTTP 429|HTTP 5[0-9]{2}").containsMatchIn(message)
                 repo.change { TaskQueue.fail(it, id, lease, message, retryable) }
                 if (repo.state.value.tasks.any { it.id == id && it.status == TaskStatus.INTERRUPTED }) Result.retry() else Result.failure()
             }
-        }
+        } } finally { app.scheduler.serial.unlock() }
     }
     private suspend fun request(app: StudyApplication, task: StudyTask, lease: String) = coroutineScope {
         val repo = app.repository; val s = repo.state.value; val p = s.provider(task.kind); val key = app.vault.get(p.id)
-        val api = ProviderApi(); val latest = AtomicReference("")
-        val persist = launch(Dispatchers.IO) {
-            var saved = ""
-            while (isActive) {
-                delay(800)
-                val value = latest.get()
-                if (value != saved && value.isNotBlank()) { repo.change { TaskQueue.partial(it, task.id, lease, value) }; saved = value }
-            }
-        }
-        try {
-            val artifact = when(task.kind) {
+        val api = ProviderApi()
+        val artifact = receive(app, task, lease) { delta, status ->
+            when(task.kind) {
                 TaskKind.ORGANIZE -> {
                     val item = s.item(requireNotNull(task.itemId))
                     val images = withContext(Dispatchers.IO) { TaskImages.imageData(repo, s, item.id) }
                     val reply = api.complete(p, key, Prompts.automaticAnalysis(), listOf(Turn("user", codec.encodeToString(item.forContext()) +
-                        "\n图片角色：" + s.links.filter { it.itemId == item.id }.distinctBy { it.mediaId }.joinToString { it.role.name }, images)))
+                        "\n图片角色：" + s.links.filter { it.itemId == item.id }.distinctBy { it.mediaId }.joinToString { it.role.name }, images)), onDelta = delta)
                     codec.encodeToString(AnalysisPipeline.parse(reply.text))
                 }
                 TaskKind.VARIANT -> {
-                    val reply = api.complete(p, key, Prompts.forTask(TaskKind.VARIANT), listOf(Turn("user", codec.encodeToString(s.item(requireNotNull(task.itemId)).forContext()))))
+                    val reply = api.complete(p, key, Prompts.forTask(TaskKind.VARIANT), listOf(Turn("user", codec.encodeToString(s.item(requireNotNull(task.itemId)).forContext()))), onDelta = delta)
                     codec.encodeToString(StructuredOutput.variant(reply.text))
                 }
                 TaskKind.MEMORY -> {
                     require(s.preferences.memoryEnabled) { "个性化记忆已关闭" }
                     val events = s.evidenceEvents().filter { it.itemId == task.itemId }.takeLast(8).map { it.copy(detail = it.detail.take(800)) }
                     require(events.isNotEmpty()) { "没有可用事件，不能生成记忆判断" }
-                    val reply = api.complete(p, key, Prompts.forTask(TaskKind.MEMORY), listOf(Turn("user", codec.encodeToString(events))))
+                    val reply = api.complete(p, key, Prompts.forTask(TaskKind.MEMORY), listOf(Turn("user", codec.encodeToString(events))), onDelta = delta)
                     val memory = StructuredOutput.memory(reply.text, s); require(memory.itemId == task.itemId)
                     codec.encodeToString(MemoryProposal(memory.itemId, memory.text, memory.eventIds))
                 }
@@ -98,7 +93,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                     require(count in 1..24 && since <= until)
                     val events = ReviewPlanner.evidenceSummary(s, since, count, until).map { it.copy(detail = it.detail.take(600)) }
                     require(events.isNotEmpty()) { "此范围内没有学习事件" }
-                    val reply = api.complete(p, key, Prompts.forTask(TaskKind.SUMMARY), listOf(Turn("user", codec.encodeToString(events)))) { latest.set(it) }
+                    val reply = api.complete(p, key, Prompts.forTask(TaskKind.SUMMARY), listOf(Turn("user", codec.encodeToString(events))), onDelta = delta)
                     val ids = events.map { it.itemId }.distinct()
                     require(Regex("\\[题目:([a-f0-9-]{36})]").findAll(reply.text).all { it.groupValues[1] in ids }) { "总结包含无证据引用" }
                     codec.encodeToString(SavedAnswer(reply.text, ids))
@@ -106,15 +101,35 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                 else -> {
                     val images = if (task.itemId != null && p.vision) withContext(Dispatchers.IO) { TaskImages.imageData(repo, s, requireNotNull(task.itemId)) } else emptyList()
                     if (task.itemId != null) require(s.item(requireNotNull(task.itemId)).text.isNotBlank() || images.isNotEmpty()) { "请先整理题干或配置支持图片的辅导模型" }
-                    val reply = StudyAgent(api).run(s, task.kind, task.itemId, task.request, key, { latest.set(it) }, {}, images)
+                    val reply = StudyAgent(api).run(s, task.kind, task.itemId, task.request, key, delta, status, images)
                     codec.encodeToString(SavedAnswer(reply.text, reply.citations, reply.audit.label))
                 }
             }
-            repo.change { TaskResults.saveStage(it, task.id, lease, artifact, if (task.kind == TaskKind.VARIANT) TaskStage.CHECK else TaskStage.APPLY) }
-        } finally {
+        }
+        repo.change { TaskResults.saveStage(it, task.id, lease, artifact, if (task.kind == TaskKind.VARIANT) TaskStage.CHECK else TaskStage.APPLY) }
+    }
+    private suspend fun <T> receive(app: StudyApplication, task: StudyTask, lease: String,
+        block: suspend ((String) -> Unit, (String) -> Unit) -> T): T = coroutineScope {
+        val repo = app.repository; val latest = AtomicReference(""); val phase = AtomicReference("")
+        var saved = ""
+        val persist = launch(Dispatchers.IO) {
+            var lastSave = 0L; var lastPhase = ""
+            while (isActive) {
+                delay(OutputPolicy.CHECKPOINT_SMALL_MS)
+                val value = latest.get(); val detail = phase.get(); val clock = android.os.SystemClock.elapsedRealtime()
+                val interval = if (value.length < 80_000) OutputPolicy.CHECKPOINT_SMALL_MS else OutputPolicy.CHECKPOINT_LARGE_MS
+                if (value != saved && value.isNotBlank() && clock - lastSave >= interval) {
+                    repo.change { TaskQueue.partial(it, task.id, lease, value) }; saved = value; lastSave = clock
+                }
+                if (detail != lastPhase && detail.isNotBlank()) { repo.change { TaskQueue.progress(it, task.id, lease, detail) }; lastPhase = detail }
+            }
+        }
+        try { block({ latest.set(it) }, { phase.set(it) }) }
+        finally {
             withContext(NonCancellable) {
                 persist.cancelAndJoin()
-                if (latest.get().isNotBlank()) repo.change { TaskQueue.partial(it, task.id, lease, latest.get()) }
+                val value = latest.get()
+                if (value.isNotBlank() && value != saved) repo.change { TaskQueue.partial(it, task.id, lease, value) }
             }
         }
     }

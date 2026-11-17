@@ -9,7 +9,7 @@ data class StoredRecord(val type: String, val id: String, val owner: String?, va
 @Dao interface StudyDao {
     @Query("SELECT * FROM records") suspend fun all(): List<StoredRecord>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(rows: List<StoredRecord>)
-    @Query("DELETE FROM records") suspend fun clear()
+    @Query("DELETE FROM records WHERE type = :type AND id = :id") suspend fun delete(type: String, id: String)
 }
 
 @Database(entities = [StoredRecord::class], version = 2, exportSchema = true)

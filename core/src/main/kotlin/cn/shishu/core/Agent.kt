@@ -56,9 +56,9 @@ class ToolExecutor(private val snapshot: () -> Snapshot) {
     }
 }
 
-class StudyAgent(private val api: ProviderApi = ProviderApi()) {
+class StudyAgent(private val api: ModelClient = ProviderApi()) {
     suspend fun run(s: Snapshot, task: TaskKind, itemId: String?, question: String, key: String,
-        onDelta: (String) -> Unit, onStatus: (String) -> Unit, images: List<String> = emptyList()): AgentResult = withTimeout(300_000) {
+        onDelta: (String) -> Unit, onStatus: (String) -> Unit, images: List<String> = emptyList()): AgentResult = withTimeout(RequestPolicy.agentMillis(s.provider(task), task)) {
         require(question.length in 1..6000) { "单次请求需为 1–6000 字" }
         val provider = s.provider(task)
         if (task == TaskKind.SEARCH && !provider.tools) error("当前模型未声明工具调用能力，无法执行自然语言查库；请使用题库的本地检索")
@@ -83,12 +83,16 @@ class StudyAgent(private val api: ProviderApi = ProviderApi()) {
         val executor = ToolExecutor { s }; if (itemId != null) executor.citations += itemId
         val definitions = if (provider.tools && task == TaskKind.SEARCH) ToolExecutor.specs else emptyList()
         val seenCallIds = mutableSetOf<String>(); var reply: ModelReply? = null
-        repeat(4) {
+        repeat(RequestPolicy.AGENT_ROUNDS) { round ->
             if (reply == null) {
-                val result = api.complete(provider, key, Prompts.forTask(task), turns, definitions, onDelta)
+                onStatus("正在等待模型 · 第${round + 1}/${RequestPolicy.AGENT_ROUNDS}轮 · 单次最多${provider.timeoutSeconds}秒")
+                val result = withTimeout(RequestPolicy.requestMillis(provider)) { api.complete(provider, key, Prompts.forTask(task), turns, definitions, onDelta) }
                 if (result.calls.isEmpty()) reply = result
                 else {
                     require(definitions.isNotEmpty()) { "当前任务不允许调用工具" }
+                    require(turns.sumOf { it.text.length.toLong() } + result.text.length + result.continuation.sumOf { it.toString().length.toLong() } + 24_000 <= OutputPolicy.CONTEXT_CHARS) {
+                        "工具后续上下文超过80000字符预算；已保留接收内容，请缩小查询。不会自动重复生成。"
+                    }
                     turns += Turn("assistant", result.text, calls = result.calls, responseItems = result.continuation)
                     for (call in result.calls) {
                         require(seenCallIds.add(call.id)) { "模型重复使用工具调用 ID" }
@@ -102,10 +106,15 @@ class StudyAgent(private val api: ProviderApi = ProviderApi()) {
         var text = reply?.text ?: error("Agent 已达工具轮次上限，请缩小查询范围重试")
         var audit = MathPolicy.scan(text)
         if (task in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE) && audit.warnings.isNotEmpty()) {
+            if (turns.sumOf { it.text.length.toLong() } + text.length + 2000 > OutputPolicy.CONTEXT_CHARS) {
+                audit = MathAudit(audit.warnings + "输出超出自动修订上下文预算，已保存全文，需人工核验；未重新请求")
+                onStatus("全文已收到；超出自动修订上下文预算，保留全文待核验")
+            } else {
             onStatus("数学规范复核发现疑点，正在进行一次修订")
-            val repair = api.complete(provider, key, Prompts.forTask(task), turns + Turn("assistant", text) +
-                Turn("user", "请只修订上述回答中的问题，保留本次提示/完整讲解模式。规则发现：${audit.warnings.joinToString()}"), onDelta = onDelta)
+            val repair = withTimeout(RequestPolicy.requestMillis(provider)) { api.complete(provider, key, Prompts.forTask(task), turns + Turn("assistant", text) +
+                Turn("user", "请只修订上述回答中的问题，保留本次提示/完整讲解模式。规则发现：${audit.warnings.joinToString()}"), onDelta = onDelta) }
             text = repair.text; audit = MathPolicy.scan(text)
+            }
         }
         val cited = Regex("\\[题目:([a-f0-9-]{36})]").findAll(text).map { it.groupValues[1] }.toList()
         require(cited.all { it in executor.citations }) { "模型返回了未经检索的引用，结果待核验，请重试" }

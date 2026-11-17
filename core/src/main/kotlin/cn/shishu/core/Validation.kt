@@ -25,10 +25,10 @@ object Validation {
             it.extractedWork.length <= 60000 && it.extractedAnnotation.length <= 30000 && it.pendingReason.length <= 3000 &&
             it.errors.all { e -> e.quote.length in 1..2000 && e.explanation.length in 1..2000 && e.knowledge.length in 1..60 } }) { "分析证据非法" }
         require(s.tasks.all { (it.itemId == null || it.itemId in items) && it.attempts in 0..it.maxAttempts && it.maxAttempts in 1..3 &&
-            it.artifact.length <= 200_000 && it.checkArtifact.length <= 80_000 && it.request.length <= 6000 && it.error.length <= 2000 && it.generation >= 0 }) { "后台任务非法" }
+            OutputPolicy.bytes(it.artifact) <= OutputPolicy.ARTIFACT_BYTES && OutputPolicy.validText(it.checkArtifact) && it.request.length <= 6000 && it.error.length <= 2000 && it.generation >= 0 && it.startedAt >= 0 && it.phaseDetail.length <= 300 }) { "后台任务非法" }
         require(s.items.all { i -> i.sourceIds.all { it in items && it != i.id } && i.relatedIds.all { it in items && it != i.id } &&
             i.sourceIds.size <= 100 && i.relatedIds.size <= 200 && i.knowledge.size <= 20 && i.methods.size <= 20 && (i.knowledge + i.methods).all { it.length in 1..60 } &&
-            i.title.length <= 300 && i.text.length <= 60_000 && i.originalText.length <= 60_000 && i.checkReport.length <= 8000 && i.work.length <= 60_000 && i.annotation.length <= 30_000 && i.answer.length <= 60_000 }) { "题目内容或来源引用非法" }
+            i.title.length <= 300 && i.text.length <= 60_000 && i.originalText.length <= 60_000 && OutputPolicy.validText(i.checkReport) && i.work.length <= 60_000 && i.annotation.length <= 30_000 && i.answer.length <= 60_000 }) { "题目内容或来源引用非法" }
         val itemMap = s.items.associateBy { it.id }
         val complete = mutableSetOf<String>()
         fun visit(id: String, path: Set<String>, depth: Int) {
@@ -49,11 +49,11 @@ object Validation {
             m.eventIds.all { id -> id in events && s.events.any { it.id == id && it.itemId == m.itemId && !it.excluded } } && m.text.length <= 2000
         }) { "记忆缺少有效证据" }
         require(s.messages.all { (it.itemId == null || it.itemId in items) && it.role in setOf("user", "assistant") &&
-            it.text.length <= 80_000 && it.citations.all(items::contains) }) { "讨论记录或引用非法" }
+            OutputPolicy.validText(it.text) && it.review.length <= 6000 && it.citations.all(items::contains) }) { "讨论记录或引用非法" }
         require(s.jobs.all { it.itemId in items && it.attempts in 0..1000 && it.proposal.length <= 200_000 && it.error.length <= 2000 }) { "整理任务非法" }
         require(s.preferences.defaultProviderId == null || s.preferences.defaultProviderId in providers) { "默认提供商不存在" }
         require(s.preferences.overrides.values.all(providers::contains)) { "任务提供商不存在" }
-        require(s.providers.size <= 24 && s.providers.all { it.name.length <= 200 && it.baseUrl.length <= 2000 && it.capabilityReport.length <= 4000 }) { "提供商配置过多或过长" }
+        require(s.providers.size <= 24 && s.providers.all { it.name.length <= 200 && it.baseUrl.length <= 2000 && it.capabilityReport.length <= 4000 && (it.capabilityEvidence?.let { e -> e.detail.length <= 1000 && e.kind.length <= 100 && e.config.endpoint.length <= 2000 && e.config.model.length <= 200 && e.config.effort in RequestPolicy.efforts } ?: true) }) { "提供商配置过多或过长" }
         require(s.preferences.fontScale in 0.8f..1.6f && s.preferences.reviewMinutes in 1..180 &&
             s.preferences.theme in setOf("system", "light", "dark") && s.preferences.motion in setOf("system", "standard", "reduce")) { "偏好设置非法" }
         require(s.reviews.all { r -> r.minutes in 1..180 && r.itemIds.distinct().size == r.itemIds.size &&

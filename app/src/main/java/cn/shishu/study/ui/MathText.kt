@@ -4,9 +4,10 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.text.Html
 import android.webkit.*
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import cn.shishu.core.OutputPolicy
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -18,7 +19,32 @@ import java.io.ByteArrayInputStream
 /** A local formula renderer only: no JS bridge, network, file access, links or HTML from model. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable fun MathText(text: String, streaming: Boolean = false) {
-    val visible = if (streaming) text.substringBeforeLast("\n\n", "").ifBlank { "正在生成，完整段落和公式就绪后显示…" } else text
+    var page by remember { mutableIntStateOf(0) }; var raw by remember { mutableStateOf(false) }
+    var jump by remember { mutableStateOf(false) }; var pageInput by remember { mutableStateOf("") }
+    val count = ((text.length + OutputPolicy.PAGE_CHARS - 1) / OutputPolicy.PAGE_CHARS).coerceAtLeast(1)
+    val current = page.coerceIn(0, count - 1)
+    val visible = remember(text, current) { OutputPolicy.page(text, current) }
+    Column {
+        if (count > 1) {
+            Text("长内容分页显示，全文已保留；跨页公式可按原文阅读。", style = MaterialTheme.typography.bodySmall)
+            Row {
+                TextButton({ page = current - 1 }, enabled = current > 0) { Text("上一页") }
+                TextButton({ pageInput = (current + 1).toString(); jump = true }) { Text("${current + 1} / $count 页") }
+                TextButton({ page = current + 1 }, enabled = current + 1 < count) { Text("下一页") }
+            }
+        }
+        if (count > 1 || streaming) TextButton({ raw = !raw }) { Text(if (raw) "公式排版" else "查看原文") }
+        if (raw || streaming && current == count - 1) SelectionContainer { Text(visible.ifEmpty { "暂未收到内容；正在等待模型。" }) }
+        else MathPage(visible)
+    }
+    if (jump) AlertDialog(onDismissRequest = { jump = false }, title = { Text("跳转页码") },
+        text = { OutlinedTextField(pageInput, { pageInput = it }, label = { Text("1–$count") }, singleLine = true) },
+        confirmButton = { TextButton({ page = (pageInput.toIntOrNull() ?: 1).coerceIn(1, count) - 1; jump = false }) { Text("跳转") } },
+        dismissButton = { TextButton({ jump = false }) { Text("取消") } })
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable private fun MathPage(visible: String) {
     var height by remember { mutableFloatStateOf(110f) }
     val color = MaterialTheme.colorScheme.onSurface.toArgb()
     val font = (16 * LocalDensity.current.fontScale).coerceIn(12f, 32f)
@@ -37,7 +63,7 @@ import java.io.ByteArrayInputStream
             setBackgroundColor(Color.TRANSPARENT)
             settings.javaScriptEnabled = true; settings.allowFileAccess = false; settings.allowContentAccess = false
             settings.blockNetworkLoads = true; settings.domStorageEnabled = false
-            settings.setSupportZoom(false); isVerticalScrollBarEnabled = false
+            settings.setSupportZoom(false); isVerticalScrollBarEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse {
@@ -51,7 +77,7 @@ import java.io.ByteArrayInputStream
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
                     view.evaluateJavascript("Math.ceil(document.documentElement.scrollHeight)") { result ->
-                        result.toFloatOrNull()?.let { height = it.coerceIn(42f, 12_000f) }
+                        result.toFloatOrNull()?.let { height = it.coerceIn(42f, 600f) }
                     }
                 }
             }

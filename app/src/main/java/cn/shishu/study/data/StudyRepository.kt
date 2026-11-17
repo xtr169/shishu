@@ -21,6 +21,8 @@ import java.security.MessageDigest
 class StudyRepository(val context: Context) {
     private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").addMigrations(StudyDatabase.MIGRATION_1_2).build()
     private val mutex = Mutex()
+    private val encoder = RecordCodec.Encoder()
+    private var persisted = emptyMap<Pair<String, String>, StoredRecord>()
     private val mutable = MutableStateFlow(Snapshot())
     val state = mutable.asStateFlow()
     val mediaDir = File(context.filesDir, "media").apply { mkdirs() }
@@ -28,7 +30,9 @@ class StudyRepository(val context: Context) {
 
     suspend fun initialize() = withContext(Dispatchers.IO) { mutex.withLock {
         if (ready) return@withLock
-        val loaded = decode(db.records().all())
+        val rows = db.records().all()
+        persisted = rows.associateBy { it.type to it.id }
+        val loaded = decode(rows)
         val recovered = TaskQueue.recover(loaded).copy(messages = TaskQueue.recover(loaded).messages.map { if (it.status == "进行中") it.copy(status = "上次请求中断，可重新发送", text = it.text.ifBlank { "未收到完整回应" }) else it }, jobs = loaded.jobs.map {
             if (it.state == JobState.RUNNING) it.copy(state = JobState.FAILED, error = "上次整理中断，原图已保存，可重试") else it
         })
@@ -52,8 +56,14 @@ class StudyRepository(val context: Context) {
         return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
     suspend fun refreshTasks() = change { it }
-    private suspend fun persist(s: Snapshot) = db.withTransaction {
-        db.records().clear(); db.records().insert(encode(s))
+    private suspend fun persist(s: Snapshot) {
+        val next = encoder.encode(s).map { StoredRecord(it.type, it.id, it.owner, it.payload) }.associateBy { it.type to it.id }
+        db.withTransaction {
+            (persisted.keys - next.keys).forEach { (type, id) -> db.records().delete(type, id) }
+            val changed = next.filter { (key, value) -> persisted[key] != value }.values.toList()
+            if (changed.isNotEmpty()) db.records().insert(changed)
+        }
+        persisted = next
     }
     suspend fun addImages(uris: List<Uri>, itemId: String? = null): String = withContext(Dispatchers.IO) { mutex.withLock {
         check(ready) { "资料正在加载" }
@@ -146,6 +156,5 @@ class StudyRepository(val context: Context) {
         bytes
     } }
 
-    private fun encode(s: Snapshot): List<StoredRecord> = RecordCodec.encode(s).map { StoredRecord(it.type, it.id, it.owner, it.payload) }
     private fun decode(rows: List<StoredRecord>): Snapshot = RecordCodec.decode(rows.map { LogicalRecord(it.type, it.id, it.owner, it.payload) })
 }

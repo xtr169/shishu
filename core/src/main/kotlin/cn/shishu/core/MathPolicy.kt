@@ -4,8 +4,8 @@ data class MathAudit(val warnings: List<String>) { val label get() = if (warning
 object MathPolicy {
     private val banned = listOf("洛必达", "泰勒", "积分", "罗尔", "拉格朗日中值", "柯西中值", "极限")
     fun scan(text: String): MathAudit {
-        val warnings = mutableListOf<String>()
-        for (clause in text.split(Regex("[。；;\\n，,]"))) {
+        val warnings = linkedSetOf<String>()
+        for (clause in text.splitToSequence(Regex("[。；;\\n，,]"))) {
             for (word in banned) if (word in clause) {
                 val negated = Regex("(禁止|不得|不能|不应|不要|避免|无需|不再|不)(使用|采用|用|依赖|涉及)?[^。；，]{0,8}${Regex.escape(word)}|${Regex.escape(word)}.{0,5}(不适用|不可用|不采用)")
                 if (!negated.containsMatchIn(clause)) warnings += "可能使用超纲方法：$word"
