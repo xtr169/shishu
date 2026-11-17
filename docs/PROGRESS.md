@@ -140,3 +140,13 @@
 - 新APK 18,423,790 bytes，dist/0.2.1/MathStudyApp-0.2.1-debug.apk；SHA256 07ab082dde9e67afb298f2cde781cc25d8434c8c555703354de51defc890623f。旧0.1.0和0.2.0 APK原SHA256不变，三版证书一致；签名私钥、SDK、缓存、日志、APK均不入Git。
 - README、ARCHITECTURE、PROMPTS_AND_MEMORY、BUILD、UPGRADE_AND_BACKGROUND、INSTALL及ITERATION_03_REPORT更新，明确旧配置不变、6000秒为单请求、长阶段手动重试、正文4 MiB/事件32 MiB/传输64 MiB、备份data64 MiB和输入独立限额；不保证完整524288可见token。
 - 本轮没有真机/模拟器/截图/100分钟真实请求或真实模型测试，没有操作手机/安装/发布/push。待用户自行验收覆盖升级/Keystore、弹窗键盘与暗色大字、长文公式及手机内存、FGS/锁屏/取消/强停重开、真实接口能力与数学正确性。开发交付无构建阻塞；工作继续需要设备的部分不冒充已通过。
+
+### I04-1 滚动结构与索引（先于收录功能）
+- 按第四轮授权开始，不再等待第三轮；分支 feat/scroll-performance-capture，基线 76148f2 / 第三轮最终4868aea。沿用 tools/build.sh，没有重建SDK或操作手机。
+- 首页/知识关联与证据/详情多图与事件/记忆/任务/复习的动态数据逐项Lazy组合；题卡改读后台构建的索引，消息delta和任务正文不进入索引键。中文搜索、知识分组和模型筛选移出UI线程。画像一次索引有效证据与样本，不逐知识反复扫描全库。
+- 保留原MathPage HTML tag去重，增加纯文本轻量路径及安全WebView复用/测高回调清理；分页全文入口、KaTeX隔离及轻量页面/展开动效保留。Coil仍按布局约束异步加载缩略图。
+- 增加同包名/同debug签名、非debuggable且profileable的optimized构建定义，R8/资源缩减与显式Room/Worker/序列化保留规则；此构建只是本地对照用途。
+- tools/build.sh :core:test :app:compileDebugKotlin 成功（1m47s，.orchestration/i04-performance-compile.log），原108测试通过。后续新增6项性能/失效回归，114 tests / 0 failures/errors/skipped；5000题+5000媒体+5000事件+60知识本次宿主索引96ms，100次消息变更0重建，不是手机帧时间。
+- :core:performanceFixture 已生成并通过备份自检的5000题合成包 core/build/performance/synthetic-only.zip；不自动导入或安装。原生Perfetto/gfxinfo与重组验证方法见 PERFORMANCE.md。
+- 首次全量build因Compose Lint对通用produceState赋值检查报1错失败（8m18s，i04-performance-check.log）；已改用remember状态与LaunchedEffect明确更新，正在重跑debug/optimized/Lint，最终结果补记后提交。设备帧率、触控及R8后的设备冒烟均未验证。
+- 性能阶段提交前：重跑中的 :core:test 114项保持通过、:app:assembleDebug 已成功；debug APK包内容/DEX/环境凭证扫描通过，与保留0.2.1证书相同。i04-performance-final.log 中optimized与Lint仍在执行，最终核验会在本轮交付报告补充，不把它们提前记为通过。性能结构和领域回归先独立提交，继续收录功能。

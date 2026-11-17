@@ -39,8 +39,9 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     var days by rememberSaveable { mutableIntStateOf(0) }
     var collection by rememberSaveable { mutableStateOf<ItemCollection?>(null) }
     var filter by rememberSaveable { mutableStateOf(false) }
-    val results = remember(s, query, knowledge, method, source, reason, stateLabel, days, collection) {
-        s.search(SearchFilter(query, knowledge, method, source, reason, LearningState.entries.find { it.label() == stateLabel },
+    val index = LocalLibrary.current.index
+    val results = backgroundValue(emptyList<ItemRow>(), index, query, knowledge, method, source, reason, stateLabel, days, collection) {
+        index.search(SearchFilter(query, knowledge, method, source, reason, LearningState.entries.find { it.label() == stateLabel },
             since = if (days == 0) 0 else now() - days * 86_400_000L, collection = collection))
     }
     Column(Modifier.padding(horizontal = 20.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -53,7 +54,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
             if (results.isEmpty()) item { EmptyState("暂无匹配资料", "试试更短的关键词，或清除筛选。中文可直接连续输入。") }
-            items(results, key = { it.id }) { item -> ItemCard(item, s) { open(item.id) } }
+            items(results, key = { it.item.id }, contentType = { "item" }) { row -> ItemCard(row.item) { open(row.item.id) } }
         }
     }
     if (filter) ModalBottomSheet(onDismissRequest = { filter = false }) {
@@ -121,18 +122,26 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     var splitText by remember { mutableStateOf("") }; var mergeIds by remember { mutableStateOf(listOf(item.id)) }
     var preview by remember { mutableStateOf(false) }; var zoom by remember { mutableStateOf<String?>(null) }
     var answer by rememberSaveable(item.id) { mutableStateOf(false) }; var tab by rememberSaveable(item.id) { mutableStateOf("题目") }
+    val index = LocalLibrary.current.index
+    val itemLinks = index.links[item.id].orEmpty()
+    val events = remember(s.events, item.id) { s.events.filter { it.itemId == item.id }.sortedByDescending { it.time } }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) { Page {
+        Box(Modifier.weight(1f)) { LazyPage {
+            block("heading") {
             Text(item.title.ifBlank { "学习资料" }, style = MaterialTheme.typography.headlineSmall)
             Text("${item.collection.label()} · ${item.source} · ${dateLabel(item.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             if (item.archived) Text("保留的原始来源 · 已归档", style = MaterialTheme.typography.bodySmall)
             Choices(listOf("题目", "我的过程", "错因分析", "学习记录"), tab) { tab = it }
+            }
             when(tab) {
                 "题目" -> {
+                    block("body") {
                     if (item.needsCheck) SmallTag("待核验 · 请对照原图")
                     if (item.uncertainty.isNotBlank()) Text(item.uncertainty, style = MaterialTheme.typography.bodySmall)
                     SheetCard(if (item.kind == ItemKind.NOTE) "笔记正文" else "题干") { MathText(item.text.ifBlank { "原图已保存，等待整理。" }) }
-                    s.links.filter { it.itemId == item.id }.forEach { link ->
+                    }
+                    items(itemLinks, key = { it.mediaId + it.role }, contentType = { "media" }) { link ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Card(onClick = { zoom = link.mediaId }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             AsyncImage(vm.repo.mediaFile(link.mediaId), "原图，点击放大", Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 320.dp))
                             Text("${when(link.role) { MediaRole.QUESTION -> "题干 / 附图"; MediaRole.WORK -> "学生原始作答"; MediaRole.ANNOTATION -> "教师批注" }} · 点击放大", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
@@ -143,9 +152,11 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                             } }
                         }
                     }
+                    }
+                    block("details") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(edit) { Text("编辑题干") }; TextButton(pick) { Text("追加图片") }; TextButton(camera) { Text("拍照追加") } }
-                    if (Knowledge.forItem(s, item.id).isNotEmpty()) SheetCard("涉及的知识") {
-                        Knowledge.forItem(s, item.id).forEach { p -> TextButton({ topic(p.id) }) { Text("${p.name} →") } }
+                    if (index.rows[item.id]?.points.orEmpty().isNotEmpty()) SheetCard("涉及的知识") {
+                        index.rows[item.id]?.points.orEmpty().forEach { p -> TextButton({ topic(p.id) }) { Text("${p.name} →") } }
                     }
                     if (item.generated) SheetCard("AI 生成 · ${item.verification}") {
                         Text(item.trainingGoal)
@@ -163,14 +174,15 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                         TextButton({ deleting = true }) { Text("删除资料", color = MaterialTheme.colorScheme.error) }
                     }
                 }
-                "我的过程" -> {
+                }
+                "我的过程" -> block("work") {
                     SheetCard("学生原始作答") { MathText(item.work.ifBlank { "还没有作答过程。记录原始尝试或卡在哪一步，有助于区分错因。" }); TextButton(edit) { Text("补充 / 修正过程") } }
                     if (item.annotation.isNotBlank()) SheetCard("教师批注 / 更正") { MathText(item.annotation) }
                 }
-                "错因分析" -> AnalysisPanel(vm, s, item, tasks)
+                "错因分析" -> block("analysis") { AnalysisPanel(vm, s, item, tasks) }
                 else -> {
-                    extras()
-                    s.events.filter { it.itemId == item.id }.sortedByDescending { it.time }.forEach { event -> SheetCard("${event.kind.label()} · ${event.origin.label()}") {
+                    block("learning-actions", extras)
+                    items(events, key = { it.id }, contentType = { "event" }) { event -> SheetCard("${event.kind.label()} · ${event.origin.label()}") {
                         Text(event.detail); Text(dateLabel(event.time), style = MaterialTheme.typography.bodySmall); EventActions(vm, s, event)
                     } }
                 }
@@ -188,15 +200,20 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
         vm.action { vm.repo.change { it.deleteItem(item.id) }; deleting = false; deleted() }
     }
     if (operation.isNotEmpty()) ModalBottomSheet(onDismissRequest = { operation = ""; preview = false }) {
-        Page {
+        LazyPage {
+            block("heading") {
             Text(if (operation == "split") "拆分资料" else "合并资料", style = MaterialTheme.typography.titleLarge)
             Text("原条目会归档，原图及文字保留。新条目不会继承学习能力判断。")
             if (operation == "split") {
                 Text("每条正文之间用单独一行 --- 分隔；每条的首行作为标题。")
                 Field(splitText, "第一条\n正文\n---\n第二条\n正文", { splitText = it; preview = false }, 6)
-            } else s.search().filter { it.id != item.id }.forEach { other ->
+            }
+            }
+            if (operation != "split") items(index.sortedRows.filter { it.item.id != item.id }, key = { it.item.id }, contentType = { "selection" }) { row ->
+                val other = row.item
                 Row { Checkbox(other.id in mergeIds, { mergeIds = if (it) mergeIds + other.id else mergeIds - other.id; preview = false }); Text(other.title, Modifier.padding(top = 12.dp)) }
             }
+            block("confirm") {
             val parts = splitText.split(Regex("(?m)^---\\s*$")).map { it.trim() }.filter { it.isNotBlank() }
             if (preview) {
                 Text(if (operation == "split") "预览：将生成 ${parts.size} 条，均关联原图" else "预览：合并 ${mergeIds.size} 条，按选择顺序保留正文和图片")
@@ -206,6 +223,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     operation = ""; preview = false; deleted()
                 } }, Modifier.fillMaxWidth()) { Text("确认执行") }
             } else Button({ preview = true }) { Text("预览变更") }
+            }
         }
     }
     zoom?.let { mediaId -> Dialog(onDismissRequest = { zoom = null }) {

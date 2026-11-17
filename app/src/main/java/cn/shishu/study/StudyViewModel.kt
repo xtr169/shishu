@@ -10,6 +10,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
 
 class StudyViewModel(app: Application) : AndroidViewModel(app) {
     private val application = app as StudyApplication
@@ -17,6 +19,9 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
     val scheduler = application.scheduler
     val openTasks = application.openTasks
     val state = repo.state
+    private val projector = LibraryProjector()
+    val library = state.map { projector.update(it) }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibraryProjector().update(Snapshot()))
     private val mutableLoading = MutableStateFlow(true)
     val loading = mutableLoading.asStateFlow()
     val notice = application.notices

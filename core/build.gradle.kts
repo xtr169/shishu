@@ -26,3 +26,12 @@ tasks.register<JavaExec>("liveSmoke") {
     mainClass.set("cn.shishu.core.LiveSmoke")
     maxHeapSize = "256m"
 }
+
+tasks.register<JavaExec>("performanceFixture") {
+    description = "Create a clearly marked synthetic archive for opt-in native scroll testing"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("cn.shishu.core.PerformanceFixture")
+    maxHeapSize = "512m"
+    systemProperty("java.awt.headless", "true")
+}

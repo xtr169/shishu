@@ -6,10 +6,13 @@ object Assessments {
         return s.evidenceEvents().filter { topicId in it.topicIds }.sortedBy { it.time }
     }
     fun topic(s: Snapshot, id: String): TopicAssessment {
-        val evidence = evidence(s, id)
+        val index = LibraryIndex(LibraryInputs(s))
+        return index.assessments.getValue(id)
+    }
+    internal fun fromEvidence(id: String, evidence: List<LearningEvent>, sampleKeys: Map<String, String>): TopicAssessment {
         // One latest meaningful performance per distinct item; attempts/understanding never erase failure or prove mastery.
         val performances = evidence.filter { it.kind in setOf(EvidenceKind.STUCK, EvidenceKind.INDEPENDENT_CORRECT, EvidenceKind.CORRECTION) }
-        val latestByItem = performances.groupBy { sampleKey(s, it.itemId) }.values.mapNotNull { it.maxByOrNull { e -> e.time } }
+        val latestByItem = performances.groupBy { sampleKeys.getValue(it.itemId) }.values.mapNotNull { it.maxByOrNull { e -> e.time } }
         val successes = latestByItem.filter { it.kind == EvidenceKind.INDEPENDENT_CORRECT && it.hintLevel == 0 }
         val failures = latestByItem.filter { it.kind == EvidenceKind.STUCK }
         val lastSuccess = successes.maxOfOrNull { it.time }
@@ -28,20 +31,11 @@ object Assessments {
             TopicState.REPEATEDLY_VERIFIED -> "${successes.size} 道不同题目、${days} 个日期记录无提示独立做对。"
         }
         val provenance = if (successes.any { it.origin in setOf(EvidenceOrigin.SELF_REPORT, EvidenceOrigin.LEGACY) }) " 含用户自述独立做对，未经模型阅卷。" else ""
-        return TopicAssessment(id, state, evidence.map { it.id }, evidence.map { sampleKey(s, it.itemId) }.distinct().size,
+        return TopicAssessment(id, state, evidence.map { it.id }, evidence.map { sampleKeys.getValue(it.itemId) }.distinct().size,
             successes.size, lastSuccess, reason + provenance,
             if (lastSuccess != null && performances.any { it.kind == EvidenceKind.STUCK && it.time < lastSuccess }) "新独立表现已降低旧卡点的影响" else "继续积累可核对表现")
     }
-    private fun sampleKey(s: Snapshot, itemId: String): String {
-        val item = s.item(itemId)
-        val mediaIds = s.links.filter { it.itemId == itemId }.map { it.mediaId }.toSet()
-        val hashes = s.media.filter { it.id in mediaIds }.map { it.sha256 }.sorted()
-        // Same original image upload remains one sample even if OCR wording varies. Split children use their distinct text.
-        if (hashes.isNotEmpty() && item.sourceIds.isEmpty()) return "images:" + hashes.joinToString()
-        if (item.text.isNotBlank()) return "text:" + normalize(item.text).replace(Regex("\\s+"), "")
-        return "item:$itemId"
-    }
-    fun all(s: Snapshot): List<TopicAssessment> = if (!s.preferences.memoryEnabled) emptyList() else s.knowledgePoints.map { topic(s, it.id) }
+    fun all(s: Snapshot): List<TopicAssessment> = if (!s.preferences.memoryEnabled) emptyList() else LibraryIndex(LibraryInputs(s)).assessments.values.toList()
     fun removeEvent(s: Snapshot, id: String): Snapshot = Learning.excludeEvent(s, id).let { next -> next.copy(events = next.events.filterNot { it.id == id }) }
     fun reviseEvent(s: Snapshot, id: String, topicIds: List<String>, kind: EvidenceKind, detail: String): Snapshot {
         require(detail.isNotBlank() && detail.length <= 6000 && topicIds.all { t -> s.knowledgePoints.any { it.id == t } })

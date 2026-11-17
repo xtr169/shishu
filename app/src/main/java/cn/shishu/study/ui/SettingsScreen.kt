@@ -40,11 +40,13 @@ fun TaskKind.label() = when(this) {
         } }
         return
     }
-    Page {
-        SheetCard("模型提供商") {
+    LazyPage {
+        block("providers-heading") { SheetCard("模型提供商") {
             Text("${s.providers.size} 个配置 · ${s.providers.find { it.id == p.defaultProviderId }?.model ?: "尚未选择默认模型"}", style = MaterialTheme.typography.bodySmall)
             if (s.providers.isEmpty()) Text("尚未配置 · 离线收录、检索与备份仍可用")
-            s.providers.forEach { provider ->
+        } }
+        items(s.providers, key = { it.id }, contentType = { "provider" }) { provider ->
+            SheetCard(provider.name) {
                 Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.titleSmall)
                 Text("${provider.protocol} · ${provider.effort.ifBlank { "不指定思考强度" }} · ${if (vm.ai.vault.has(provider.id)) "密钥已加密" else "未配置密钥"}", style = MaterialTheme.typography.bodySmall)
                 Row {
@@ -53,8 +55,9 @@ fun TaskKind.label() = when(this) {
                     TextButton({ removing = provider }) { Text("删除") }
                 }
             }
-            Button({ editing = RequestPolicy.newProvider() }) { Text("添加提供商") }
         }
+        block("add-provider") { Button({ editing = RequestPolicy.newProvider() }) { Text("添加提供商") } }
+        block("preferences") {
         if (s.providers.isNotEmpty()) ExpandSection("按任务覆盖", "识别 / 辅导 / 总结使用的模型") {
             TaskKind.entries.forEach { task ->
                 Text(task.label())
@@ -88,6 +91,7 @@ fun TaskKind.label() = when(this) {
         }
         OutlinedButton(data, Modifier.fillMaxWidth()) { Text("数据与备份恢复") }
         Text("拾数 0.2.1 · 提示词 ${Prompts.VERSION}\n模型与程序复核均不能保证数学正确。", style = MaterialTheme.typography.bodySmall)
+        }
     }
     if (autoConsent) AlertDialog(onDismissRequest = { autoConsent = false }, title = { Text("开启收录后自动分析？") },
         text = { Text("新保存的题图、题干及过程会发送给你配置的在线提供商，产生接口用量。资料先保存本机；纯题干不推断具体错因，低置信内容需核对。可随时关闭并取消自动任务。") },
@@ -205,7 +209,7 @@ fun TaskKind.label() = when(this) {
 @Composable private fun ModelPicker(catalog: ModelCatalog?, selected: String, loading: Boolean, message: String,
     dismiss: () -> Unit, refresh: () -> Unit, choose: (String) -> Unit) {
     var query by remember { mutableStateOf("") }; var detail by remember { mutableStateOf<String?>(null) }
-    val matches = remember(catalog, query) { catalog?.search(query).orEmpty() }
+    val matches = backgroundValue(emptyList<String>(), catalog, query) { catalog?.search(query).orEmpty() }
     Dialog(dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth().padding(16.dp).imePadding().heightIn(max = 620.dp), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
@@ -217,7 +221,7 @@ fun TaskKind.label() = when(this) {
                 if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 400.dp)) {
                     if (matches.isEmpty() && !loading) item { Text("没有匹配模型，可返回手工输入自定义 ID。", Modifier.padding(vertical = 16.dp)) }
-                    items(matches, key = { it }) { id ->
+                    items(matches, key = { it }, contentType = { "model" }) { id ->
                         Row(Modifier.fillMaxWidth().clickable { choose(id) }.padding(vertical = 8.dp)) {
                             RadioButton(selected == id, { choose(id) })
                             Text(id, Modifier.weight(1f).padding(top = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)

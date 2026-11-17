@@ -14,6 +14,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.shishu.core.*
 import cn.shishu.study.StudyViewModel
 import kotlinx.serialization.decodeFromString
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private fun sTaskComplete(vm: StudyViewModel, id: String?) = vm.state.value.tasks.any { it.id == id && it.status == TaskStatus.COMPLETED }
 
@@ -85,7 +87,7 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             if (messages.isEmpty()) item { EmptyState(if (itemId == null) "全局助手" else "从一个小提示开始", if (itemId == null) "例如：找出与导数有关的题目。检索使用受控本地工具。" else "选择你需要的帮助程度。完整讲解会直接给出；原图不清时请先校正题干。") }
-            items(messages, key = { it.id }) { message ->
+            items(messages, key = { it.id }, contentType = { it.role }) { message ->
                 SheetCard(if (message.role == "user") "我的请求" else "拾数 · ${message.task.label()}") {
                     if (message.status != "完成") Text(message.status, color = MaterialTheme.colorScheme.error)
                     val activeTask = s.tasks.find { it.responseId == message.id && it.status == TaskStatus.RUNNING }
@@ -118,18 +120,21 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
 @Composable fun MemoryScreen(vm: StudyViewModel, s: Snapshot, open: (String) -> Unit) {
     var removing by remember { mutableStateOf<Memory?>(null) }; var excluding by remember { mutableStateOf<LearningEvent?>(null) }
     var editing by remember { mutableStateOf<Memory?>(null) }; var editedText by remember { mutableStateOf("") }
-    Page {
+    val orderedEvents = backgroundValue(emptyList<LearningEvent>(), s.events) { s.events.sortedByDescending { it.time } }
+    LazyPage {
+        block("heading") {
         Text("学习记忆", style = MaterialTheme.typography.headlineSmall)
         Text(if (s.preferences.memoryEnabled) "仅根据可追溯学习事件形成判断，随新表现修订。" else "个性化记忆已关闭，后续请求不读取画像；题库与原始记录保留。")
         if (s.memories.isEmpty()) EmptyState("暂时没有学习判断", "收录资料不会生成薄弱点。记录一次实际尝试后，才会产生带证据的判断。")
-        s.memories.forEach { memory -> SheetCard(if (memory.userEdited) "用户已确认或修订 · 优先保留" else "可修订学习判断") {
+        }
+        items(s.memories, key = { it.id }, contentType = { "memory" }) { memory -> SheetCard(if (memory.userEdited) "用户已确认或修订 · 优先保留" else "可修订学习判断") {
             Text(memory.text); Text(dateLabel(memory.updatedAt), style = MaterialTheme.typography.bodySmall)
             TextButton({ open(memory.itemId) }) { Text("来源题目：${s.item(memory.itemId).title}") }
             memory.eventIds.forEach { id -> s.events.find { it.id == id }?.let { event -> Text("证据 ${id.take(8)} · ${event.kind.label()}：${event.detail}", style = MaterialTheme.typography.bodySmall) } }
             Row { TextButton({ editing = memory; editedText = memory.text }) { Text("修订") }; TextButton({ removing = memory }) { Text("删除判断") } }
         } }
-        Text("原始学习事件", style = MaterialTheme.typography.titleLarge)
-        s.events.sortedByDescending { it.time }.forEach { event -> SheetCard("${event.kind.label()} · ${dateLabel(event.time)}") {
+        block("events-title") { Text("原始学习事件", style = MaterialTheme.typography.titleLarge) }
+        items(orderedEvents, key = { it.id }, contentType = { "event" }) { event -> SheetCard("${event.kind.label()} · ${dateLabel(event.time)}") {
             Text(event.detail); TextButton({ open(event.itemId) }) { Text("查看题目") }
             EventActions(vm, s, event)
         } }
@@ -150,31 +155,41 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
     var startDate by rememberSaveable { mutableStateOf(java.time.LocalDate.now().minusDays(7).toString()) }
     var endDate by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
     val session = s.reviews.find { it.id == sessionId }; val ai by vm.ai.state.collectAsStateWithLifecycle()
-    Page {
+    val index = LocalLibrary.current.index
+    val reviewReasons = backgroundValue(emptyMap<String, String>(), index, session) {
+        session?.itemIds.orEmpty().associateWith { id -> when(index.rows[id]?.state) {
+            LearningState.STUCK -> "最近仍有卡点"; LearningState.UNDERSTOOD -> "自述理解后还未独立验证"
+            LearningState.VERIFIED -> "独立做对后的间隔回看"; else -> "本次自主选择" } }
+    }
+    LazyPage {
+        block("choose") {
         Text("按此刻的时间来", style = MaterialTheme.typography.headlineSmall)
         Text("挑几道值得再想一遍的题，不设固定日期。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Choices(listOf("5", "15", "30"), minutes) { minutes = it }
         Field(minutes, "当前可用分钟（1–180）", { minutes = it }); Field(topic, "知识点（留空为全部）", { topic = it })
         Button({ vm.action {
             val n = minutes.toIntOrNull() ?: error("请输入有效分钟数")
-            val choices = ReviewPlanner.choose(s, n, topic)
+            val choices = withContext(Dispatchers.Default) { ReviewPlanner.choose(s, n, topic) }
             require(choices.isNotEmpty()) { "当前没有匹配题目，试试其他知识点；未核验变式不会自动入池" }
             val review = ReviewSession(itemIds = choices.map { it.item.id }, minutes = n, topic = topic)
             vm.repo.change { it.copy(reviews = it.reviews + review, preferences = it.preferences.copy(reviewMinutes = n)) }; sessionId = review.id
         } }) { Text(if (session == null) "挑选本次题池" else "重新挑选") }
+        }
         session?.let { current ->
             val pending = current.itemIds.filter { it !in current.completedIds && it !in current.skippedIds }
-            Text("本次 ${current.itemIds.size} 题 · 已记录 ${current.completedIds.size} 题")
+            block("session") { Text("本次 ${current.itemIds.size} 题 · 已记录 ${current.completedIds.size} 题")
             if (pending.isEmpty()) EmptyState("这次到这里就好", "随时可以再选一组题目，不产生待补任务。")
-            pending.forEach { id ->
-                val item = s.item(id); ItemCard(item, s) { open(id) }
-                Text(ReviewPlanner.choose(s, 180, "", excluded = s.items.filter { it.id != id }.map { it.id }.toSet()).firstOrNull()?.reason ?: "本次自主选择", style = MaterialTheme.typography.bodySmall)
+            }
+            items(pending, key = { it }, contentType = { "review" }) { id ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val item = s.item(id); ItemCard(item) { open(id) }
+                Text(reviewReasons[id] ?: "本次自主选择", style = MaterialTheme.typography.bodySmall)
                 Row {
                     TextButton({ vm.action { vm.repo.change { it.copy(reviews = it.reviews.map { r -> if (r.id == current.id) r.copy(skippedIds = (r.skippedIds + id).distinct()) else r }) } } }) { Text("跳过") }
                     TextButton({ vm.action { vm.repo.change { it.copy(items = it.items.map { q -> if (q.id == id) q.copy(deferredUntil = now() + 86_400_000) else q },
                         reviews = it.reviews.map { r -> if (r.id == current.id) r.copy(skippedIds = (r.skippedIds + id).distinct()) else r }) } } }) { Text("暂缓一天") }
                     TextButton({ vm.action {
-                        val replacement = ReviewPlanner.choose(s, 5, current.topic, excluded = current.itemIds.toSet()).firstOrNull()?.item ?: error("暂无其他匹配题目")
+                        val replacement = withContext(Dispatchers.Default) { ReviewPlanner.choose(s, 5, current.topic, excluded = current.itemIds.toSet()).firstOrNull()?.item } ?: error("暂无其他匹配题目")
                         vm.repo.change { it.copy(reviews = it.reviews.map { r -> if (r.id == current.id) r.copy(itemIds = r.itemIds + replacement.id, skippedIds = (r.skippedIds + id).distinct()) else r }) }
                     } }) { Text("换题") }
                 }
@@ -187,7 +202,8 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
                 } }
             }
         }
-        SheetCard("有依据的学习总结") {
+        }
+        block("summary-actions") { SheetCard("有依据的学习总结") {
             Choices(listOf("本周", "最近次数", "自定义范围"), summaryMode) { summaryMode = it }
             if (summaryMode == "自定义范围") { Field(startDate, "起始日期 YYYY-MM-DD", { startDate = it }); Field(endDate, "结束日期 YYYY-MM-DD", { endDate = it }) }
             Field(maxEvents, "最近事件上限（1–24）", { maxEvents = it })
@@ -201,7 +217,8 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
             if (ai.task == TaskKind.SUMMARY) { Text(ai.status); if (ai.error.isNotEmpty()) Text(ai.error); if (ai.partial.isNotBlank()) MathText(ai.partial, true) }
             if (ai.running) TextButton(vm.ai::cancel) { Text("取消请求") }
         }
-        s.messages.filter { it.task == TaskKind.SUMMARY && it.role == "assistant" }.takeLast(5).reversed().forEach { message -> SheetCard("总结 · ${dateLabel(message.time)}") {
+        }
+        items(s.messages.filter { it.task == TaskKind.SUMMARY && it.role == "assistant" }.takeLast(5).reversed(), key = { it.id }, contentType = { "summary" }) { message -> SheetCard("总结 · ${dateLabel(message.time)}") {
             if (message.status != "完成") Text(message.status, color = MaterialTheme.colorScheme.error)
             val activeTask = s.tasks.find { it.responseId == message.id && it.status == TaskStatus.RUNNING }
                     if (activeTask != null) TaskWaiting(activeTask)

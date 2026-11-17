@@ -24,6 +24,7 @@ import java.io.ByteArrayInputStream
     val count = ((text.length + OutputPolicy.PAGE_CHARS - 1) / OutputPolicy.PAGE_CHARS).coerceAtLeast(1)
     val current = page.coerceIn(0, count - 1)
     val visible = remember(text, current) { OutputPolicy.page(text, current) }
+    val formula = remember(visible) { listOf("\\(", "\\[", "$" ).any { it in visible } }
     Column {
         if (count > 1) {
             Text("长内容分页显示，全文已保留；跨页公式可按原文阅读。", style = MaterialTheme.typography.bodySmall)
@@ -33,8 +34,8 @@ import java.io.ByteArrayInputStream
                 TextButton({ page = current + 1 }, enabled = current + 1 < count) { Text("下一页") }
             }
         }
-        if (count > 1 || streaming) TextButton({ raw = !raw }) { Text(if (raw) "公式排版" else "查看原文") }
-        if (raw || streaming && current == count - 1) SelectionContainer { Text(visible.ifEmpty { "暂未收到内容；正在等待模型。" }) }
+        if (count > 1 || streaming || formula) TextButton({ raw = !raw }) { Text(if (raw) "公式排版" else "查看原文") }
+        if (!formula || raw || streaming && current == count - 1) SelectionContainer { Text(visible.ifEmpty { "暂未收到内容；正在等待模型。" }) }
         else MathPage(visible)
     }
     if (jump) AlertDialog(onDismissRequest = { jump = false }, title = { Text("跳转页码") },
@@ -59,7 +60,7 @@ import java.io.ByteArrayInputStream
             </script></body></html>""".trimIndent()
     }
     AndroidView(modifier = Modifier.fillMaxWidth().height(height.dp), factory = { context ->
-        WebView(context).apply {
+        FormulaView(context).apply {
             setBackgroundColor(Color.TRANSPARENT)
             settings.javaScriptEnabled = true; settings.allowFileAccess = false; settings.allowContentAccess = false
             settings.blockNetworkLoads = true; settings.domStorageEnabled = false
@@ -76,12 +77,20 @@ import java.io.ByteArrayInputStream
                     else WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(byteArrayOf()))
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
+                    val target = view as FormulaView
+                    val document = target.tag
                     view.evaluateJavascript("Math.ceil(document.documentElement.scrollHeight)") { result ->
-                        result.toFloatOrNull()?.let { height = it.coerceIn(42f, 600f) }
+                        if (target.tag == document) result.toFloatOrNull()?.let { target.reportHeight?.invoke(it.coerceIn(42f, 600f)) }
                     }
                 }
             }
         }
-    }, update = { view -> if (view.tag != html) { view.tag = html; view.loadDataWithBaseURL("https://appassets.androidplatform.net/assets/math/", html, "text/html", "UTF-8", null) } },
-        onRelease = { it.stopLoading(); it.destroy() })
+    }, onReset = { view -> view.reportHeight = null; view.stopLoading(); view.tag = null }, update = { view ->
+        view.reportHeight = { height = it }
+        if (view.tag != html) { view.tag = html; view.loadDataWithBaseURL("https://appassets.androidplatform.net/assets/math/", html, "text/html", "UTF-8", null) } },
+        onRelease = { it.reportHeight = null; it.tag = null; it.stopLoading(); it.destroy() })
+}
+
+private class FormulaView(context: android.content.Context) : WebView(context) {
+    var reportHeight: ((Float) -> Unit)? = null
 }

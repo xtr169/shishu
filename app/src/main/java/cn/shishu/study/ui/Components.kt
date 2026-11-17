@@ -1,6 +1,9 @@
 package cn.shishu.study.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -20,6 +23,19 @@ import cn.shishu.core.*
 
 fun LearningState.label() = when(this) { LearningState.UNASSESSED -> "尚未评估"; LearningState.STUCK -> "仍有卡点"; LearningState.UNDERSTOOD -> "自述已理解"; LearningState.VERIFIED -> "自述独立做对" }
 fun ItemKind.label() = if (this == ItemKind.NOTE) "课堂笔记" else "题目"
+val LocalLibrary = compositionLocalOf { LibraryProjector().update(Snapshot()) }
+@Composable fun <T> backgroundValue(initial: T, vararg keys: Any?, compute: () -> T): T {
+    val state = remember { mutableStateOf(initial) }
+    LaunchedEffect(*keys) { state.value = withContext(Dispatchers.Default) { compute() } }
+    return state.value
+}
+@Composable fun LazyPage(content: LazyListScope.() -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+}
+fun LazyListScope.block(key: String, content: @Composable ColumnScope.() -> Unit) {
+    item(key = key, contentType = key) { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
+}
 @Composable fun Page(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
@@ -62,10 +78,11 @@ fun ErrorCategory.label() = when(this) { ErrorCategory.CONCEPT -> "概念与条�
     }
 }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun ItemCard(item: Item, snapshot: Snapshot, open: () -> Unit) {
+@Composable fun ItemCard(item: Item, open: () -> Unit) {
     val context = LocalContext.current
-    val mediaId = snapshot.links.firstOrNull { it.itemId == item.id }?.mediaId
-    val media = snapshot.media.find { it.id == mediaId }
+    val projection = LocalLibrary.current
+    val row = projection.index.rows[item.id]
+    val media = row?.thumbnail
     Card(onClick = open, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -80,17 +97,17 @@ fun ErrorCategory.label() = when(this) { ErrorCategory.CONCEPT -> "概念与条�
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SmallTag(item.collection.label(), true)
-                Knowledge.forItem(snapshot, item.id).take(2).forEach { SmallTag(it.name) }
+                row?.points.orEmpty().take(2).forEach { SmallTag(it.name) }
             }
-            val task = snapshot.tasks.filter { it.itemId == item.id && it.kind == TaskKind.ORGANIZE }.maxByOrNull { it.createdAt }
-            val analysis = snapshot.analyses.lastOrNull { it.itemId == item.id && it.inputVersion == item.inputVersion }
+            val task = projection.tasks[item.id]
+            val analysis = row?.analysis
             val status = when {
                 task != null && task.status != TaskStatus.COMPLETED -> task.status.label()
                 analysis?.errors?.isEmpty() == true && item.collection == ItemCollection.WRONG -> "补充过程后可分析错因"
                 analysis != null -> "已整理 · 错因可核对"
                 item.generated -> "AI 生成 · ${item.verification}"
                 item.needsCheck -> "原图待核验"
-                else -> snapshot.learningState(item.id).label()
+                else -> (row?.state ?: LearningState.UNASSESSED).label()
             }
             Text("${item.source} · $status", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
         }

@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -28,6 +29,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun StudyApp(vm: StudyViewModel) {
+    val projection by vm.library.collectAsStateWithLifecycle()
     val snapshot by vm.state.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -63,7 +65,7 @@ import java.io.File
     LaunchedEffect(openTasks) { if (openTasks) { page = "tasks"; vm.openTasks.value = false } }
     BackHandler(page !in listOf("home", "library", "knowledge", "review")) { back() }
     LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value = null } }
-    StudyTheme(snapshot.preferences) {
+    CompositionLocalProvider(LocalLibrary provides projection) { StudyTheme(snapshot.preferences) {
         val reduced = LocalReduceMotion.current
         Scaffold(containerColor = MaterialTheme.colorScheme.background,
             topBar = { TopAppBar(title = { Text(when(page) { "home" -> "拾数"; "library" -> "我的题库"; "review" -> "此刻复习"; "knowledge" -> "知识地图"; "knowledgeDetail" -> "知识详情"; "tasks" -> "后台任务"; "detail" -> "学习资料"; "edit" -> "编辑资料"; "chat" -> "学习助手"; "memory" -> "学习记忆"; "data" -> "数据与备份"; else -> "设置" }) },
@@ -107,13 +109,15 @@ import java.io.File
             }
         }
         if (discard) Confirm("放弃尚未保存的编辑？", "已保存的原图和资料会保留，本次未保存的文字变更将丢弃。", { discard = false }) { discard = false; navigateBack() }
-    }
+    } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun HomeScreen(s: Snapshot, open: (String) -> Unit, add: () -> Unit, pick: () -> Unit, camera: () -> Unit,
     assistant: () -> Unit, collection: (ItemCollection) -> Unit, topic: (String) -> Unit) {
-    Page {
+    val index = LocalLibrary.current.index
+    LazyPage {
+        block("capture") {
         Text("把思路，一点点拾起来", style = MaterialTheme.typography.headlineMedium)
         Text("今天，从一道值得再想的题开始。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Card(onClick = camera, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(28.dp)) {
@@ -133,11 +137,12 @@ import java.io.File
             Text("本次收录到", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Choices(ItemCollection.entries.map { it.label() }, s.preferences.importCollection.label()) { label -> collection(ItemCollection.entries.first { it.label() == label }) }
         }
-        val weak = Assessments.all(s).filter { it.state == TopicState.CONSOLIDATE }.take(3)
+        }
+        val weak = index.assessments.values.filter { it.state == TopicState.CONSOLIDATE }.take(3)
         if (weak.isNotEmpty()) {
-            Text("值得再巩固", style = MaterialTheme.typography.titleLarge)
-            weak.forEach { a ->
-                val point = s.knowledgePoints.first { it.id == a.knowledgeId }
+            block("weak-title") { Text("值得再巩固", style = MaterialTheme.typography.titleLarge) }
+            items(weak, key = { "topic:" + it.knowledgeId }, contentType = { "topic" }) { a ->
+                val point = index.points.getValue(a.knowledgeId)
                 Card(onClick = { topic(point.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(point.name, style = MaterialTheme.typography.titleMedium)
@@ -146,9 +151,9 @@ import java.io.File
                 }
             }
         }
-        Text("最近学习", style = MaterialTheme.typography.titleLarge)
-        if (s.items.none { !it.archived }) EmptyState("留住第一次思考", "拍下一道错题、一份课堂重点或笔记。没有网络，也能先收好。")
-        s.search().take(5).forEach { ItemCard(it, s) { open(it.id) } }
+        block("recent-title") { Text("最近学习", style = MaterialTheme.typography.titleLarge) }
+        if (s.items.none { !it.archived }) block("empty") { EmptyState("留住第一次思考", "拍下一道错题、一份课堂重点或笔记。没有网络，也能先收好。") }
+        items(index.sortedRows.take(5), key = { it.item.id }, contentType = { "item" }) { ItemCard(it.item) { open(it.item.id) } }
     }
 }
 

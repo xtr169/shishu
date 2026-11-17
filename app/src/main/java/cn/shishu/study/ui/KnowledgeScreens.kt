@@ -16,7 +16,11 @@ import cn.shishu.study.StudyViewModel
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun KnowledgeScreen(vm: StudyViewModel, s: Snapshot, open: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }; var editing by remember { mutableStateOf<KnowledgePoint?>(null) }
-    val points = s.knowledgePoints.filter { query.isBlank() || normalize(query) in normalize(it.name + it.aliases.joinToString() + it.chapter) }
+    val index = LocalLibrary.current.index
+    val groups = backgroundValue(emptyMap<String, List<KnowledgePoint>>(), index, query) { index.knowledge(query) }
+    val points = remember(groups) { groups.values.flatten() }
+    val counts = backgroundValue(emptyMap<TopicState, Int>(), points, index) { points.groupingBy { index.assessments.getValue(it.id).state }.eachCount() }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("让每个卡点，有处可寻", style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索知识或章节") },
@@ -26,18 +30,18 @@ import cn.shishu.study.StudyViewModel
             TextButton({ editing = KnowledgePoint(name = "", source = "用户建立") }) { Text("新建") }
         }
         if (s.preferences.memoryEnabled && points.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            points.groupBy { Assessments.topic(s, it.id).state }.forEach { (state, group) -> SmallTag("${state.label()} ${group.size}", state == TopicState.CONSOLIDATE) }
+            counts.forEach { (state, count) -> SmallTag("${state.label()} $count", state == TopicState.CONSOLIDATE) }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (points.isEmpty()) item { EmptyState("知识会从资料中生长", "整理题目后会关联到独立知识条目，也可以手动建立。涉及某知识不代表薄弱。") }
-            points.groupBy { it.chapter }.toSortedMap().forEach { (chapter, group) ->
-                item { Text(chapter, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary) }
-                items(group, key = { it.id }) { point ->
-                    val a = Assessments.topic(s, point.id)
+            groups.forEach { (chapter, group) ->
+                item(key = "chapter:$chapter", contentType = "chapter") { Text(chapter, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary) }
+                items(group, key = { it.id }, contentType = { "knowledge" }) { point ->
+                    val a = index.assessments.getValue(point.id)
                     Card(onClick = { open(point.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(point.name, style = MaterialTheme.typography.titleMedium)
-                            Text("${Knowledge.linked(s, point.id).size} 份关联资料 · ${if (s.preferences.memoryEnabled) a.state.label() else "画像已关闭"}",
+                            Text("${index.related[point.id].orEmpty().size} 份关联资料 · ${if (s.preferences.memoryEnabled) a.state.label() else "画像已关闭"}",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -50,13 +54,16 @@ import cn.shishu.study.StudyViewModel
 
 @Composable fun KnowledgeDetail(vm: StudyViewModel, s: Snapshot, point: KnowledgePoint, openItem: (String) -> Unit) {
     var tab by rememberSaveable(point.id) { mutableStateOf("概述") }; var edit by remember { mutableStateOf(false) }
-    val assessment = Assessments.topic(s, point.id)
-    Page {
+    val index = LocalLibrary.current.index
+    val assessment = index.assessments[point.id] ?: return
+    LazyPage {
+        block("heading") {
         Text(point.chapter, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
         Text(point.name, style = MaterialTheme.typography.headlineMedium)
         Choices(listOf("概述", "相关资料", "个人表现"), tab) { tab = it }
+        }
         when(tab) {
-            "概述" -> {
+            "概述" -> block("overview") {
                 SheetCard("概念与适用条件") {
                     MathText(point.concept.ifBlank { "尚未补充概念正文" })
                     if (point.conditions.isNotBlank()) MathText("适用条件：${point.conditions}")
@@ -68,22 +75,23 @@ import cn.shishu.study.StudyViewModel
                 TextButton({ edit = true }) { Text("编辑知识内容 / 章节 / 别名") }
             }
             "相关资料" -> {
-                val related = Knowledge.linked(s, point.id)
-                if (related.isEmpty()) EmptyState("还没有关联资料", "在题目编辑中添加此知识名称即可关联。")
-                related.groupBy { it.collection }.forEach { (collection, items) ->
-                    Text(collection.label(), style = MaterialTheme.typography.titleMedium)
-                    items.forEach { ItemCard(it, s) { openItem(it.id) } }
+                val related = index.related[point.id].orEmpty()
+                if (related.isEmpty()) block("empty") { EmptyState("还没有关联资料", "在题目编辑中添加此知识名称即可关联。") }
+                related.groupBy { it.item.collection }.forEach { (collection, items) ->
+                    block("collection:$collection") { Text(collection.label(), style = MaterialTheme.typography.titleMedium) }
+                    items(items, key = { it.item.id }, contentType = { "item" }) { ItemCard(it.item) { openItem(it.item.id) } }
                 }
             }
             else -> {
-                if (!s.preferences.memoryEnabled) EmptyState("个性化记忆已关闭", "当前题仍可识别和分析；这里不构建跨题画像。")
+                if (!s.preferences.memoryEnabled) block("disabled") { EmptyState("个性化记忆已关闭", "当前题仍可识别和分析；这里不构建跨题画像。") }
                 else {
-                    SheetCard(assessment.state.label()) {
+                    block("assessment") { SheetCard(assessment.state.label()) {
                         Text(assessment.reason); Text(assessment.recentChange, color = MaterialTheme.colorScheme.secondary)
                         Text("${assessment.sampleCount} 道不同题 · ${assessment.evidenceIds.size} 条有效记录", style = MaterialTheme.typography.bodySmall)
                         assessment.latestVerification?.let { Text("最近独立记录 ${dateLabel(it)}", style = MaterialTheme.typography.bodySmall) }
                     }
-                    Assessments.evidence(s, point.id).sortedByDescending { it.time }.forEach { event ->
+                    }
+                    items(index.eventsByTopic[point.id].orEmpty().sortedByDescending { it.time }, key = { it.id }, contentType = { "evidence" }) { event ->
                         SheetCard("${event.kind.label()} · ${event.origin.label()}") {
                             Text(event.detail); Text(dateLabel(event.time), style = MaterialTheme.typography.bodySmall)
                             TextButton({ openItem(event.itemId) }) { Text("核对来源：${s.item(event.itemId).title}") }
