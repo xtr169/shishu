@@ -32,7 +32,9 @@ class ProviderApiTest {
                 assertTrue(body.toString().contains("image_url"))
             }
         }
-        assertThrows(IllegalArgumentException::class.java) { ProtocolAdapter.body(p().copy(supportedEfforts = listOf("high")), "", emptyList()) }
+        // Legacy declarations are no longer a prerequisite; the selected enum is still validated.
+        ProtocolAdapter.body(p().copy(supportedEfforts = emptyList()), "", emptyList())
+        assertThrows(IllegalArgumentException::class.java) { ProtocolAdapter.body(p().copy(effort = "invalid"), "", emptyList()) }
     }
     @Test fun taskOverrideWinsAndMissingConfigurationFails() {
         val a = p(); val b = p().copy(name = "识别专用")

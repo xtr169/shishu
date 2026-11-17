@@ -16,7 +16,7 @@ data class Turn(val role: String, val text: String = "", val images: List<String
     val calls: List<ToolCall> = emptyList(), val callId: String? = null, val responseItems: List<JsonObject> = emptyList())
 data class ToolSpec(val name: String, val description: String, val parameters: JsonObject)
 data class ModelReply(val text: String, val calls: List<ToolCall> = emptyList(), val continuation: List<JsonObject> = emptyList())
-class ProviderFailure(message: String) : IOException(message)
+class ProviderFailure(message: String, val httpCode: Int? = null) : IOException(message)
 
 object ProtocolAdapter {
     fun base(provider: Provider, allowTestHttp: Boolean = false): String {
@@ -30,10 +30,10 @@ object ProtocolAdapter {
         return url.newBuilder().encodedPath(path).build().toString().trimEnd('/')
     }
     fun validate(p: Provider) {
-        require(p.model.isNotBlank() && p.model.length <= 200) { "请填写模型 ID" }
-        require(p.outputTokens in 128..32768 && p.timeoutSeconds in 10..300) { "输出上限需为 128–32768，超时需为 10–300 秒" }
-        require(p.effort.isEmpty() || p.effort in p.supportedEfforts) { "当前配置未声明支持思考强度 ${p.effort}；请明确配置能力或更换档位" }
-        require(p.effort.isEmpty() || p.effort in setOf("none", "minimal", "low", "medium", "high", "xhigh", "max")) { "未知思考强度" }
+        require(p.model.isNotBlank() && p.model.length <= ModelCatalog.MAX_ID_LENGTH && p.model.none(Char::isISOControl)) { "请填写模型 ID" }
+        require(p.outputTokens in RequestPolicy.MIN_TOKENS..RequestPolicy.MAX_TOKENS) { "输出上限需为 128–524288 token" }
+        RequestPolicy.requestMillis(p)
+        require(p.effort in RequestPolicy.efforts) { "未知思考强度" }
     }
     fun body(p: Provider, instructions: String, turns: List<Turn>, tools: List<ToolSpec> = emptyList()): JsonObject {
         validate(p)
@@ -90,9 +90,9 @@ object ProtocolAdapter {
 
 class ProviderApi(private val allowTestHttp: Boolean = false) {
     private val baseClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-    private fun client(p: Provider): OkHttpClient {
-        require(p.timeoutSeconds in 10..300) { "超时需为 10–300 秒" }
-        return baseClient.newBuilder().connectTimeout(20, TimeUnit.SECONDS)
+    internal fun client(p: Provider): OkHttpClient {
+        RequestPolicy.requestMillis(p)
+        return baseClient.newBuilder().connectTimeout(RequestPolicy.CONNECT_SECONDS, TimeUnit.SECONDS).writeTimeout(RequestPolicy.WRITE_SECONDS, TimeUnit.SECONDS)
         .readTimeout(p.timeoutSeconds.toLong(), TimeUnit.SECONDS).callTimeout(p.timeoutSeconds.toLong(), TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     }
@@ -101,9 +101,13 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
         require(!key.contains('\n') && !key.contains('\r')) { "API Key 格式错误" }
         return Request.Builder().url(ProtocolAdapter.base(p, allowTestHttp) + suffix).header("Authorization", "Bearer $key")
     }
-    suspend fun models(p: Provider, key: String): List<String> = execute(client(p), request(p, key, "/models").get().build()) { response ->
-        parseObject(readBounded(response.body!!, 2_000_000))["data"]?.jsonArray?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.content }?.filter { it.length <= 200 && !it.contains(key) }?.take(500)
+    suspend fun models(p: Provider, key: String): ModelCatalog = execute(client(RequestPolicy.testProvider(p)), request(p, key, "/models").get().build()) { response ->
+        val values = parseObject(readBounded(response.body!!, 8L * 1024 * 1024))["data"]?.jsonArray
             ?: throw ProviderFailure("模型列表格式不支持，可直接手工输入模型 ID")
+        val ids = values.mapNotNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.content }
+        val safe = ids.filterNot { it.contains(key) }
+        val catalog = ModelCatalog.from(safe)
+        catalog.copy(omitted = catalog.omitted + values.size - safe.size)
     }
     suspend fun complete(p: Provider, key: String, instructions: String, turns: List<Turn>, tools: List<ToolSpec> = emptyList(), onDelta: (String) -> Unit = {}): ModelReply {
         val body = ProtocolAdapter.body(p, instructions, turns, tools).toString()
@@ -127,7 +131,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     try {
-                        if (!response.isSuccessful) throw ProviderFailure(httpError(response.code))
+                        if (!response.isSuccessful) throw ProviderFailure(httpError(response.code), response.code)
                         val result = parse(response)
                         if (continuation.isActive) continuation.resume(result)
                     } catch (e: Exception) {
@@ -140,7 +144,7 @@ class ProviderApi(private val allowTestHttp: Boolean = false) {
     private fun httpError(code: Int) = when(code) {
         401, 403 -> "认证失败或无模型权限（HTTP $code），请检查 Key 与提供商"
         404 -> "接口路径或模型不存在（HTTP 404），请检查 Base URL、协议和模型 ID"
-        400, 422 -> "模型拒绝参数（HTTP $code）；可能不支持图片、工具或所选思考强度，请单项测试能力"
+        400, 422 -> "模型拒绝参数（HTTP $code）；输出 token 上限、思考强度、图片或工具参数可能超出接口支持范围；不会自动降档，请单项测试能力"
         429 -> "请求限流或额度不足（HTTP 429），请稍后重试并检查额度"
         in 500..599 -> "提供商暂时不可用（HTTP $code），请稍后重试"
         else -> "请求未成功（HTTP $code），请检查提供商配置"

@@ -46,40 +46,32 @@ class AiController(private val repo: StudyRepository, val vault: KeyVault, priva
     fun consumed(kind: TaskKind, itemId: String?) = scope.launch { val id = state.value.taskId; repo.change { s -> s.copy(tasks = s.tasks.map {
         if (it.id == id && it.kind == kind && it.itemId == itemId && it.status == TaskStatus.COMPLETED) it.copy(artifact = "", checkArtifact = "") else it }) } }
 
-    private fun launch(task: TaskKind, itemId: String?, request: String, body: suspend () -> Unit) {
-        if (active?.isActive == true) { notify("已有任务进行中，请先取消或等待完成"); return }
-        state.value = AiState(running = true, status = "正在连接模型", task = task, itemId = itemId, request = request)
-        active = scope.launch {
-            try { body() } catch (e: CancellationException) { state.value = state.value.copy(status = "已取消，已保存的资料不受影响"); throw e }
-            catch (e: Exception) { state.value = state.value.copy(error = safeFailure(e), status = "任务失败，可重试") }
-            finally { state.value = state.value.copy(running = false) }
-        }
-    }
     private fun safeFailure(e: Exception): String = if (e is ProviderFailure || e is IllegalArgumentException || e is IllegalStateException)
         e.message?.take(240) ?: "操作失败" else "处理失败，原始资料已保留；请检查配置或手工整理"
 
-    fun models(p: Provider, keyOverride: String? = null, callback: (List<String>) -> Unit) = launch(TaskKind.CHECK, null, "获取模型列表") {
-        val result = api.models(p, keyOverride?.takeIf { it.isNotBlank() } ?: vault.get(p.id)); callback(result)
-        state.value = state.value.copy(status = "取得 ${result.size} 个模型 ID；图片/工具/思考能力仍需单独测试")
-    }
-    fun test(p: Provider, capability: String) = launch(TaskKind.CHECK, null, "测试 $capability") {
-        val candidate = p.copy(stream = false, outputTokens = maxOf(128, p.outputTokens.coerceAtMost(512)),
-            effort = if (capability == "思考强度") p.effort else "")
-        val image = if (capability == "图片") withContext(Dispatchers.Default) {
-            val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
-            val out = ByteArrayOutputStream(); bitmap.compress(Bitmap.CompressFormat.PNG, 100, out); bitmap.recycle()
-            listOf("data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
-        } else emptyList()
-        try {
-            if (capability == "思考强度") require(p.effort.isNotEmpty()) { "请先选定一个思考档位" }
+    suspend fun models(p: Provider, keyOverride: String): ModelCatalog =
+        api.models(p, keyOverride.ifBlank { vault.get(p.id) })
+
+    suspend fun test(p: Provider, keyOverride: String, capability: String): CapabilityEvidence {
+        val candidate = RequestPolicy.testProvider(p)
+        return try {
+            if (capability == "思考强度") require(p.effort.isNotEmpty()) { "请先选择思考强度；不指定表示不发送此参数" }
+            val image = if (capability == "图片") withContext(Dispatchers.Default) {
+                val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
+                val out = ByteArrayOutputStream(); bitmap.compress(Bitmap.CompressFormat.PNG, 100, out); bitmap.recycle()
+                listOf("data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+            } else emptyList()
             val tool = if (capability == "工具") listOf(ToolExecutor.specs.first()) else emptyList()
-            val reply = api.complete(candidate, vault.get(p.id), "能力测试，只回答本次请求。", listOf(Turn("user",
-                when(capability) { "图片" -> "图片是什么颜色？"; "工具" -> "请调用 search_items，query 为 测试，不要自行回答。"; else -> "只回答：连接成功" }, image)), tool)
-            if (capability == "工具") require(reply.calls.any { it.name == "search_items" }) { "请求被接受，但没有返回工具调用；能力未证实" }
-            val status = "$capability：接口已接受${if (capability == "工具") "且返回工具调用" else "，返回：${reply.text.take(80)}"}；仅此测试，不代表数学正确"
-            recordCapability(p.id, status); state.value = state.value.copy(status = status)
-        } catch (e: Exception) { if (e !is CancellationException) recordCapability(p.id, "$capability：测试失败 · ${safeFailure(e)}"); throw e }
+            val reply = api.complete(candidate, keyOverride.ifBlank { vault.get(p.id) }, "能力测试，只回答本次请求。", listOf(Turn("user",
+                when(capability) { "图片" -> "图片是什么颜色？"; "工具" -> "请调用 search_items，query 为 测试。"; else -> "只回答：好" }, image)), tool)
+            if (capability == "工具") require(reply.calls.any { it.name == "search_items" }) { "接口接受请求但未返回工具调用，工具能力未确认" }
+            CapabilityEvidence(CapabilityConfig.of(p), capability, CapabilityStatus.ACCEPTED,
+                "本次接口接受此参数${if (capability == "工具") "并返回工具调用" else ""}；不证明中转内部执行了该强度，也不保证数学正确。")
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            CapabilityEvidence(CapabilityConfig.of(p), capability,
+                if (e is ProviderFailure && e.httpCode in setOf(400, 422)) CapabilityStatus.REJECTED else CapabilityStatus.UNCONFIRMED,
+                safeFailure(e))
+        }
     }
-    private suspend fun recordCapability(id: String, report: String) = repo.change { it.copy(providers = it.providers.map { p ->
-        if (p.id == id) p.copy(capabilityReport = (p.capabilityReport + "\n" + report).takeLast(2000)) else p }) }
 }

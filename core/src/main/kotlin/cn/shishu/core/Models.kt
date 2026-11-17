@@ -52,6 +52,7 @@ fun now(): Long = System.currentTimeMillis()
     val supportedEfforts: List<String> = emptyList(), val vision: Boolean = false, val tools: Boolean = false,
     val stream: Boolean = true, val outputTokens: Int = 2048, val timeoutSeconds: Int = 90,
     val capabilityReport: String = "未测试；能力声明由用户配置",
+    val capabilityEvidence: CapabilityEvidence? = null,
 )
 @Serializable data class Preferences(
     val defaultProviderId: String? = null, val overrides: Map<TaskKind, String> = emptyMap(),
