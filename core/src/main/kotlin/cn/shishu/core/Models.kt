@@ -1,0 +1,81 @@
+package cn.shishu.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+val codec = Json { encodeDefaults = true; ignoreUnknownKeys = false }
+fun now(): Long = System.currentTimeMillis()
+
+@Serializable enum class ItemKind { QUESTION, NOTE }
+@Serializable enum class LearningState { UNASSESSED, STUCK, UNDERSTOOD, VERIFIED }
+@Serializable enum class EvidenceKind { ATTEMPT, STUCK, SELF_UNDERSTOOD, INDEPENDENT_CORRECT, CORRECTION }
+@Serializable enum class TaskKind { ORGANIZE, HINT, EXPLAIN, ANALYZE, SEARCH, SUMMARY, VARIANT, CHECK, MEMORY }
+@Serializable enum class JobState { QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED }
+@Serializable enum class Protocol { RESPONSES, CHAT }
+@Serializable enum class MediaRole { QUESTION, WORK, ANNOTATION }
+
+@Serializable data class Item(
+    val id: String = newId(), val kind: ItemKind = ItemKind.QUESTION,
+    val title: String = "", val text: String = "", val work: String = "", val annotation: String = "",
+    val source: String = "补充", val reason: String = "收藏", val knowledge: List<String> = emptyList(),
+    val methods: List<String> = emptyList(), val sourceIds: List<String> = emptyList(),
+    val relatedIds: List<String> = emptyList(), val createdAt: Long = now(), val updatedAt: Long = now(),
+    val archived: Boolean = false, val needsCheck: Boolean = false, val uncertainty: String = "",
+    val generated: Boolean = false, val trainingGoal: String = "", val answer: String = "",
+    val verification: String = "未核验", val deferredUntil: Long = 0,
+)
+@Serializable data class Media(val id: String = newId(), val file: String, val sha256: String, val size: Long, val mime: String)
+@Serializable data class ItemMedia(val itemId: String, val mediaId: String, val role: MediaRole = MediaRole.QUESTION)
+@Serializable data class LearningEvent(
+    val id: String = newId(), val itemId: String, val kind: EvidenceKind, val detail: String,
+    val time: Long = now(), val excluded: Boolean = false, val hintLevel: Int = 0,
+)
+@Serializable data class Memory(
+    val id: String = newId(), val itemId: String, val text: String, val eventIds: List<String>,
+    val updatedAt: Long = now(), val userEdited: Boolean = false,
+)
+@Serializable data class Message(
+    val id: String = newId(), val itemId: String? = null, val role: String,
+    val text: String, val time: Long = now(), val task: TaskKind = TaskKind.HINT,
+    val status: String = "完成", val citations: List<String> = emptyList(),
+)
+@Serializable data class ImportJob(
+    val id: String = newId(), val itemId: String, val state: JobState = JobState.QUEUED,
+    val attempts: Int = 0, val error: String = "", val proposal: String = "", val updatedAt: Long = now(),
+)
+@Serializable data class Provider(
+    val id: String = newId(), val name: String = "自定义提供商", val baseUrl: String = "https://api.openai.com/v1",
+    val protocol: Protocol = Protocol.RESPONSES, val model: String = "", val effort: String = "",
+    val supportedEfforts: List<String> = emptyList(), val vision: Boolean = false, val tools: Boolean = false,
+    val stream: Boolean = true, val outputTokens: Int = 2048, val timeoutSeconds: Int = 90,
+    val capabilityReport: String = "未测试；能力声明由用户配置",
+)
+@Serializable data class Preferences(
+    val defaultProviderId: String? = null, val overrides: Map<TaskKind, String> = emptyMap(),
+    val theme: String = "system", val fontScale: Float = 1f, val motion: String = "system",
+    val memoryEnabled: Boolean = true, val tutoringStyle: String = "解释关键步骤怎么自然想到",
+    val reviewMinutes: Int = 15, val suppressedEventIds: Set<String> = emptySet(),
+)
+@Serializable data class ReviewSession(
+    val id: String = newId(), val itemIds: List<String>, val minutes: Int, val topic: String,
+    val createdAt: Long = now(), val completedIds: List<String> = emptyList(), val skippedIds: List<String> = emptyList(),
+)
+@Serializable data class Snapshot(
+    val schema: Int = 1, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
+    val links: List<ItemMedia> = emptyList(), val events: List<LearningEvent> = emptyList(),
+    val memories: List<Memory> = emptyList(), val messages: List<Message> = emptyList(),
+    val jobs: List<ImportJob> = emptyList(), val providers: List<Provider> = emptyList(),
+    val preferences: Preferences = Preferences(), val reviews: List<ReviewSession> = emptyList(),
+)
+
+fun Snapshot.item(id: String): Item = items.firstOrNull { it.id == id } ?: error("题目不存在或已删除")
+fun Snapshot.provider(task: TaskKind): Provider =
+    providers.firstOrNull { it.id == (preferences.overrides[task] ?: preferences.defaultProviderId) }
+        ?: error("请先在设置中配置当前任务的模型提供商")
+
+fun Snapshot.learningState(id: String): LearningState = when (events.filter { it.itemId == id }.maxByOrNull { it.time }?.kind) {
+    EvidenceKind.STUCK -> LearningState.STUCK
+    EvidenceKind.SELF_UNDERSTOOD -> LearningState.UNDERSTOOD
+    EvidenceKind.INDEPENDENT_CORRECT -> LearningState.VERIFIED
+    else -> LearningState.UNASSESSED
+}
