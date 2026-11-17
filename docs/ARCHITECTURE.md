@@ -1,4 +1,4 @@
-# 架构与存储边界（0.3.0）
+# 架构与存储边界（0.4.0）
 
 `app`：Compose UI、应用作用域、Room/媒体/Keystore、WorkManager/前台通知。`core`：类型化领域模型、中文检索、知识/证据聚合、任务状态机、协议/Agent、备份与逻辑迁移。核心可在无设备环境测试。
 
@@ -15,7 +15,7 @@
 
 ## Room 与迁移
 
-Room schema3 保留 `records(type,id,owner,payload)` 表、复合主键、type/owner索引；1→2及2→3物理迁移均不删表。`RecordCodec` 严格解析payload，旧库没有逻辑版本行时按schema1加载。`Migrations.upgrade` 迁移分类/知识及图片关联，在一次Room事务内写入schema3版本标识。提供商ID、原始媒体文件路径、历史事件/来源不改变，KeyVault别名/偏好文件也不改变。
+Room schema4 保留 `records(type,id,owner,payload)` 表、复合主键、type/owner索引；1→2、2→3及3→4物理迁移均不删表。`RecordCodec` 严格解析payload，旧库没有逻辑版本行时按schema1加载。`Migrations.upgrade` 迁移分类/知识及图片关联，在一次Room事务内写入schema4版本标识。提供商ID、原始媒体文件路径、历史事件/来源不改变，KeyVault别名/偏好文件也不改变。
 
 每次仓储更新在互斥锁中完成：变换快照 → 版本/任务校对 → 有效知识关联重算 → Validation → Room事务提交 → StateFlow发布。原图/文字即时本地保存，收录会话及待处理图片统一门控联网。只有明确结束且全部范围确认后才提交最终版本任务。UI保存和Worker写入共享同一仓储，不允许旧租约、旧输入、未完成会话或已取消任务回写。无 `fallbackToDestructiveMigration`。
 
@@ -42,7 +42,7 @@ TaskScheduler把任务ID/代次/阶段放进WorkManager Data，不放密钥/题�
 
 Agent只用白名单类型化工具，无SQL/shell/任意文件。资料/提示注入都是数据，模型不直接写数据库。小量相关知识评估只在记忆开启时进入辅导上下文，自动分析只发送当前题。
 
-备份采用逻辑快照和媒体引用闭包（当前原图/派生图、待裁剪原图、历史分析来源），不拷贝未checkpoint的WAL。检查版本、大小、路径、哈希、引用后才允许确认恢复；新随机附件名+事务保证失败不覆盖原资料。恢复schema1/2/3，拒绝未来版本。恢复提供商换新ID、须重配密钥；关闭自动联网并暂停任务。正常APK覆盖更新保持原ID和Keystore，不经过上述备份恢复流程。
+备份采用逻辑快照和媒体引用闭包（当前原图/派生图、待裁剪原图、历史分析来源），不拷贝未checkpoint的WAL。检查版本、大小、路径、哈希、引用后才允许确认恢复；新随机附件名+事务保证失败不覆盖原资料。恢复schema1/2/3/4，拒绝未来版本。恢复提供商换新ID、须重配密钥；关闭自动联网并暂停任务。正常APK覆盖更新保持原ID和Keystore，不经过上述备份恢复流程。
 
 ## 第三轮输出与上下文边界
 
@@ -59,3 +59,11 @@ Agent只用白名单类型化工具，无SQL/shell/任意文件。资料/提示�
 `CaptureSession` OPEN→FINISHING→CLOSED是持久业务状态；FIFO保存命令属于应用作用域。结束时flush当前文字，等待PendingImage复制/确认，幂等结算后才允许队列执行。Activity/Composable生命周期不调用finish。进入编辑撤销旧租约，未改动则结束后恢复旧阶段；实际修改推进版本，旧AI证据退出画像，人工修订/原资料保留。
 
 `ItemMedia`保留原图ID、有效图ID、选择类型、选区/旋转/版本、顺序与人工分段；`ItemAnalysis.imageSources`保留历史实际输入。`ImageInputs`统一选择、`ImagePayloads`校验派生来源与哈希，Worker全部图片路径复用；无原图回退。Android裁剪分区解码/采样、EXIF方向与核心像素映射、原子派生写入均在后台完成。更细的模型/迁移/备份约束见 `CAPTURE_AND_SCHEMA.md`，设备未验项见第四轮报告。
+
+## 第五轮核对对话
+
+ReviewDialogue/ReviewTurn是独立持久记录，不混入普通辅导历史。会话保存稳定分项、当前/已应用判定、人工保护、来源、待应用变更及应用历史；任务绑定会话代次。ReviewReply只有受限before/after及理由，无确认权限。Worker复用共享裁剪入口与一次HTTP请求，结构校验后保存提议，不改学习资料。
+
+Dialogues.apply作为单次仓储事务更新指定项目及相关来源证据，稳定事件ID/时间避免重复计数；人工历史、排除墓碑与未决项保留。版本协调使本次修订后的分析仍有效，其他旧任务失效；自动整理不重复排队。多题按明确目标局部创建子题并保留原始页，父来源变化使相关子题证据失效；删除子题后原会话只读，不能靠旧补丁重建。
+
+UI对核对项、消息、应用变化逐条Lazy组合，投影在Default线程；消息delta和输入草稿不进入题库索引键。完整输入超80000字符明确停止，没有默默遗失历史的压缩。技术细节与schema4迁移见 [DIALOGUE_AND_SCHEMA](DIALOGUE_AND_SCHEMA.md)。

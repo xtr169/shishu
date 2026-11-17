@@ -196,3 +196,14 @@
 - 续跑使用独立i05-resume1-final.log：tools/build.sh :core:test --rerun :core:performanceFixture :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized。提交本阶段时，重新执行的189 tests / 0 failures/errors/skipped、performanceFixture与assembleDebug已完成；optimized和Lint仍在继续，结果补记交付阶段。三项静态架构检查、源码隐私检查与git diff --check通过。
 - 版本/设置文字/检查器/打包路径统一0.4.0/code5，提示词2026-11-v4。用户追加的发布约束已落到安装/构建/性能说明及优化包打包标记：0.3.0 optimized启动即崩溃、debug正常是已知设备报告，根因未明；本轮不修复，0.4.0 debug为默认交付，optimized仅诊断保留、未经设备复测、暂停推荐使用。保留全部旧APK/mapping，不拿编译/DEX守卫声称故障修复。
 - 本轮完成后停止；排队的优化包故障修复、通用兼容专项和小方法数值掌握/记忆曲线均未开工。接下来只完成本轮最终双构建检查、签名/隐私/旧包保全、报告与交付提交。
+
+### I05-4 最终统一验证与交付
+
+- 原生UI与发布约束阶段提交 `cdeb48b`。意外停止后沿原会话、`feat/analysis-clarification` 分支及全部现场改动续跑，未重建/回退项目、覆盖原日志或递归启动Codex。
+- 最终 `tools/build.sh :core:test --rerun :core:performanceFixture :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized` 已全部成功（8m3s，`.orchestration/i05-resume1-final.log`）。实际重跑189 tests / 0 failures / 0 errors / 0 skipped，旧156保留，新增33项；debug Lint 0错误/9条GradleDependency提示，optimized 0错误/1条UnusedAttribute提示。
+- 最终合成5000题/5000媒体/5000事件/60知识的宿主索引119ms，100次消息变化0重建；performanceFixture合成备份生成及检查成功。不是手机帧率/内存或真实模型质量验证。
+- `tools/package_debug.sh --existing`、`tools/package_optimized.sh --existing` 均成功，独立日志为 `i05-resume1-package-debug.log` 与 `i05-resume1-package-optimized.log`。两个最终包均为 `cn.shishu.study / 0.4.0 / code5 / min26 / target34`，资源/zipalign/签名/Room/Worker/序列化器检查通过；debug27113个DEX定义，optimized4148个DEX定义与3个精确R8兼容桩，15项负向守卫通过。
+- 默认交付 `dist/0.4.0/MathStudyApp-0.4.0-debug.apk`：19,028,791 bytes，SHA256 `c78e0be854177f4b1b9ad5a3f8b62dcdc4b321e78a7487d1ca4e91f8b6ea7d7b`。仅诊断保留 `dist/0.4.0/MathStudyApp-0.4.0-optimized-local.apk`：2,312,999 bytes，SHA256 `83d976a40f90d6eb3ac7a1650a431c5c801a851e10b7f59b75bf2078e013a4bf`。
+- 两包和全部旧包证书一致：SHA256 `d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae`。六份旧APK的原SHA256检查全部通过；最终目录保存校验文件、证书比对、mapping、安装说明和optimized暂停推荐标记。APK/日志/密钥/缓存均未纳入Git。
+- 三项静态架构检查、源码/最终APK隐私扫描、打包脚本语法、文档本地链接及 `git diff --check` 通过，未打印凭证。README、架构、提示词/记忆、安装/迁移与ITERATION_05_REPORT已反映最终行为和核验事实，旧验收历史保留。
+- 没有设备/模拟器、真实模型或手机操作。真机对话UI、进程恢复、覆盖升级/Room/KeyVault、R8运行、帧率及真实数学/识图质量未验。已知0.3.0 optimized启动故障原因未明，本轮未修复/复测；0.4.0 optimized不推荐安装使用，静态检查通过不代表崩溃解决。第五轮到此完成并停止，不push，不启动后续崩溃修复或数值掌握功能。
