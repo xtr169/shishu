@@ -1,4 +1,4 @@
-# 架构与存储边界（0.2.1）
+# 架构与存储边界（0.3.0）
 
 `app`：Compose UI、应用作用域、Room/媒体/Keystore、WorkManager/前台通知。`core`：类型化领域模型、中文检索、知识/证据聚合、任务状态机、协议/Agent、备份与逻辑迁移。核心可在无设备环境测试。
 
@@ -15,9 +15,9 @@
 
 ## Room 与迁移
 
-Room schema2 保留 `records(type,id,owner,payload)` 表、复合主键、type/owner索引；1→2物理迁移不删表。`RecordCodec` 严格解析 payload，旧库没有逻辑版本行时按schema1加载。`Migrations.upgrade` 迁移分类与知识关联，在一次 Room 事务内写入schema2版本标识。提供商ID、原始媒体文件路径、历史事件/来源不改变，KeyVault别名/偏好文件也不改变。
+Room schema3 保留 `records(type,id,owner,payload)` 表、复合主键、type/owner索引；1→2及2→3物理迁移均不删表。`RecordCodec` 严格解析payload，旧库没有逻辑版本行时按schema1加载。`Migrations.upgrade` 迁移分类/知识及图片关联，在一次Room事务内写入schema3版本标识。提供商ID、原始媒体文件路径、历史事件/来源不改变，KeyVault别名/偏好文件也不改变。
 
-每次仓储更新在互斥锁中完成：变换快照 → 版本/任务校对 → 有效知识关联重算 → Validation → Room事务提交 → StateFlow发布。原图复制成功后才提交包含任务的事务，提交前不联网。UI保存和Worker写入共享同一仓储，不允许旧租约、旧输入或已取消任务回写。无 `fallbackToDestructiveMigration`。
+每次仓储更新在互斥锁中完成：变换快照 → 版本/任务校对 → 有效知识关联重算 → Validation → Room事务提交 → StateFlow发布。原图/文字即时本地保存，收录会话及待处理图片统一门控联网。只有明确结束且全部范围确认后才提交最终版本任务。UI保存和Worker写入共享同一仓储，不允许旧租约、旧输入、未完成会话或已取消任务回写。无 `fallbackToDestructiveMigration`。
 
 SQLite宿主重开测试使用相同RecordCodec验证真实数据库保留；它不代替Android Room运行时/Keystore升级验收。大记录按最多24000个UTF-16字符分块为 `chunk:<type>` 行，避免单行大于Android CursorWindow；旧普通行仍可读。`RecordCodec.Encoder`复用未变化对象的序列化结果，Room事务只删除失效行/写变化行，不再清表重写。仍持有个人规模内存快照，海量库/手机峰值内存未验证。
 
@@ -42,7 +42,7 @@ TaskScheduler把任务ID/代次/阶段放进WorkManager Data，不放密钥/题�
 
 Agent只用白名单类型化工具，无SQL/shell/任意文件。资料/提示注入都是数据，模型不直接写数据库。小量相关知识评估只在记忆开启时进入辅导上下文，自动分析只发送当前题。
 
-备份采用逻辑快照和有效媒体，不拷贝未checkpoint的WAL。检查版本、大小、路径、哈希、引用后才允许确认恢复；新随机附件名+事务保证失败不覆盖原资料。恢复schema1/2，拒绝未来版本。恢复提供商换新ID、须重配密钥；关闭自动联网并暂停任务。正常APK覆盖更新保持原ID和Keystore，不经过上述备份恢复流程。
+备份采用逻辑快照和媒体引用闭包（当前原图/派生图、待裁剪原图、历史分析来源），不拷贝未checkpoint的WAL。检查版本、大小、路径、哈希、引用后才允许确认恢复；新随机附件名+事务保证失败不覆盖原资料。恢复schema1/2/3，拒绝未来版本。恢复提供商换新ID、须重配密钥；关闭自动联网并暂停任务。正常APK覆盖更新保持原ID和Keystore，不经过上述备份恢复流程。
 
 ## 第三轮输出与上下文边界
 
@@ -51,3 +51,11 @@ Agent只用白名单类型化工具，无SQL/shell/任意文件。资料/提示�
 消息和复核全文经分块表保存；完成的普通回答清空重复artifact。长文UI每页2400字符，公式页面最大600dp可内部滚动，原文模式可读跨页公式；不逐token重排全文。备份data.json通过临时文件流式写、流式解码，64 MiB上限，清单8 MiB/总量256 MiB不变；恢复先完整校验再事务替换。
 
 输入总预算仍80000字符，工具参数/知识/记忆/结构化题目上限独立保留。长辅导不适合完整自动修订时保留原文及审查标签，不再次生成。CHECK输入超预算会停在已保存阶段，用户可看原始产物，重试不会回到生成阶段。
+
+## 第四轮投影与收录
+
+`LibraryProjector`在Default线程维护单代索引，关联题卡、图片、知识、有效事件、分析及中文检索；按这些输入失效。消息delta/任务产物不进入索引键，任务徽标和草稿状态独立投影。动态列表逐项惰性组合、稳定key/contentType，无不实Stable标记或全局无限缓存。纯文本不用WebView，公式复用保留原HTML身份去重并清理测高回调；不改变网络隔离、HTML转义与trust=false。
+
+`CaptureSession` OPEN→FINISHING→CLOSED是持久业务状态；FIFO保存命令属于应用作用域。结束时flush当前文字，等待PendingImage复制/确认，幂等结算后才允许队列执行。Activity/Composable生命周期不调用finish。进入编辑撤销旧租约，未改动则结束后恢复旧阶段；实际修改推进版本，旧AI证据退出画像，人工修订/原资料保留。
+
+`ItemMedia`保留原图ID、有效图ID、选择类型、选区/旋转/版本、顺序与人工分段；`ItemAnalysis.imageSources`保留历史实际输入。`ImageInputs`统一选择、`ImagePayloads`校验派生来源与哈希，Worker全部图片路径复用；无原图回退。Android裁剪分区解码/采样、EXIF方向与核心像素映射、原子派生写入均在后台完成。更细的模型/迁移/备份约束见 `CAPTURE_AND_SCHEMA.md`，设备未验项见第四轮报告。

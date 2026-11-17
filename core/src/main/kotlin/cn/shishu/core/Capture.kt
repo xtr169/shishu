@@ -52,6 +52,11 @@ object Captures {
     fun recover(s: Snapshot): Snapshot = s.copy(pendingImages = s.pendingImages.map {
         if (it.state == PendingImageState.COPYING) it.copy(state = PendingImageState.FAILED, error = "图片保存被中断；请重试读取或重新选择。草稿未提交。") else it
     })
+    /** A backup can carry local media, never authority to reopen an external content/file URI. */
+    fun fromBackup(s: Snapshot): Snapshot = s.copy(pendingImages = s.pendingImages.map { p ->
+        if (p.originalMediaId == null) p.copy(state = PendingImageState.FAILED, sourceUri = "", error = "备份未包含尚未保存的外部图片，请重新选择")
+        else p.copy(state = PendingImageState.CROP, sourceUri = "", error = "")
+    })
     fun reserve(s: Snapshot, itemId: String, uris: List<String>): Snapshot {
         require(active(s, itemId) != null) { "请先进入收录会话" }
         require(uris.size in 1..12) { "每次选择1–12张图片" }

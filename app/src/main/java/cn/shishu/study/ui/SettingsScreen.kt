@@ -90,7 +90,7 @@ fun TaskKind.label() = when(this) {
             TextButton(memory) { Text("查看、修订与排除记忆") }
         }
         OutlinedButton(data, Modifier.fillMaxWidth()) { Text("数据与备份恢复") }
-        Text("拾数 0.2.1 · 提示词 ${Prompts.VERSION}\n模型与程序复核均不能保证数学正确。", style = MaterialTheme.typography.bodySmall)
+        Text("拾数 0.3.0 · 提示词 ${Prompts.VERSION}\n模型与程序复核均不能保证数学正确。", style = MaterialTheme.typography.bodySmall)
         }
     }
     if (autoConsent) AlertDialog(onDismissRequest = { autoConsent = false }, title = { Text("开启收录后自动分析？") },

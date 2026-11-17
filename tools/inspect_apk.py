@@ -1,52 +1,153 @@
 #!/usr/bin/env python3
-"""Verify packaged resources and manifest without installing or publishing the app."""
+"""Inspect manifest/resources/DEX, including narrowly validated R8 API stubs. Never installs."""
+import argparse
 from pathlib import Path
-import subprocess
+import re
 import struct
-import sys
+import subprocess
 import zipfile
 
-path = Path(sys.argv[1] if len(sys.argv) > 1 else 'dist/0.2.1/MathStudyApp-0.2.1-debug.apk')
-badging = subprocess.check_output(['aapt2', 'dump', 'badging', str(path)], text=True)
-assert "name='cn.shishu.study'" in badging
-assert "versionCode='3'" in badging and "versionName='0.2.1'" in badging
-assert "sdkVersion:'26'" in badging and "targetSdkVersion:'34'" in badging
-for permission in ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_DATA_SYNC', 'POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED']:
-    assert "android.permission." + permission in badging, 'Missing permission: ' + permission
-manifest = subprocess.check_output(['aapt2', 'dump', 'xmltree', str(path), '--file', 'AndroidManifest.xml'], text=True)
-assert 'SystemForegroundService' in manifest and 'foregroundServiceType' in manifest
-assert 'CancelTaskReceiver' in manifest
-with zipfile.ZipFile(path) as apk:
-    names = set(apk.namelist())
-    for required in ['AndroidManifest.xml', 'classes.dex', 'assets/math/katex.min.js',
-                     'assets/math/katex.min.css', 'assets/math/LICENSE', 'prompts/base.md', 'prompts/auto_analysis.md']:
-        assert required in names, 'Missing packaged resource: ' + required
-    assert len([n for n in names if n.startswith('prompts/') and n.endswith('.md')]) == 11
-    assert any(n.startswith('assets/math/fonts/') and n.endswith('.woff2') for n in names)
-    forbidden = ('.keystore', '.jks', '.db', '.log', 'android-all-14.jar')
-    assert not any(n.endswith(forbidden) for n in names)
-    class_count = 0
-    classes = set()
-    for name in names:
-        if not name.endswith('.dex'):
-            continue
-        data = apk.read(name)
-        def u32(offset):
-            return struct.unpack_from('<I', data, offset)[0]
-        strings_offset, types_offset = u32(60), u32(68)
-        for index in range(u32(96)):
-            type_id = u32(u32(100) + index * 32)
-            string_id = u32(types_offset + type_id * 4)
-            pos = u32(strings_offset + string_id * 4)
-            while data[pos] & 128:
-                pos += 1
+VERSION = '0.3.0'
+CODE = 4
+# These minSdk26 API outlines have no framework implementation, only a throwing <clinit>.
+R8_STUBS = {
+    b'Landroid/app/AppComponentFactory;': (0x1001, b'Ljava/lang/Object;', []),
+    b'Landroid/app/ServiceStartNotAllowedException;': (0x1001, b'Ljava/lang/IllegalStateException;', []),
+    b'Landroid/app/ForegroundServiceStartNotAllowedException;': (0x1011, b'Landroid/app/ServiceStartNotAllowedException;', [b'Landroid/os/Parcelable;']),
+}
+FORBIDDEN = (b'Ljava/', b'Landroid/os/', b'Landroid/app/', b'Lcn/shishu/core/LiveSmoke', b'Lcn/shishu/core/PerformanceFixture', b'Lorg/sqlite/')
+
+
+class Dex:
+    def __init__(self, data):
+        self.data = data
+        assert data.startswith(b'dex\n'), 'Not a DEX'
+
+    def u32(self, offset):
+        return struct.unpack_from('<I', self.data, offset)[0]
+
+    def leb(self, pos):
+        value = 0
+        for shift in range(0, 35, 7):
+            byte = self.data[pos]
             pos += 1
-            descriptor = data[pos:data.index(b'\0', pos)]
-            assert not descriptor.startswith((b'Ljava/', b'Landroid/os/', b'Landroid/app/', b'Lcn/shishu/core/LiveSmoke', b'Lorg/sqlite/')), 'Build-only class bundled'
-            class_count += 1
-            classes.add(descriptor)
-    assert b'Lcn/shishu/study/background/StudyWorker;' in classes
-    assert b'Landroidx/work/impl/WorkManagerImpl;' in classes
-print('APK verified: cn.shishu.study 0.2.1, minSdk 26, targetSdk 34, prompts and offline math assets present')
-print('DEX definitions checked:', class_count, '(no SDK boot classes or live smoke harness)')
-print('APK bytes:', path.stat().st_size)
+            value |= (byte & 127) << shift
+            if byte < 128:
+                return value, pos
+        raise AssertionError('Invalid DEX integer')
+
+    def string(self, index):
+        pos = self.leb(self.u32(self.u32(60) + index * 4))[1]
+        return self.data[pos:self.data.index(b'\0', pos)]
+
+    def type(self, index):
+        return self.string(self.u32(self.u32(68) + index * 4))
+
+    def method(self, index):
+        owner, proto, name = struct.unpack_from('<HHI', self.data, self.u32(92) + index * 8)
+        _, result, parameters = struct.unpack_from('<III', self.data, self.u32(76) + proto * 12)
+        return self.type(owner), self.string(name), self.type(result), parameters
+
+    def classes(self):
+        for index in range(self.u32(96)):
+            offset = self.u32(100) + index * 32
+            yield self.type(self.u32(offset)), offset
+
+    def verify_stub(self, descriptor, offset, synthesized):
+        assert descriptor in R8_STUBS, 'Unapproved framework class'
+        assert descriptor in synthesized, 'Missing R8 synthesized mapping evidence'
+        flags, superclass, expected_interfaces = R8_STUBS[descriptor]
+        assert self.u32(offset + 4) == flags and self.type(self.u32(offset + 8)) == superclass, 'Unexpected stub class shape'
+        pos = self.u32(offset + 12)
+        interfaces = [self.type(struct.unpack_from('<H', self.data, pos + 4 + index * 2)[0]) for index in range(self.u32(pos))] if pos else []
+        assert interfaces == expected_interfaces and self.u32(offset + 28) == 0, 'Stub has unexpected interfaces or static values'
+        pos = self.u32(offset + 24)
+        assert pos != 0, 'Stub missing class data'
+        counts = []
+        for _ in range(4):
+            value, pos = self.leb(pos)
+            counts.append(value)
+        assert counts == [0, 0, 1, 0], 'Stub has fields or extra methods'
+        method, pos = self.leb(pos)
+        access, pos = self.leb(pos)
+        code, _ = self.leb(pos)
+        assert access == 0x11008, 'Stub method must be static synthetic constructor'
+        assert self.method(method) == (descriptor, b'<clinit>', b'V', 0), 'Unexpected stub method'
+        assert struct.unpack_from('<HHHHII', self.data, code) == (1, 0, 1, 0, 0, 6), 'Unexpected stub code structure'
+        instructions = struct.unpack_from('<6H', self.data, code + 16)
+        assert (instructions[0], instructions[2], instructions[4], instructions[5]) == (0x22, 0x1070, 0, 0x27), 'Stub executes other code'
+        assert self.type(instructions[1]) == b'Ljava/lang/NoClassDefFoundError;', 'Stub constructs another class'
+        assert self.method(instructions[3]) == (b'Ljava/lang/NoClassDefFoundError;', b'<init>', b'V', 0), 'Stub invokes another method'
+        return code
+
+
+def synthesized_stubs(mapping):
+    found = set()
+    current = None
+    with Path(mapping).open() as lines:
+        for line in lines:
+            header = re.match(r'^([^ #].*) -> (.+):\s*$', line)
+            if header:
+                current = ('L' + header[2].replace('.', '/') + ';').encode()
+                if current in R8_STUBS:
+                    assert header[1] == header[2], 'Renamed framework stub'
+            elif current in R8_STUBS and '"id":"com.android.tools.r8.synthesized"' in line.replace(' ', ''):
+                found.add(current)
+    return found
+
+
+def inspect(path, variant, mapping):
+    badging = subprocess.check_output(['aapt2', 'dump', 'badging', str(path)], text=True)
+    assert "name='cn.shishu.study'" in badging
+    assert f"versionCode='{CODE}'" in badging and f"versionName='{VERSION}'" in badging
+    assert "sdkVersion:'26'" in badging and "targetSdkVersion:'34'" in badging
+    assert ('application-debuggable' in badging) == (variant == 'debug'), 'Wrong debuggable flag'
+    for permission in ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_DATA_SYNC', 'POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED']:
+        assert 'android.permission.' + permission in badging, 'Missing permission: ' + permission
+    manifest = subprocess.check_output(['aapt2', 'dump', 'xmltree', str(path), '--file', 'AndroidManifest.xml'], text=True)
+    assert 'SystemForegroundService' in manifest and 'foregroundServiceType' in manifest
+    assert 'CancelTaskReceiver' in manifest
+    if variant == 'optimized':
+        assert re.search(r'E: profileable[^\n]*\n\s+A: (?:android:|http://schemas.android.com/apk/res/android:)shell\([^)]*\)=(?:true|(?:\(type 0x12\))?0xffffffff)\b', manifest), 'Missing profileable shell flag'
+    synthesized = synthesized_stubs(mapping) if variant == 'optimized' else set()
+    classes = set()
+    stubs = set()
+    with zipfile.ZipFile(path) as apk:
+        names = set(apk.namelist())
+        for required in ['AndroidManifest.xml', 'classes.dex', 'assets/math/katex.min.js',
+                         'assets/math/katex.min.css', 'assets/math/LICENSE', 'prompts/base.md', 'prompts/auto_analysis.md']:
+            assert required in names, 'Missing packaged resource: ' + required
+        assert len([n for n in names if n.startswith('prompts/') and n.endswith('.md')]) == 11
+        assert any(n.startswith('assets/math/fonts/') and n.endswith('.woff2') for n in names)
+        assert not any(n.endswith(('.keystore', '.jks', '.db', '.log', 'android-all-14.jar')) for n in names)
+        for name in names:
+            if not name.endswith('.dex'):
+                continue
+            dex = Dex(apk.read(name))
+            for descriptor, offset in dex.classes():
+                assert descriptor not in classes, 'Duplicate DEX definition'
+                if descriptor.startswith(FORBIDDEN):
+                    assert variant == 'optimized', 'Build-only class bundled'
+                    dex.verify_stub(descriptor, offset, synthesized)
+                    stubs.add(descriptor)
+                classes.add(descriptor)
+        required_classes = [b'Lcn/shishu/study/background/StudyWorker;', b'Landroidx/work/impl/WorkManagerImpl;',
+                            b'Lcn/shishu/study/data/StudyDatabase;', b'Lcn/shishu/study/data/StudyDatabase_Impl;',
+                            b'Lcn/shishu/study/data/StoredRecord;']
+        required_classes += [('Lcn/shishu/core/' + name + '$$serializer;').encode() for name in
+                             ['Snapshot', 'Provider', 'StudyTask', 'CaptureSession', 'PendingImage', 'ItemMedia', 'ImageSegment', 'CropSpec']]
+        for descriptor in required_classes:
+            assert descriptor in classes, 'Missing runtime/reflection/serialization class: ' + descriptor.decode()
+    print(f'APK verified: cn.shishu.study {VERSION}/code{CODE}, {variant}, min26/target34, 11 prompts and offline math assets')
+    print('DEX definitions:', len(classes), '; Room, Worker and core serializers retained')
+    print('Strictly verified R8 API stubs:', len(stubs), '; other SDK boot classes/test harnesses forbidden')
+    print('APK bytes:', path.stat().st_size)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('apk', nargs='?', type=Path, default=Path(f'dist/{VERSION}/MathStudyApp-{VERSION}-debug.apk'))
+    parser.add_argument('--variant', choices=['debug', 'optimized'], default='debug')
+    parser.add_argument('--mapping', type=Path, default=Path('app/build/outputs/mapping/optimized/mapping.txt'))
+    args = parser.parse_args()
+    inspect(args.apk, args.variant, args.mapping)

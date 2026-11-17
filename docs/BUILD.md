@@ -36,3 +36,19 @@ Compose首页浅色/暗色大字号@Preview在StudyApp.kt，可在Android Studio
 `tools/build.sh :core:test :app:assembleDebug :app:lintDebug`，使用相同JDK17/SDK34/原生aapt2路径，workers=2、Gradle heap=1536m、测试heap=512m。增加仅test的kotlinx-coroutines-test 1.9.0用于虚拟时间；没有模拟器、真实长请求或递归Codex。versionCode3，包名和签名路径不变。
 
 `tools/package_debug.sh --existing`输出dist/0.2.1，保留0.1.0/0.2.0产物，检查原SHA256及三版证书一致，复制docs/INSTALL.md并运行APK/后台架构/凭证检查。APK与构建日志仍不入Git。
+
+## 第四轮0.3.0与优化对照包
+
+沿用现有工具链，没有重新bootstrap。versionCode4、target34/min26、原包名/私钥；显式加入ExifInterface1.3.7。完整验证命令：
+
+```bash
+tools/build.sh :core:test :core:performanceFixture :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized
+tools/package_debug.sh --existing
+tools/package_optimized.sh --existing
+```
+
+两包放dist/0.3.0，旧三个版本SHA256及签名证书逐一核对。optimized-local为同签名/同版本本地测试包：非debuggable、profileable shell、R8及资源缩减，不是正式发布。`app/proguard-rules.pro`明确保留core领域及其序列化器、Room数据库/实体/生成实现、Worker/Receiver反射入口；APK检查逐项核对这些定义、manifest和离线资源。core采用保守保留，R8主要优化UI及库，不以改构建类型替代结构优化。
+
+当前R8为minSdk26生成AppComponentFactory、ServiceStartNotAllowedException、ForegroundServiceStartNotAllowedException三个API兼容桩。检查器仅放行这三个符合精确synthetic flags、无字段/静态值、预期父类/接口、唯一合成静态初始化器、字节码仅new/调用构造/throw NoClassDefFoundError且有mapping合成标记的类（最后一个仅实现Parcelable）。其他SDK/Java类、sqlite-jdbc、LiveSmoke仍禁止。`test_apk_guards.py`对真实DEX的内存副本作15项反向检查，不更改APK。优化mapping压缩保存在dist，便于后续设备诊断。
+
+JVM测试与DEX保留规则不等同R8后Android Room/序列化/WorkManager实际运行；未做任何设备冒烟或安装。APK文件较小不证明滑动帧率。合成大库/Perfetto方法见PERFORMANCE.md，完整实际结果见ITERATION_04_REPORT.md。

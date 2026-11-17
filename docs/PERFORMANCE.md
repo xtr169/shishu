@@ -16,6 +16,8 @@
 
 用户主动安装同签名 debug 或 optimized 包后，以同一资料量、主题、字号、屏幕刷新率及温度比较。optimized 不可调试、R8优化/资源缩减、可由shell采样，使用本地测试签名，不是正式发行。debug 保留诊断能力；不能将两种构建的差值全算作本轮优化收益。
 
+profileable shell属性在API29及以上生效，API26–28会忽略；Lint保留这条兼容提示。新版两包都为0.3.0/code4，不能并存；构建与检查命令见BUILD.md。Layout Inspector实时重组计数使用debug诊断包；optimized主要用系统跟踪/gfxinfo对照，FrameTimeline可用性取决于设备系统版本。
+
 1. 冷启动一次，往返首页/题库/知识/设置/任务，再连续上下滚动30秒；分别覆盖纯文字、公式、多图、长讨论分页和筛选输入。测试中保留默认动画。
 2. 通过Android Studio System Trace或设备开发者选项系统跟踪录制Perfetto，观察FrameTimeline、UI/RenderThread长帧、Compose组合/布局、Bitmap解码与GC。打开Layout Inspector重组计数，检查滚动只组合可见条目、消息delta不触发全题库扫描。
 3. 用户可手动执行 `adb shell dumpsys gfxinfo cn.shishu.study reset`，操作同样场景后执行 `adb shell dumpsys gfxinfo cn.shishu.study framestats`，保存刷新率、构建类型、数据量及90/95/99分位/超时帧比例。不要仅凭平均帧率作结论。

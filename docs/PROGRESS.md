@@ -164,3 +164,16 @@
 - 最后整数像素映射、题卡有效图、历史入口及逐图UI状态修正后，`tools/build.sh :core:test :app:compileDebugKotlin` 再次成功（1m56s，`i04-capture-ready.log`），154项通过。静态收录/后台架构、凭证检查及 `git diff --check` 均通过。
 - 原108项未删除。4处旧用例按新契约更新：BackupTest未来schema3→4；KnowledgeMigrationTest期望2→3及未来3→4；AnalysisAssessmentTest图片证据补充真实来源与明确学生片段，保留待确认/确认后断言。新测试包含业务生命周期模拟、队列门控、SQLite重开、真实PNG像素、EXIF×旋转、原子失败、双协议本地HTTP图片载荷、辅导/重试和备份往返。
 - 未调用真实模型、未操作手机。宿主SQLite/像素/业务事件测试不是Android Room迁移、ExifInterface/BitmapRegionDecoder、相机/手势/生命周期或识别准确率验收。下一步升0.3.0/code4，完整双构建/Lint、APK检查、同签名交付和报告。
+
+### I04-4 版本与交付检查
+- 收录/裁剪提交 `9b4fa04`，先前性能提交 `18a3867`。版本升为0.3.0/code4，提示词版本2026-11-v3；README、INSTALL、架构、提示词/记忆、schema/备份、BUILD、升级与第三方资源文档已同步，保留旧版报告。
+- 首轮全量 `tools/build.sh :core:test :core:performanceFixture :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized` 成功（9m26s，`i04-delivery.log`），154项全过。debug Lint 0 errors/9 GradleDependency warnings；optimized 0 errors/1 UnusedAttribute（profileable shell仅API29+生效，26–28忽略），未隐藏提示。
+- APK检查器增加Room/Worker/序列化器保留及精确R8兼容桩验证。首次匹配aapt2完整命名空间/true表示、ForegroundServiceStartNotAllowedException的Parcelable接口时拒绝；按实际结构修正后，两包检查通过，15项负向DEX守卫用例通过，未修改APK字节。该次产物不是最终包。
+- 复查旧schema2标题来源不足，迁移改为保守保留旧标题，避免人工标题被新分析覆盖；新增第155项测试已通过（`i04-final.log`中的core:test）。另收紧备份恢复：无论有无本地原图都清空外部URI，仅用备份内原图继续裁剪或要求重选；此新增测试及最终双包待下一完整运行，最终结果继续补记。
+- `i04-final.log`相同全量命令最终成功（9m54s），155项通过。此时源码已补上外部URI恢复防护，故该次中间包不交付；已串行启动 `i04-release-final.log` 对全部最终源码重新验证，没有并发Gradle写入或整任务timeout。
+- `i04-release-final.log`中core:test与performanceFixture已完成，156 tests / 0 failures/errors/skipped。新增用例拒绝把备份中的外部URI当作读取授权，同时保留本地原图供裁剪；当前继续最终双assemble/Lint，尚未将中间包写入交付目录。
+- 最终源码debug构建/Lint完成后，`tools/package_debug.sh --existing`成功（`i04-package-debug.log`）：18,665,753 bytes、SHA256 `248ea96edfcee7106e33da7b4b635a0f29c868ad76a339c3d90d49d203775c0a`，26,882个DEX定义/Room/Worker/序列化器/资源/zipalign/签名/凭证检查通过。0.1.0、0.2.0、0.2.1旧APK原SHA256不变，证书相同。optimized仍在最后R8构建，完成后单独核验。
+- 最终全量构建结束：`i04-release-final.log` BUILD SUCCESSFUL（9m26s），156 tests / 0 failures/errors/skipped、performanceFixture、assembleDebug/assembleOptimized、lintDebug/lintOptimized全部成功。debug Lint 0错误/9依赖提示，optimized 0错误/1 API29 profileable属性提示。最终5000题宿主索引332ms、100次消息变化0重建；不是手机帧时序。
+- `tools/package_optimized.sh --existing`成功（`i04-package-optimized.log`）：2,248,156 bytes，SHA256 `e560493beafc621af5413d2f04cd922bdd8608c92d4e03a98efa1d141243e013`；4,060个DEX定义、Room/Worker/序列化器、3个精确R8兼容桩、15项负向守卫、非debuggable/profileable、资源/zipalign/签名/凭证检查通过。与debug及旧版证书一致：`d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae`。
+- 两包和SHA256/签名/优化mapping/安装说明已在dist/0.3.0，旧包保留。ITERATION_04_REPORT列出先性能后功能提交、实际日志、行为、预算和设备边界；README/INSTALL/架构/提示词/升级/备份文档更新，未抹掉旧验收历史。源码/产物扫描无环境凭证，APK/日志/缓存/私钥不入Git。
+- 本轮开发交付无构建阻塞。尚未执行手机帧率/触控/相机/大图清晰度、Room/KeyVault真实覆盖、R8设备冒烟、后台系统行为或真实模型质量验收；不宣称稳定60/120fps、准确识别或永久保活。不安装、不push、不操作手机，后续设备方法见报告与PERFORMANCE.md。

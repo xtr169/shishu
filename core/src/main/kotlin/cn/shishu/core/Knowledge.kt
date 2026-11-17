@@ -77,7 +77,9 @@ object Migrations {
         if (s.schema == 2) return s.copy(schema = 3,
             items = s.items.map { item ->
                 if (item.originalText.isBlank() && s.analyses.any { it.itemId == item.id } && s.links.any { it.itemId == item.id })
-                    item.copy(aiFilledText = item.text.isNotBlank(), aiFilledTitle = item.title.isNotBlank()) else item
+                    // Legacy analysis never recorded title provenance. A user may have named an image-only item.
+                    // Preserve that title rather than authorizing the next analysis to overwrite it.
+                    item.copy(aiFilledText = item.text.isNotBlank()) else item
             }, links = combineImageLinks(s.links).groupBy { it.itemId }.values.flatMap { links -> links.mapIndexed { index, link -> link.copy(order = index) } })
 
         var next = s.copy(schema = 3, items = s.items.map { item -> item.copy(collection = when {

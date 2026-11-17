@@ -31,6 +31,8 @@ credentials/
 *.apk
 *.aab
 *.hprof
+__pycache__/
+*.pyc
 .DS_Store
 
 # Personal learning data and exported archives (never commit)

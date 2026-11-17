@@ -34,9 +34,9 @@ ImageSegment记录来源图片ID、角色（题干/学生过程/批注/笔记/�
 
 Room物理表仍为records(type,id,owner,payload)，版本3；1→2及2→3均为保留表的迁移，逻辑数据由RecordCodec/Migrations升级到schema3，没有破坏性回退或清库。新增capture与pending_image逻辑记录；长内容24000字符物理分块保持。Provider ID、KeyVault别名、包名和签名不变。
 
-schema1/2继续可读，旧缺省2048 token/90秒、已有524288/max/6000设置均不被改写。旧版原图没有新的范围确认，升级后标UNCONFIRMED：需进入编辑裁剪或明确使用整图才可再次上传。旧已完成结果保留，旧未完成任务因新摘要变化可失效并要求重新确认，避免悄悄重发高成本请求。
+schema1/2继续可读，旧缺省2048 token/90秒、已有524288/max/6000设置均不被改写。旧版原图没有新的范围确认，升级后标UNCONFIRMED：需进入编辑裁剪或明确使用整图才可再次上传。旧已完成结果保留，旧未完成任务因新摘要变化可失效并要求重新确认，避免悄悄重发高成本请求。旧版没有标题来源标记，迁移保守保留旧标题，不仅凭有分析记录便把它标成可覆盖的AI标题。
 
-备份schema3包含会话、待处理图片、原图、有效派生图、人工分段与历史分析来源。引用闭包覆盖links、pendingImages、analyses.imageSources及Media.sourceId，垃圾清理和备份共用。尚未成功复制的外部URI不是图片备份，恢复后提示重新选择，不读取备份中的任意文件路径。恢复仍需覆盖确认、重配密钥并默认关闭自动分析；APK覆盖升级不重映射Provider/KeyVault。
+备份schema3包含会话、待处理图片、原图、有效派生图、人工分段与历史分析来源。引用闭包覆盖links、pendingImages、analyses.imageSources及Media.sourceId，垃圾清理和备份共用。恢复清空全部外部URI，包括已有本地原图的记录，备份不能授权重新读取外部content/file来源：本地原图可继续裁剪，尚未成功复制的图片需重新选择。恢复仍需覆盖确认、重配密钥并默认关闭自动分析；APK覆盖升级不重映射Provider/KeyVault。
 
 ## 验证边界
 

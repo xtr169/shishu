@@ -11,3 +11,5 @@
 
 
 第二轮新增 AndroidX WorkManager 2.9.1（Apache-2.0，随APK）；Xerial sqlite-jdbc 3.46.1.0（Apache-2.0/BSD相关许可，测试专用，不进入APK）。未引入远程数学渲染CDN或生产样例学习数据。
+
+第四轮显式使用 AndroidX ExifInterface 1.3.7（Apache-2.0，Google Maven）读取图片方向。裁剪界面和核心坐标/像素变换由本项目实现，没有引入云端图片处理或外部裁剪服务。

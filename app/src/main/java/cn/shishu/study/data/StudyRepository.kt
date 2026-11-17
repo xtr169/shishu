@@ -157,11 +157,10 @@ class StudyRepository(val context: Context) {
                 media.copy(file = name)
             }
             val idMap = staged.snapshot.providers.associate { it.id to newId() }
-            val original = Migrations.upgrade(staged.snapshot)
+            val original = Captures.fromBackup(Migrations.upgrade(staged.snapshot))
             val restored = original.copy(media = restoredMedia, providers = original.providers.map { it.copy(id = idMap.getValue(it.id), capabilityReport = "从备份恢复；需重新填写密钥并测试") },
                 preferences = original.preferences.copy(defaultProviderId = original.preferences.defaultProviderId?.let(idMap::getValue),
                     overrides = original.preferences.overrides.mapValues { idMap.getValue(it.value) }, contextEpoch = maxOf(now(), mutable.value.preferences.contextEpoch + 1), autoAnalysis = false, autoConsent = false),
-                pendingImages = original.pendingImages.map { if (it.originalMediaId == null) it.copy(state = PendingImageState.FAILED, sourceUri = "", error = "备份未包含尚未保存的外部图片，请重新选择") else it },
                 tasks = original.tasks.map { if (it.status !in TaskQueue.terminal) it.copy(status = TaskStatus.PAUSED, lease = "", error = "从备份恢复；重新确认输入、提供商和用量后发起任务") else it },
                 messages = original.messages.map { if (it.status != "完成") it.copy(status = "备份中的未完成内容") else it },
                 jobs = original.jobs.map { if (it.state == JobState.RUNNING) it.copy(state = JobState.FAILED, error = "备份中的任务中断，请重试") else it })

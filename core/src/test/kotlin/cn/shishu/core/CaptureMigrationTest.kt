@@ -69,4 +69,28 @@ class CaptureMigrationTest {
         assertEquals(EvidenceOrigin.USER_CORRECTION,changed.evidenceEvents().single().origin)
         assertNull(changed.evidenceEvents().single().inputVersion);assertEquals(EvidenceKind.INDEPENDENT_CORRECT,changed.evidenceEvents().single().kind)
     }
+    @Test fun legacyImageAnalysisDoesNotTurnAnUntrackedManualTitleIntoAiInput() {
+        val item = Item(title="我为这题起的名字", text="旧模型识别题干", originalText="")
+        val media = Media(file="${newId()}.png",sha256="0".repeat(64),size=1,mime="image/png")
+        val analysis = ItemAnalysis(itemId=item.id,inputVersion=1,taskId=newId())
+        val old = Snapshot(schema=2,items=listOf(item),media=listOf(media),analyses=listOf(analysis),links=listOf(ItemMedia(item.id,media.id)))
+        val migrated = Migrations.upgrade(old)
+        assertFalse(migrated.item(item.id).aiFilledTitle)
+        val confirmed = migrated.copy(links=migrated.links.map { it.copy(choice=ImageChoice.WHOLE,effectiveMediaId=media.id) })
+        val full = ImageInputs.fullText(confirmed,item.id)
+        assertTrue(full.contains("我为这题起的名字"));assertFalse(full.contains("旧模型识别题干"))
+    }
+    @Test fun backupCannotAuthorizeReopeningAnExternalUriEvenWithALocalOriginalReference() {
+        val item=Item(title="恢复草稿");val media=Media(file="${newId()}.png",sha256="0".repeat(64),size=1,mime="image/png")
+        val open=Captures.begin(Snapshot(items=listOf(item),media=listOf(media)),item)
+        val s=open.copy(pendingImages=listOf(
+            PendingImage(itemId=item.id,sourceUri="content://untrusted/arbitrary",state=PendingImageState.COPYING),
+            PendingImage(itemId=item.id,originalMediaId=media.id,sourceUri="file:///untrusted/arbitrary",state=PendingImageState.FAILED)))
+        val restored=Captures.fromBackup(s);Validation.snapshot(restored)
+        assertTrue(restored.pendingImages.all { it.sourceUri.isBlank() })
+        assertEquals(PendingImageState.FAILED,restored.pendingImages[0].state)
+        assertEquals(PendingImageState.CROP,restored.pendingImages[1].state)
+        assertEquals(media.id,restored.pendingImages[1].originalMediaId)
+        assertTrue(Captures.blocked(restored,item.id));assertTrue(TaskQueue.reconcile(restored,restored).tasks.isEmpty())
+    }
 }

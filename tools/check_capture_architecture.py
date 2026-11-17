@@ -22,4 +22,5 @@ for name in ['MainActivity.kt', 'StudyViewModel.kt', 'ui/StudyApp.kt', 'ui/Captu
     assert 'onPause' not in text and 'onStop' not in text and 'onDispose' not in text
 assert 'Captures.reserve' in repo and 'Captures.copied' in repo and 'Captures.confirmImage' in repo
 assert 'referencedMedia()' in repo and 'MIGRATION_2_3' in repo
+assert 'Captures.fromBackup' in repo
 print('PASS: static capture business events, app-owned ordered saves, centralized draft gate and shared crop upload path (not Android lifecycle verification)')
