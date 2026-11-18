@@ -62,15 +62,20 @@ object Knowledge {
     fun edit(s: Snapshot, point: KnowledgePoint): Snapshot {
         require(point.name.isNotBlank() && point.name.length <= 60) { "知识名称需为 1–60 字" }
         val names = (point.aliases + point.name).map(::normalize)
-        require(names.distinct().size == names.size && s.knowledgePoints.filterNot { it.id == point.id }.filter { it.type == point.type || it.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) && point.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) }.none { other ->
+        require(names.distinct().size == names.size && (point.supersededBy.isNotEmpty() || s.knowledgePoints.filterNot { it.id == point.id || it.supersededBy.isNotEmpty() }.filter { it.type == point.type || it.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) && point.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) }.none { other ->
             (other.aliases + other.name).any { normalize(it) in names }
-        }) { "知识名称或别名重复，请先修改关联后合并" }
+        })) { "知识名称或别名重复，请先修改关联后合并" }
         val previous = s.knowledgePoints.find { it.id == point.id }
         require(previous == null || previous.type == point.type || previous.type == KnowledgeType.CANDIDATE && point.type in setOf(KnowledgeType.METHOD, KnowledgeType.CONCEPT)) { "已有节点类型不能重写历史；候选可核对为方法或概念" }
         val edited = point.copy(userEdited = true)
         val next = s.copy(knowledgePoints = s.knowledgePoints.filterNot { it.id == point.id } + edited,
-            items = s.items.map { item -> if (s.knowledgeLinks.any { it.itemId == item.id && it.knowledgeId == point.id })
-                item.copy(knowledge = item.knowledge.map { if (previous != null && normalize(it) in (previous.aliases + previous.name).map(::normalize)) edited.name else it }.distinct()) else item })
+            items = s.items.map { item ->
+                fun rename(labels: List<String>) = labels.map { if(previous != null && (it == previous.id || normalize(it) in (previous.aliases+previous.name).map(::normalize))) edited.name else it }.distinct()
+                val knowledgeLinked = s.knowledgeLinks.any { it.itemId == item.id && it.knowledgeId == point.id }
+                val methodLinked = s.methodLinks.any { it.itemId == item.id && it.methodId == point.id }
+                item.copy(knowledge = if(knowledgeLinked) rename(item.knowledge) else item.knowledge,
+                    methods = if(methodLinked) rename(item.methods) else item.methods, aiMethods = if(methodLinked) rename(item.aiMethods) else item.aiMethods)
+            })
         MethodCatalog.validate(next)
         return next.copy(preferences = next.preferences.copy(contextEpoch = maxOf(now(), next.preferences.contextEpoch + 1)))
     }

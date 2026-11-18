@@ -51,7 +51,7 @@ class MethodStorageDialogueTest {
         s=MethodLearning.revise(s,a.id,a.performances+a.performances.single().copy(methodId=second),"两法同次尝试")
         val before=s.methodAttempts.size;s=MethodCatalog.merge(s,second,first)
         assertEquals(before,s.methodAttempts.size);assertEquals(1,s.methodAttempts.first().performances.size)
-        val old=s.knowledgePoints.first {it.id==first};val children=listOf("子方法甲","子方法乙").map {old.copy(id=newId(),name=it)}
+        val old=s.knowledgePoints.first {it.id==first};val children=listOf("子方法甲","子方法乙").map {old.copy(id=newId(),name=it,aliases=emptyList())}
         s=MethodCatalog.split(s,first,children)
         assertEquals(before,s.methodAttempts.size);children.forEach {assertNull(Mastery.estimate(s,it.id,t+4*Mastery.DAY)!!.score)}
         assertEquals(a.time,s.methodAttempts.first().time);Validation.snapshot(s)

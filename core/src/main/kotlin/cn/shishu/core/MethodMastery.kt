@@ -39,7 +39,9 @@ object MethodLearning {
         val next = old.copy(performances = performances, revision = old.revision + 1,
             history = old.history + AttemptRevision(old.revision, now(), reason, old.performances))
         validateAttempt(s, next)
-        return invalidate(s.copy(methodAttempts = s.methodAttempts.map { if(it.id == id) next else it }))
+        var updated = invalidate(s.copy(methodAttempts = s.methodAttempts.map { if(it.id == id) next else it }))
+        (performances.map { it.methodId } - old.performances.map { it.methodId }.toSet()).forEach { updated = MethodCatalog.link(updated,old.itemId,it,true) }
+        return updated
     }
     fun exclude(s: Snapshot, id: String, delete: Boolean = false): Snapshot = invalidate(s.copy(
         methodAttempts = if(delete) s.methodAttempts.filterNot { it.id == id } else s.methodAttempts.map { if(it.id == id) it.copy(excluded = true) else it },

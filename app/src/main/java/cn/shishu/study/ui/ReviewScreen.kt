@@ -99,10 +99,10 @@ private fun ReviewState.label() = when(this) {
                     Row { Checkbox(f.id in selection, { chosen -> selection = if(chosen) selection + f.id else selection - f.id }, enabled = current)
                         Text("${f.state.label()} · ${if(f.locked) "人工已确认，受保护" else "可继续核对"}", Modifier.padding(top = 12.dp)) }
                     Text("来源：${if(f.origin == ReviewOrigin.USER_PROVIDED) "用户提供" else if(f.origin == ReviewOrigin.USER_REVIEWED_AI) "用户核对的AI候选" else "AI候选，尚非人工事实"}", style = MaterialTheme.typography.labelSmall)
-                    if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,f.value) else MathText(row.before)
+                    if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,f.value) else if(f.kind==ReviewKind.METHODS) Text(f.value.labels.joinToString("、") { MethodCatalog.resolve(s.knowledgePoints,it)?.name ?: it }.ifBlank { "（空）" }) else MathText(row.before)
                     row.edit?.let { edit ->
                         HorizontalDivider(); Text("待应用：旧值 ↑ → 新值 ↓", color = MaterialTheme.colorScheme.primary)
-                        if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,edit.change.after) else MathText(row.after.orEmpty()); Text(edit.change.reason, style = MaterialTheme.typography.bodySmall)
+                        if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,edit.change.after) else if(f.kind==ReviewKind.METHODS) Text(edit.change.after.labels.joinToString("、") { MethodCatalog.resolve(s.knowledgePoints,it)?.name ?: it }) else MathText(row.after.orEmpty()); Text(edit.change.reason, style = MaterialTheme.typography.bodySmall)
                         if (f.locked && edit.change.after != f.value) Text("与人工确认内容冲突：请先明确解锁，再核对新值。", color = MaterialTheme.colorScheme.error)
                         TextButton({ vm.captureAction { vm.repo.change { Dialogues.discardEdit(it, id, f.id) } } }, enabled = current) { Text("丢弃这条提议") }
                     }
@@ -126,7 +126,7 @@ private fun ReviewState.label() = when(this) {
             items(history, key = { "${it.first.id}:${it.second.fieldId}" }, contentType = { "review-history" }) { (application, change) ->
                 SheetCard("候选 v${application.revision} · ${application.decisions[change.fieldId]?.label()}") {
                     Text("${d.fields.find { it.id == change.fieldId }?.kind?.label()} · ${application.origins[change.fieldId]?.let { if(it == ReviewOrigin.USER_PROVIDED) "用户提供" else "用户核对AI候选" }}", style = MaterialTheme.typography.labelMedium)
-                    MathText(change.before.readable()); Text("↓"); MathText(change.after.readable()); Text(change.reason)
+                    ReviewValueText(s,change.before); Text("↓"); ReviewValueText(s,change.after); Text(change.reason)
                 }
             }
         }
@@ -200,6 +200,11 @@ private fun ReviewState.label() = when(this) {
     if(picking!=null) NodePicker(s,"纠正为明确方法",setOf(KnowledgeType.METHOD),{picking=null}) {p->
         val index=requireNotNull(picking);v=v.copy(performances=v.performances.toMutableList().also {it[index]=it[index].copy(methodId=p.id)});picking=null
     }
+}
+@Composable private fun ReviewValueText(s:Snapshot,value:ReviewValue) {
+    if(value.performances.isNotEmpty()) MethodReviewText(s,value)
+    else if(value.labels.isNotEmpty()) Text(value.labels.joinToString("、") { MethodCatalog.resolve(s.knowledgePoints,it)?.name ?: it })
+    else MathText(value.readable())
 }
 @Composable private fun MethodReviewText(s:Snapshot,value:ReviewValue) {
     value.performances.forEach { p->Text("${s.knowledgePoints.find {it.id==p.methodId}?.name} · ${p.outcome.label()} · ${p.assistance.label()}");Text(p.evidence);Text(p.basis.label(),style=MaterialTheme.typography.bodySmall) }

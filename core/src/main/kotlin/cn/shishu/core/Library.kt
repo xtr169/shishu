@@ -11,15 +11,17 @@ data class SearchFilter(
 fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).trim()
 fun Snapshot.matchesKnowledge(item: Item, query: String): Boolean {
     if (query.isBlank()) return true
-    val linked = Knowledge.forItem(this, item.id)
+    val methodIds = methodLinks.filter { it.itemId == item.id && it.active }.map { it.methodId }.toSet()
+    val linked = Knowledge.forItem(this, item.id) + knowledgePoints.filter { it.id in methodIds }
     return linked.any { it.id == query } || (item.knowledge + linked.flatMap { it.aliases + it.name }).any { normalize(query) in normalize(it) }
 }
 fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.asSequence().filter { !it.archived }.filter { item ->
+    val methodPoints = methodLinks.filter { it.itemId == item.id && it.active }.mapNotNull { l -> knowledgePoints.find { it.id == l.methodId } }
     val hay = normalize(listOf(item.title, item.text, item.work, item.annotation, item.source, item.reason,
-        (item.knowledge + Knowledge.forItem(this, item.id).flatMap { it.aliases + it.name }).joinToString(" "), item.methods.joinToString(" ")).joinToString("\n"))
+        (item.knowledge + Knowledge.forItem(this, item.id).flatMap { it.aliases + it.name } + methodPoints.flatMap { it.aliases + it.name }).joinToString(" "), item.methods.joinToString(" ")).joinToString("\n"))
     normalize(filter.query).split(Regex("\\s+")).filter { it.isNotEmpty() }.all { it in hay } &&
         matchesKnowledge(item, filter.knowledge) &&
-        (filter.method.isBlank() || item.methods.any { normalize(filter.method) in normalize(it) }) &&
+        (filter.method.isBlank() || (item.methods + methodLinks.filter { it.itemId == item.id && it.active }.flatMap { link -> knowledgePoints.find { it.id == link.methodId }?.let { it.aliases + it.name + it.id }.orEmpty() }).any { normalize(filter.method) in normalize(it) }) &&
         (filter.source.isBlank() || item.source == filter.source) &&
         (filter.reason.isBlank() || item.reason == filter.reason) &&
         (filter.kind == null || item.kind == filter.kind) &&

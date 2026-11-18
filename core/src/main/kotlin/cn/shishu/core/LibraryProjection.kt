@@ -5,12 +5,12 @@ data class LibraryInputs(
     val items: List<Item>, val media: List<Media>, val links: List<ItemMedia>,
     val events: List<LearningEvent>, val analyses: List<ItemAnalysis>,
     val points: List<KnowledgePoint>, val knowledgeLinks: List<ItemKnowledgeLink>,
-    val memoryEnabled: Boolean, val suppressed: Set<String>,
+    val memoryEnabled: Boolean, val suppressed: Set<String>, val methodLinks: List<ItemMethodLink> = emptyList(),
 ) {
     constructor(s: Snapshot) : this(s.items, s.media, s.links, s.events, s.analyses, s.knowledgePoints,
-        s.knowledgeLinks, s.preferences.memoryEnabled, s.preferences.suppressedEventIds)
+        s.knowledgeLinks, s.preferences.memoryEnabled, s.preferences.suppressedEventIds, s.methodLinks)
     fun snapshot() = Snapshot(items = items, media = media, links = links, events = events, analyses = analyses,
-        knowledgePoints = points, knowledgeLinks = knowledgeLinks,
+        knowledgePoints = points, knowledgeLinks = knowledgeLinks, methodLinks = methodLinks,
         preferences = Preferences(memoryEnabled = memoryEnabled, suppressedEventIds = suppressed))
 }
 
@@ -41,6 +41,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
     val links = inputs.links.groupBy { it.itemId }
     val points = inputs.points.associateBy { it.id }
     private val topicLinks = inputs.knowledgeLinks.groupBy { it.itemId }
+    private val methodLinks = inputs.methodLinks.filter { it.active }.groupBy { it.itemId }
     private val acceptedAnalyses = inputs.analyses.filter { it.confidence != Confidence.PENDING && (it.sourceItemId == null || items[it.sourceItemId]?.inputVersion == it.sourceVersion) }.map { it.id }.toHashSet()
     val evidence = inputs.events.filter { e -> !e.excluded && e.id !in inputs.suppressed &&
         items[e.itemId]?.let { !it.archived && (e.inputVersion == null || e.inputVersion == it.inputVersion) } == true &&
@@ -57,8 +58,12 @@ class LibraryIndex(val inputs: LibraryInputs) {
     val assessments = inputs.points.associate { it.id to Assessments.fromEvidence(it.id, eventsByTopic[it.id].orEmpty(), sampleKeys) }
     val rows = inputs.items.associate { item ->
         val linked = topicLinks[item.id].orEmpty().mapNotNull { points[it.knowledgeId] }.distinctBy { it.id }
-        val knowledge = normalize((item.knowledge + linked.flatMap { it.aliases + it.name }).joinToString("\n"))
-        val methods = normalize(item.methods.joinToString("\n"))
+        val linkedMethods = methodLinks[item.id].orEmpty().mapNotNull { points[it.methodId] }
+        val ancestors = mutableSetOf<String>()
+        fun parents(p: KnowledgePoint) { (listOfNotNull(p.parentId) + p.crossParents).forEach { id -> if(ancestors.size < 200 && ancestors.add(id)) points[id]?.let(::parents) } }
+        linkedMethods.forEach(::parents)
+        val knowledge = normalize((item.knowledge + linked.flatMap { it.aliases + it.name } + linkedMethods.flatMap { it.aliases+it.name+it.id } + ancestors.flatMap { id -> points[id]?.let { it.aliases+it.name+it.id }.orEmpty() }).joinToString("\n"))
+        val methods = normalize((item.methods + linkedMethods.flatMap { it.aliases+it.name+it.id }).joinToString("\n"))
         item.id to ItemRow(item, links[item.id]?.firstOrNull()?.let { media[it.effectiveMediaId ?: it.mediaId] }, linked,
             learningState(eventsByItem[item.id].orEmpty()), currentAnalyses[item.id],
             normalize(listOf(item.title, item.text, item.work, item.annotation, item.source, item.reason, knowledge, methods).joinToString("\n")), knowledge, methods)

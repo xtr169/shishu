@@ -50,8 +50,15 @@ object MethodCatalog {
     fun context(s: Snapshot): String = codec.encodeToString(s.knowledgePoints.filter { it.type in setOf(KnowledgeType.METHOD,KnowledgeType.CANDIDATE) && it.supersededBy.isEmpty() }
         .map { mapOf("id" to it.id,"name" to it.name,"aliases" to it.aliases.joinToString("、"),"type" to it.type.name,"conditions" to it.conditions.take(500)) })
     fun resolve(points: List<KnowledgePoint>, label: String): KnowledgePoint? {
-        val candidates = points.filter { it.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) && it.supersededBy.isEmpty() }
-        return candidates.firstOrNull { it.id == label } ?: candidates.filter { p -> (p.aliases + p.name).any { normalize(it) == normalize(label) } }.singleOrNull()
+        val candidates = points.filter { it.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) }
+        val named = candidates.filter { p -> (p.aliases + p.name).any { normalize(it) == normalize(label) } }
+        var found = candidates.firstOrNull { it.id == label } ?: named.filter { it.supersededBy.isEmpty() }.singleOrNull() ?: named.singleOrNull() ?: return null
+        val seen = mutableSetOf<String>()
+        while(found.supersededBy.isNotEmpty()) {
+            if(!seen.add(found.id) || found.supersededBy.size != 1) return null // a split needs explicit attribution
+            found = candidates.firstOrNull { it.id == found.supersededBy.single() } ?: return null
+        }
+        return found
     }
     fun sync(s: Snapshot, itemId: String, origin: EvidenceOrigin): Snapshot {
         val points = s.knowledgePoints.toMutableList()
@@ -65,7 +72,9 @@ object MethodCatalog {
                 source = "旧标签或新识别候选；请核对具体步骤和条件后再确认为方法").also { if(points.none { p -> p.id == id("unclassified") }) points += seeds.first { p -> p.id == id("unclassified") }; if(points.none { p -> p.id == it.id }) points += it }
             ItemMethodLink(itemId, p.id, origin = origin)
         }
-        return s.copy(knowledgePoints = points, methodLinks = s.methodLinks.filterNot { it.itemId == itemId } + (manual + links).distinctBy { it.methodId })
+        fun canonical(labels: List<String>) = labels.map { resolve(points,it)?.name ?: it }.distinct()
+        return s.copy(knowledgePoints = points, methodLinks = s.methodLinks.filterNot { it.itemId == itemId } + (manual + links).distinctBy { it.methodId },
+            items = s.items.map { if(it.id == itemId) it.copy(methods = canonical(it.methods), aiMethods = canonical(it.aiMethods)) else it })
     }
     fun link(s: Snapshot, itemId: String, methodId: String, selected: Boolean): Snapshot {
         s.item(itemId); require(s.knowledgePoints.any { it.id == methodId && it.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) })
@@ -92,18 +101,21 @@ object MethodCatalog {
             require(parents.all { parent -> byId[parent]?.let { it.type in setOf(KnowledgeType.DOMAIN, KnowledgeType.TOPIC) || p.type == KnowledgeType.CONCEPT && it.type == KnowledgeType.CONCEPT } == true }) { "父目录不存在或不是组织节点" }
             require(p.type !in setOf(KnowledgeType.TOPIC,KnowledgeType.METHOD,KnowledgeType.CANDIDATE) || p.parentId != null) { "专题必须属于目录" }
             require(p.supersededBy.size <= 12 && p.supersededBy.all { it != p.id && byId[it]?.type == KnowledgeType.METHOD }) { "拆并目标无效" }
-            fun visit(id: String, path: Set<String>) {
-                require(path.size < 40 && id !in path) { "目录或交叉入口存在循环/过深" }
-                val node = byId.getValue(id)
-                (listOfNotNull(node.parentId) + node.crossParents).forEach { visit(it, path + id) }
-            }
-            visit(p.id, emptySet())
-            fun redirects(id: String, path: Set<String>) {
-                require(path.size < 40 && id !in path) { "拆并后续关系循环或过深" }
-                byId.getValue(id).supersededBy.forEach { redirects(it,path+id) }
-            }
-            redirects(p.id,emptySet())
         }
+        fun checkGraph(edges: (KnowledgePoint) -> List<String>) {
+            val heights = mutableMapOf<String,Int>(); val path = mutableSetOf<String>()
+            fun height(id: String): Int {
+                heights[id]?.let { return it }
+                require(path.size < 100 && path.add(id)) { "目录/交叉入口/拆并关系存在循环或过深" }
+                val p = requireNotNull(byId[id]) { "目录引用不存在" }
+                val result = 1 + (edges(p).maxOfOrNull { height(it) } ?: 0)
+                path.remove(id); require(result < 100) { "目录层级过深" }; heights[id] = result
+                return result
+            }
+            byId.keys.forEach { height(it) }
+        }
+        checkGraph { listOfNotNull(it.parentId) + it.crossParents }
+        checkGraph { it.supersededBy }
         val names = s.knowledgePoints.filter { it.type in setOf(KnowledgeType.METHOD,KnowledgeType.CANDIDATE) && it.supersededBy.isEmpty() }
             .flatMap { p -> (p.aliases+p.name).map { normalize(it) to p.id } }
         require(names.groupBy { it.first }.values.all { group -> group.map { it.second }.distinct().size == 1 }) { "方法名称/别名存在歧义，请明确核对后合并" }
@@ -120,7 +132,12 @@ object MethodCatalog {
     }
     fun merge(s: Snapshot, source: String, target: String): Snapshot {
         require(source != target && listOf(source,target).all { id -> s.knowledgePoints.any { it.id == id && it.type == KnowledgeType.METHOD && it.supersededBy.isEmpty() } })
-        var next = s.copy(knowledgePoints = s.knowledgePoints.map { if(it.id == source) it.copy(supersededBy = listOf(target)) else it },
+        val original = s.knowledgePoints.first { it.id == source }
+        var next = s.copy(knowledgePoints = s.knowledgePoints.map { when(it.id) {
+            source -> it.copy(supersededBy = listOf(target))
+            target -> it.copy(aliases = (it.aliases + original.name + original.aliases).filter { alias -> normalize(alias) != normalize(it.name) }.distinctBy(::normalize))
+            else -> it
+        } },
             methodLinks = s.methodLinks.map { if(it.methodId == source) it.copy(methodId = target) else it }.distinctBy { it.itemId to it.methodId })
         s.methodAttempts.filter { a -> a.performances.any { it.methodId == source } && !a.excluded }.forEach { a ->
             // Conflicting observations require a manual decision; don't turn one attempt into two samples.
