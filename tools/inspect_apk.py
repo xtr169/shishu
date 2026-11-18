@@ -7,8 +7,8 @@ import struct
 import subprocess
 import zipfile
 
-VERSION = '0.4.1'
-CODE = 6
+VERSION = '0.5.0'
+CODE = 7
 # These minSdk26 API outlines have no framework implementation, only a throwing <clinit>.
 R8_STUBS = {
     b'Landroid/app/AppComponentFactory;': (0x1001, b'Ljava/lang/Object;', []),
@@ -173,7 +173,7 @@ def inspect(path, variant, mapping):
                             b'Lcn/shishu/study/data/StudyDatabase;', b'Lcn/shishu/study/data/StudyDatabase_Impl;',
                             b'Lcn/shishu/study/data/StoredRecord;']
         required_classes += [('Lcn/shishu/core/' + name + '$$serializer;').encode() for name in
-                             ['Snapshot', 'Provider', 'StudyTask', 'CaptureSession', 'PendingImage', 'ItemMedia', 'ImageSegment', 'CropSpec', 'ReviewDialogue', 'ReviewTurn', 'ReviewReply', 'ReviewApplication']]
+                             ['Snapshot', 'Provider', 'StudyTask', 'CaptureSession', 'PendingImage', 'ItemMedia', 'ImageSegment', 'CropSpec', 'ReviewDialogue', 'ReviewTurn', 'ReviewReply', 'ReviewApplication', 'KnowledgePoint', 'MethodAttempt', 'MethodPerformance', 'AttemptRevision', 'ItemMethodLink']]
         for descriptor in required_classes:
             assert descriptor in classes, 'Missing runtime/reflection/serialization class: ' + descriptor.decode()
     print(f'APK verified: cn.shishu.study {VERSION}/code{CODE}, {variant}, min26/target34, 12 prompts and offline math assets')

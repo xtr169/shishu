@@ -256,3 +256,9 @@
 阶段一最终验证：`tools/build.sh :core:test --rerun :app:compileDebugKotlin` 在 `.orchestration/i07/phase1-final.log` 成功（2m17s），**220项/0失败/0错误/0跳过**。保留原192项，新增28项涵盖数值、完整纵向、目录/拆并、输入失效、双HTTP协议、备份/SQLite与性能。此前213项成功的日志domain-ui-3.log记录5000题/500方法/10000尝试：构建+回放51ms，100次消息变化5ms/0重建，时间投影43ms（仅宿主JVM）。
 
 四项后台/收录/核对/方法架构守卫与源码隐私扫描通过。原收录检查改为追踪Worker→AnalysisPipeline.requestText→ImageInputs.fullText的完整调用链，并验证词表/预算，原裁剪完整性断言保留。严格父级/别名/拆并环、同次修订与新增尝试失效回归通过。Room5 schema导出及Android Kotlin编译完成，尚未运行双变体打包/Lint与R8机制回归，下一阶段执行版本0.5.0/code7交付检查；设备/ART仍未验。
+
+## 第七轮阶段二：独立版本与兼容打包准备
+
+功能提交c5881eb之后设置0.5.0/versionCode7，提示词版本2026-11-v5；两种打包脚本仅写dist/0.5.0，新增方法序列化器和架构接线检查。历史固定清单仅追加第六轮两份APK/mapping的实读摘要，原条目没有修改。官方SDK34守卫、现有产物保全、方法架构/源码隐私检查与shell语法检查通过。未修改proguard-rules.pro，-dontoptimize/-dontobfuscate及暂停推荐门槛保留。
+
+本阶段尚未声称已构建0.5.0；接下来在已提交版本源码上运行220项核心回归、性能夹具、启动探针、双assemble/双Lint与R8机制验证，随后才归档实际APK/摘要。

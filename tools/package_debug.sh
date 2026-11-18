@@ -5,8 +5,8 @@ cd "$TASK_ROOT"
 if [[ "${1:-}" != "--existing" ]]; then tools/build.sh :core:test --rerun :app:assembleDebug :app:lintDebug; fi
 test -f app/build/outputs/apk/debug/app-debug.apk
 python3 tools/check_preserved_artifacts.py
-TASK_DIST=dist/0.4.1
-TASK_APK="$TASK_DIST/MathStudyApp-0.4.1-debug.apk"
+TASK_DIST=dist/0.5.0
+TASK_APK="$TASK_DIST/MathStudyApp-0.5.0-debug.apk"
 mkdir -p "$TASK_DIST"
 cp app/build/outputs/apk/debug/app-debug.apk "$TASK_APK"
 apksigner verify --verbose --print-certs "$TASK_APK" > "$TASK_DIST/signature.txt"
@@ -17,17 +17,18 @@ python3 tools/check_preserved_artifacts.py --compare-signature "$TASK_APK"
 python3 tools/check_background_architecture.py
 python3 tools/check_capture_architecture.py
 python3 tools/check_dialogue_architecture.py
+python3 tools/check_mastery_architecture.py
 if [[ -f dist/0.1.0/MathStudyApp-debug.apk ]]; then
   python3 - <<'PY'
 import subprocess, re
 from pathlib import Path
-new = 'dist/0.4.1/MathStudyApp-0.4.1-debug.apk'
+new = 'dist/0.5.0/MathStudyApp-0.5.0-debug.apk'
 def certificate(path):
     text = subprocess.check_output(['apksigner', 'verify', '--print-certs', path], text=True)
     return re.search(r'Signer #1 certificate SHA-256 digest: ([a-f0-9]+)', text).group(1)
 import hashlib
 reports = []
-for old in [str(p) for p in sorted(Path('dist').rglob('*.apk')) if '0.4.1' not in p.parts]:
+for old in [str(p) for p in sorted(Path('dist').rglob('*.apk')) if '0.5.0' not in p.parts]:
     if not Path(old).exists():
         continue
     assert certificate(old) == certificate(new), 'Signature changed: cannot upgrade existing installation'
@@ -36,12 +37,12 @@ for old in [str(p) for p in sorted(Path('dist').rglob('*.apk')) if '0.4.1' not i
         checksum = Path('dist/0.1.0/MathStudyApp-debug.apk.sha256')
     expected = checksum.read_text().split()[0]
     assert hashlib.sha256(Path(old).read_bytes()).hexdigest() == expected, 'Preserved APK was changed'
-    reports.append(old + ': original SHA256 unchanged; certificate matches 0.4.1')
-Path('dist/0.4.1/upgrade-signature.txt').write_text('\n'.join(reports) + '\nCertificate SHA256: ' + certificate(new) + '\n')
+    reports.append(old + ': original SHA256 unchanged; certificate matches 0.5.0')
+Path('dist/0.5.0/upgrade-signature.txt').write_text('\n'.join(reports) + '\nCertificate SHA256: ' + certificate(new) + '\n')
 print('Upgrade signing certificate and all preserved older APK hashes verified')
 PY
 fi
-(cd "$TASK_DIST" && sha256sum MathStudyApp-0.4.1-debug.apk > MathStudyApp-0.4.1-debug.apk.sha256)
+(cd "$TASK_DIST" && sha256sum MathStudyApp-0.5.0-debug.apk > MathStudyApp-0.5.0-debug.apk.sha256)
 cp docs/INSTALL.md "$TASK_DIST/INSTALL.md"
 python3 tools/check_privacy.py "$TASK_APK"
 cat "$TASK_APK.sha256"
