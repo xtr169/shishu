@@ -207,3 +207,13 @@
 - 两包和全部旧包证书一致：SHA256 `d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae`。六份旧APK的原SHA256检查全部通过；最终目录保存校验文件、证书比对、mapping、安装说明和optimized暂停推荐标记。APK/日志/密钥/缓存均未纳入Git。
 - 三项静态架构检查、源码/最终APK隐私扫描、打包脚本语法、文档本地链接及 `git diff --check` 通过，未打印凭证。README、架构、提示词/记忆、安装/迁移与ITERATION_05_REPORT已反映最终行为和核验事实，旧验收历史保留。
 - 没有设备/模拟器、真实模型或手机操作。真机对话UI、进程恢复、覆盖升级/Room/KeyVault、R8运行、帧率及真实数学/识图质量未验。已知0.3.0 optimized启动故障原因未明，本轮未修复/复测；0.4.0 optimized不推荐安装使用，静态检查通过不代表崩溃解决。第五轮到此完成并停止，不push，不启动后续崩溃修复或数值掌握功能。
+
+
+### I06-1 启动诊断与可重复库模型缺陷（独立进程一）
+- 从需求e86cf83/交付817feff、fix/optimized-startup-compat开始。最新串行授权覆盖旧等待状态；本进程不实现第七轮，不启动Codex/子代理，不操作手机或调用真实模型。
+- 保存dist全部38个文件摘要到`.orchestration/i06/old-dist-sha256.json`，将8份旧APK与2份mapping摘要固定到`tools/compat/preserved-artifacts.json`。原SDK模型另存`.toolchain/diagnostics/legacy-android.jar`，SHA256 e16377c1927f55d5ce13bc341cd7b909f83313d6f399bbe77a880334824143c9；旧产物未改。
+- 实际解码0.3.0/0.4.0 manifest、mapping及0.4.0全DEX，核对Startup/WorkManager/Room生成实现、Application/Activity/ViewModel入口。ViewModel的public Application构造确实存在，未增加重复keep。现有守卫只核验android.app下3个桩；全DEX另有4个R8高API桩，后续一并核查其形状/路径，不把它们的存在归为故障。
+- 发现混合SDK缺少API34的java.lang.ClassValue。`tools/test_r8_library_model.py --legacy-jar .toolchain/diagnostics/legacy-android.jar`实际运行5组R8 8.7.18/classfile/JDK对照：官方库通过；只删ClassValue、旧库、删除ClassValue但关闭optimization或obfuscation均按预期抛AbstractMethodError，字节码确认computeValue覆盖被删。SDK守卫拒绝两种坏库。日志`.orchestration/i06/library-probe.log`及library-probe子目录；不是ART/手机验证。
+- 此缺陷不能直接认定为用户崩溃根因：旧两APK的ClassValue缓存及引用没有进入最终DEX，未发现这条启动调用路径。修正库模型仍有必要，继续整包对照与其他启动检查。
+- 已从腾讯公开AndroidSDK镜像取得官方platform-34-ext7_r03.zip，63180081 bytes，SHA1与repository2-1.xml的1f2e9478d6a7601425ceaa553311dc43191f103d一致，SHA256 16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3。Google直连SSL超时、GitHub jar下载超时，未使用不完整下载。平台完整解压在本项目，ARM原生工具沿用。
+- 提取R8实际输入时，dumpinputtofile按其行为写出zip并故意使minify失败（sdk34-only-build.log），不算构建通过。一次过早启动的重跑在配置阶段终止以恢复串行；随后等待原进程退出，再用sdk34-only-build-final.log单独重跑。当前整包SDK单变量对照仍在运行；下一步完成工具链修复、优化后合成启动数据回归及0.4.1最终双包。
