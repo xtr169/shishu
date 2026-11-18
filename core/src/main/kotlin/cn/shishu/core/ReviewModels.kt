@@ -2,16 +2,17 @@ package cn.shishu.core
 
 import kotlinx.serialization.Serializable
 
-@Serializable enum class ReviewKind { TITLE, TEXT, WORK, ANNOTATION, KNOWLEDGE, SEGMENT, ERROR }
+@Serializable enum class ReviewKind { TITLE, TEXT, WORK, ANNOTATION, KNOWLEDGE, SEGMENT, ERROR, METHODS, METHOD_ATTEMPT }
 @Serializable enum class ReviewState { PENDING, CORRECT, REJECTED, UNSURE }
 @Serializable enum class ReviewOrigin { AI_CANDIDATE, USER_PROVIDED, USER_REVIEWED_AI }
 /** Exactly one payload is permitted, according to the field's program-owned kind. */
 @Serializable data class ReviewValue(val text: String = "", val labels: List<String> = emptyList(),
-    val segment: ImageSegment? = null, val error: ErrorCandidate? = null)
+    val segment: ImageSegment? = null, val error: ErrorCandidate? = null, val performances: List<MethodPerformance> = emptyList())
 @Serializable data class ReviewField(
     val id: String, val kind: ReviewKind, val problem: Int?, val value: ReviewValue,
     val state: ReviewState = ReviewState.PENDING, val applied: ReviewState = ReviewState.PENDING,
     val locked: Boolean = false, val origin: ReviewOrigin = ReviewOrigin.AI_CANDIDATE,
+    val attemptId: String? = null, val attemptRevision: Int? = null,
     val legacyActive: Boolean = false, val evidenceAllowed: Boolean = false, val eventId: String? = null,
 )
 @Serializable data class ReviewChange(val fieldId: String, val before: ReviewValue, val after: ReviewValue,

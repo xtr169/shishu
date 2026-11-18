@@ -52,7 +52,7 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
     var result by rememberSaveable(item.id) { mutableStateOf<EvidenceKind?>(null) }
     TextButton(chat) { Text("查看本题讨论（${s.messages.count { it.itemId == item.id }} 条）") }
     SheetCard("记录这次学习") {
-        Text("记录事实，知识范围由你明确选择。", style = MaterialTheme.typography.bodySmall)
+        Text("一般学习日志不会自动变为方法数值；具体方法请用上方实际表现入口。", style = MaterialTheme.typography.bodySmall)
         TopicSelection(s, item.id, assessedTopics) { assessedTopics = it }
         Row { Checkbox(hintUsed, { hintUsed = it }); Text("这次用过提示", Modifier.padding(top = 12.dp)) }
         Field(detail, "本次尝试、卡点或修正依据", { detail = it.take(6000) }, 2)
@@ -193,6 +193,7 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
                         vm.repo.change { it.copy(reviews = it.reviews.map { r -> if (r.id == current.id) r.copy(itemIds = r.itemIds + replacement.id, skippedIds = (r.skippedIds + id).distinct()) else r }) }
                     } }) { Text("换题") }
                 }
+                MethodPanel(vm,s,item) { open(id) }
                 var topics by remember(id) { mutableStateOf(emptyList<String>()) }
                 TopicSelection(s, id, topics) { topics = it }
                 Choices(listOf(EvidenceKind.STUCK, EvidenceKind.SELF_UNDERSTOOD, EvidenceKind.INDEPENDENT_CORRECT).map { it.label() }, "") { label -> vm.action {

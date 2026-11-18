@@ -14,7 +14,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 @Serializable data class BackupEntry(val size: Long, val sha256: String)
-@Serializable data class BackupManifest(val format: Int = 1, val schema: Int = 4, val entries: Map<String, BackupEntry>)
+@Serializable data class BackupManifest(val format: Int = 1, val schema: Int = 5, val entries: Map<String, BackupEntry>)
 data class StagedBackup(val snapshot: Snapshot, val directory: File) : Closeable { override fun close() { directory.deleteRecursively() } }
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -85,7 +85,7 @@ object Backup {
             }
             require(seen.containsAll(listOf("manifest.json", "data.json"))) { "备份缺少清单或数据文件" }
             val manifest = codec.decodeFromString<BackupManifest>(File(temp, "manifest.json").readText())
-            require(manifest.format == 1 && manifest.schema in 1..4) { "不支持此备份版本，请先升级应用" }
+            require(manifest.format == 1 && manifest.schema in 1..5) { "不支持此备份版本，请先升级应用" }
             require(manifest.entries.keys + "manifest.json" == seen) { "清单与归档文件不一致" }
             manifest.entries.forEach { (name, expected) ->
                 require(validName(name) && name != "manifest.json" && expected.size >= 0 && expected.sha256.matches(Regex("[a-f0-9]{64}"))) { "备份清单非法" }

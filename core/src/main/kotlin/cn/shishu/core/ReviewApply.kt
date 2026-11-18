@@ -10,7 +10,7 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
     require(d.applications.size < 1000) { "此会话应用历史已到上限，请保留历史并重新打开分析" }
     val edits = d.edits.associateBy { it.change.fieldId }
     val changes = mutableListOf<ReviewChange>()
-    val fields = d.fields.map { f ->
+    var fields = d.fields.map { f ->
         if (f.id !in fieldIds) f else {
             require(f.state != ReviewState.PENDING) { "请逐项选择正确、有误或不确定" }
             val edit = edits[f.id]
@@ -25,6 +25,14 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
         }
     }
     var next = s
+    fields.filter { it.id in fieldIds && it.kind == ReviewKind.METHOD_ATTEMPT }.forEach { f ->
+        val attempt = next.methodAttempts.first { it.id == f.attemptId }
+        require(s.preferences.memoryEnabled && attempt.revision == f.attemptRevision && !attempt.excluded && attempt.id !in next.preferences.suppressedEventIds) { "历史尝试已修订或排除" }
+        next = if(f.applied == ReviewState.CORRECT) MethodLearning.revise(next, attempt.id, f.value.performances, "核对对话修订同次方法表现")
+            else MethodLearning.revise(next, attempt.id, attempt.performances.map { it.copy(outcome = MethodOutcome.UNASSESSED) }, "核对否定方法证据；原始记录保留")
+        val revised = next.methodAttempts.first { it.id == attempt.id }
+        fields = fields.map { if(it.id == f.id) it.copy(attemptRevision = revised.revision, value = ReviewValue(performances = revised.performances)) else it }
+    }
     val touchedEvents = mutableSetOf<String>()
     val targetIds = d.targets.map { it.itemId }.toSet()
     fun problem(f: ReviewField) = when(f.kind) {
@@ -50,6 +58,7 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
                 ReviewKind.WORK -> item.copy(work = f.value.text)
                 ReviewKind.ANNOTATION -> item.copy(annotation = f.value.text)
                 ReviewKind.KNOWLEDGE -> item.copy(knowledge = f.value.labels, aiKnowledge = emptyList())
+                ReviewKind.METHODS -> item.copy(methods = f.value.labels, aiMethods = emptyList())
                 else -> item
             }
         }
@@ -62,8 +71,8 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
                 .map { requireNotNull(it.value.segment).copy(problemIndex = 0, userEdited = true, confidence = Confidence.CONFIRMED) }
             link.copy(segments = link.segments.filterNot { it.id in changedSegmentIds } + accepted)
         }
-        val changedInput = prior != null && (listOf(prior.title, prior.text, prior.work, prior.annotation, prior.knowledge) !=
-            listOf(item.title, item.text, item.work, item.annotation, item.knowledge) || oldLinks != links)
+        val changedInput = prior != null && (listOf(prior.title, prior.text, prior.work, prior.annotation, prior.knowledge, prior.methods) !=
+            listOf(item.title, item.text, item.work, item.annotation, item.knowledge, item.methods) || oldLinks != links)
         if (changedInput) item = item.copy(inputVersion = item.inputVersion + 1)
         val unresolved = own.any { it.applied in setOf(ReviewState.PENDING, ReviewState.UNSURE) }
         item = item.copy(updatedAt = now(), needsCheck = unresolved, uncertainty = if (unresolved) "核对中：仍有未解决分项" else "逐项核对完成；数学结论仍需检验")

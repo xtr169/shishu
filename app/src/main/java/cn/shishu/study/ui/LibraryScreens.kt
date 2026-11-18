@@ -108,6 +108,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                         TextButton(edit) { Text("编辑 / 校正角色 / 重新裁剪") }
                     }
                     }
+                    block("methods") { MethodPanel(vm,s,item,topic) }
                     block("details") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(edit) { Text("编辑题干") }; TextButton(pick) { Text("追加图片") }; TextButton(camera) { Text("拍照追加") } }
                     if (index.rows[item.id]?.points.orEmpty().isNotEmpty()) SheetCard("涉及的知识") {
@@ -136,6 +137,8 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                 }
                 "错因分析" -> block("analysis") { AnalysisPanel(vm, s, item, tasks) }
                 else -> {
+                    block("method-actions") { MethodPanel(vm,s,item,topic) }
+                    items(s.methodAttempts.filter { it.itemId == item.id }.sortedByDescending { it.time }, key = { "attempt:${it.id}" }, contentType = { "method-attempt" }) { a -> MethodAttemptCard(vm,s,a,open) }
                     block("learning-actions", extras)
                     items(events, key = { it.id }, contentType = { "event" }) { event -> SheetCard("${event.kind.label()} · ${event.origin.label()}") {
                         Text(event.detail); Text(dateLabel(event.time), style = MaterialTheme.typography.bodySmall); EventActions(vm, s, event)

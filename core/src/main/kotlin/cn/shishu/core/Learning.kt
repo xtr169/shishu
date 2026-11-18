@@ -55,6 +55,8 @@ object ReviewPlanner {
         require(minutes in 1..180) { "可用时间应为 1–180 分钟" }
         val index = LibraryIndex(LibraryInputs(s))
         val assessments = index.assessments
+        val mastery = Mastery.all(s,time)
+        val methodLinks = s.methodLinks.filter { it.active }.groupBy { it.itemId }
         return s.items.filter { !it.archived && !Captures.blocked(s, it.id) && it.kind == ItemKind.QUESTION && it.id !in excluded && it.deferredUntil <= time &&
             (!it.generated || it.verification == "用户已核验") && s.matchesKnowledge(it, topic)
         }.map { item ->
@@ -67,7 +69,12 @@ object ReviewPlanner {
             val interval = ((time - (events.lastOrNull()?.time ?: item.createdAt)).coerceAtLeast(0) / 86_400_000).coerceAtMost(14).toInt()
             val weak = s.knowledgeLinks.filter { it.itemId == item.id }.mapNotNull { assessments[it.knowledgeId] }.firstOrNull { it.state == TopicState.CONSOLIDATE }
             val profileReason = weak?.let { a -> "关联知识需巩固：${s.knowledgePoints.first { it.id == a.knowledgeId }.name}（${a.sampleCount}题证据）" }
-            ReviewChoice(item, profileReason ?: reason, base + repeated + interval + if (weak != null) 55 else 0)
+            val method = methodLinks[item.id].orEmpty().mapNotNull { mastery[it.methodId] }.maxByOrNull {
+                (100 - (it.score ?: 45)) + it.unresolved.coerceAtMost(10) * 3
+            }
+            val methodPriority = method?.let { (100 - (it.score ?: 45)) / 2 + if((it.halfLife ?: 0.0) < 7.0) 10 else 0 } ?: 0
+            val methodReason = method?.let { a -> "具体方法「${s.knowledgePoints.first { it.id == a.methodId }.name}」：${a.score?.let { "掌握估计$it" } ?: "证据不足，可补充验证"}；按当前时间与稳定度选题，非逾期任务" }
+            ReviewChoice(item, methodReason ?: profileReason ?: reason, base + repeated + interval + methodPriority + if (weak != null && method == null) 55 else 0)
         }.sortedWith(compareByDescending<ReviewChoice> { it.priority }.thenBy { it.item.id }).take((minutes / 5).coerceIn(1, 20))
     }
     fun evidenceSummary(s: Snapshot, since: Long, maxEvents: Int = 30, until: Long = Long.MAX_VALUE): List<LearningEvent> =

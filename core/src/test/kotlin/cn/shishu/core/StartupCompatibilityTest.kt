@@ -12,7 +12,7 @@ class StartupCompatibilityTest {
 object StartupProbe {
     fun fresh() {
         val loaded = RecordCodec.decode(emptyList())
-        check(loaded.schema == 4 && loaded.items.isEmpty() && loaded.providers.isEmpty())
+        check(loaded.schema == 5 && loaded.items.isEmpty() && loaded.providers.isEmpty())
         check(loaded.events.isEmpty() && loaded.tasks.isEmpty())
         val recovered = TaskQueue.recover(loaded)
         check(RecordCodec.decode(RecordCodec.encode(recovered)) == recovered)
@@ -25,7 +25,7 @@ object StartupProbe {
         val old = Snapshot(schema = 3, items = listOf(item), providers = listOf(provider),
             preferences = Preferences(defaultProviderId = provider.id, autoAnalysis = false))
         val loaded = RecordCodec.decode(RecordCodec.encode(old))
-        check(loaded.schema == 4 && loaded.items.single().id == item.id)
+        check(loaded.schema == 5 && loaded.items.single().id == item.id)
         check(loaded.items.single().text == item.text && loaded.items.single().work == item.work)
         check(loaded.providers.single() == provider && loaded.preferences.defaultProviderId == provider.id)
         check(!loaded.preferences.autoAnalysis && loaded.events.isEmpty())

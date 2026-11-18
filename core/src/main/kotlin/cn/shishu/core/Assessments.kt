@@ -40,7 +40,7 @@ object Assessments {
     fun reviseEvent(s: Snapshot, id: String, topicIds: List<String>, kind: EvidenceKind, detail: String): Snapshot {
         require(detail.isNotBlank() && detail.length <= 6000 && topicIds.all { t -> s.knowledgePoints.any { it.id == t } })
         return s.copy(events = s.events.map { if (it.id == id) it.copy(topicIds = topicIds.distinct(), kind = kind, detail = detail,
-            origin = EvidenceOrigin.USER_CORRECTION, analysisId = null, inputVersion = null, time = now()) else it },
+            origin = EvidenceOrigin.USER_CORRECTION, analysisId = null, inputVersion = null) else it },
             memories = s.memories.filterNot { id in it.eventIds }, messages = Learning.invalidateSummaries(s),
             preferences = s.preferences.copy(contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)))
     }

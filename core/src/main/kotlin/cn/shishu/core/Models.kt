@@ -73,7 +73,7 @@ fun now(): Long = System.currentTimeMillis()
     val createdAt: Long = now(), val completedIds: List<String> = emptyList(), val skippedIds: List<String> = emptyList(),
 )
 @Serializable data class Snapshot(
-    val schema: Int = 4, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
+    val schema: Int = 5, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
     val links: List<ItemMedia> = emptyList(), val events: List<LearningEvent> = emptyList(),
     val memories: List<Memory> = emptyList(), val messages: List<Message> = emptyList(),
     val jobs: List<ImportJob> = emptyList(), val providers: List<Provider> = emptyList(),
@@ -82,6 +82,8 @@ fun now(): Long = System.currentTimeMillis()
     val analyses: List<ItemAnalysis> = emptyList(), val tasks: List<StudyTask> = emptyList(),
     val captures: List<CaptureSession> = emptyList(), val pendingImages: List<PendingImage> = emptyList(),
     val dialogues: List<ReviewDialogue> = emptyList(), val reviewTurns: List<ReviewTurn> = emptyList(),
+    val methodLinks: List<ItemMethodLink> = emptyList(), val methodAttempts: List<MethodAttempt> = emptyList(),
+    val masteryVersion: Int = 1,
 )
 
 fun Snapshot.item(id: String): Item = items.firstOrNull { it.id == id } ?: error("题目不存在或已删除")

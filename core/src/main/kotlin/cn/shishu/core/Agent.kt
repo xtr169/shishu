@@ -72,10 +72,14 @@ class StudyAgent(private val api: ModelClient = ProviderApi()) {
             if (images.isNotEmpty()) put("imageSources", codec.encodeToJsonElement(ImageInputs.sources(s, requireNotNull(itemId))))
             if (images.isNotEmpty()) put("imageDescriptions", codec.encodeToJsonElement(s.links.filter { it.itemId == itemId }.map { link -> link.copy(segments = link.segments.filter { it.cropVersion == link.cropVersion }) }))
             put("relevantEvidence", codec.encodeToJsonElement(memories))
-            val topics = if (itemId == null || !s.preferences.memoryEnabled) emptyList() else Knowledge.forItem(s, itemId).take(3).map { point ->
-                buildJsonObject { put("name", point.name); put("assessment", codec.encodeToJsonElement(Assessments.topic(s, point.id))) }
+            val methodValues = if(itemId == null || !s.preferences.memoryEnabled) emptyList() else {
+                val estimates = Mastery.all(s)
+                s.methodLinks.filter { it.itemId == itemId && it.active }.take(5).mapNotNull { link -> estimates[link.methodId]?.let { estimate ->
+                    buildJsonObject { put("methodId",link.methodId); put("name",s.knowledgePoints.first { it.id == link.methodId }.name)
+                        put("estimate",estimate.score?.toString() ?: "证据不足"); put("model", "工程估计v1，未校准，非正确率；不能覆盖事件或直接写分") }
+                } }
             }
-            put("topicAssessments", codec.encodeToJsonElement(topics))
+            put("methodEstimates",codec.encodeToJsonElement(methodValues))
         }
         val turns = mutableListOf(Turn("user", data.toString(), images))
         var historyBudget = 6000

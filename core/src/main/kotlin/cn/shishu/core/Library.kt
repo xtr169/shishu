@@ -82,7 +82,9 @@ fun Snapshot.merge(ids: List<String>, title: String): Snapshot {
 fun Snapshot.deleteItem(id: String): Snapshot {
     require(items.none { id in it.sourceIds }) { "这条资料是拆分/合并的来源，请先删除引用它的条目" }
     val eventIds = events.filter { it.itemId == id }.map { it.id }.toSet()
+    val attemptIds = methodAttempts.filter { it.itemId == id }.map { it.id }.toSet()
     return copy(items = items.filterNot { it.id == id }.map { it.copy(relatedIds = it.relatedIds - id) },
+        methodAttempts = methodAttempts.filterNot { it.itemId == id }, methodLinks = methodLinks.filterNot { it.itemId == id },
         links = links.filterNot { it.itemId == id }, events = events.filterNot { it.itemId == id },
         memories = memories.filterNot { it.itemId == id || it.eventIds.any(eventIds::contains) },
         messages = messages.filterNot { it.itemId == id }.map { it.copy(citations = it.citations - id, status = if (id in it.citations) "来源已删除，历史内容已失效" else it.status) },
@@ -93,5 +95,5 @@ fun Snapshot.deleteItem(id: String): Snapshot {
         dialogues = dialogues.filterNot { it.itemId == id }.map { d -> if (d.targets.any { it.itemId == id }) d.copy(invalidReason = "核对子题已删除，旧会话仅供查看", revision = d.revision + 1) else d },
         reviewTurns = reviewTurns.filterNot { turn -> dialogues.any { d -> d.id == turn.dialogueId && d.itemId == id } },
         captures = captures.filterNot { it.itemId == id }, pendingImages = pendingImages.filterNot { it.itemId == id },
-        preferences = preferences.copy(suppressedEventIds = preferences.suppressedEventIds - eventIds, contextEpoch = maxOf(now(), preferences.contextEpoch + 1)))
+        preferences = preferences.copy(suppressedEventIds = preferences.suppressedEventIds - eventIds + attemptIds, contextEpoch = maxOf(now(), preferences.contextEpoch + 1)))
 }

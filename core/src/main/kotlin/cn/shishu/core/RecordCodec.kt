@@ -20,6 +20,9 @@ object RecordCodec {
             s.items.forEach { row("item", it.id, null, it) { codec.encodeToString(it) } }
             s.media.forEach { row("media", it.id, null, it) { codec.encodeToString(it) } }
             s.links.forEach { row("link", "${it.itemId}/${it.mediaId}/${it.role}", it.itemId, it) { codec.encodeToString(it) } }
+            s.methodAttempts.forEach { row("method_attempt", it.id, it.itemId, it) { codec.encodeToString(it) } }
+            s.methodLinks.forEach { row("method_link", "${it.itemId}/${it.methodId}", it.itemId, it) { codec.encodeToString(it) } }
+            row("mastery_version", "version", null, s.masteryVersion) { s.masteryVersion.toString() }
             s.events.forEach { row("event", it.id, it.itemId, it) { codec.encodeToString(it) } }
             s.memories.forEach { row("memory", it.id, it.itemId, it) { codec.encodeToString(it) } }
             s.messages.forEach { row("message", it.id, it.itemId, it) { codec.encodeToString(it) } }
@@ -62,9 +65,11 @@ object RecordCodec {
     fun decode(stored: List<LogicalRecord>): Snapshot {
         val rows = join(stored)
         fun payloads(type: String) = rows.filter { it.type == type }.map { it.payload }
-        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences", "knowledge", "knowledge_link", "analysis", "task", "schema", "capture", "pending_image", "dialogue", "review_turn") }) { "未知数据库记录版本" }
+        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences", "knowledge", "knowledge_link", "analysis", "task", "schema", "capture", "pending_image", "dialogue", "review_turn", "method_attempt", "method_link", "mastery_version") }) { "未知数据库记录版本" }
         require(rows.map { it.type to it.id }.distinct().size == rows.size) { "重复数据库记录" }
-        val s = Snapshot(schema = payloads("schema").singleOrNull()?.toInt() ?: 1,
+        val s = Snapshot(methodAttempts = payloads("method_attempt").map { codec.decodeFromString(it) },
+            methodLinks = payloads("method_link").map { codec.decodeFromString(it) },
+            masteryVersion = payloads("mastery_version").singleOrNull()?.toInt() ?: 1, schema = payloads("schema").singleOrNull()?.toInt() ?: 1,
             items = payloads("item").map { codec.decodeFromString(it) }, media = payloads("media").map { codec.decodeFromString(it) },
             links = payloads("link").map { codec.decodeFromString(it) }, events = payloads("event").map { codec.decodeFromString(it) },
             memories = payloads("memory").map { codec.decodeFromString(it) }, messages = payloads("message").map { codec.decodeFromString(it) },

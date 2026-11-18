@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,111 +13,134 @@ import androidx.compose.ui.unit.dp
 import cn.shishu.core.*
 import cn.shishu.study.StudyViewModel
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable fun KnowledgeScreen(vm: StudyViewModel, s: Snapshot, open: (String) -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }; var editing by remember { mutableStateOf<KnowledgePoint?>(null) }
-    val index = LocalLibrary.current.index
-    val groups = backgroundValue(emptyMap<String, List<KnowledgePoint>>(), index, query) { index.knowledge(query) }
-    val points = remember(groups) { groups.values.flatten() }
-    val counts = backgroundValue(emptyMap<TopicState, Int>(), points, index) { points.groupingBy { index.assessments.getValue(it.id).state }.eachCount() }
+val LocalMastery = compositionLocalOf<Map<String, MasteryEstimate>> { emptyMap() }
+fun KnowledgeType.label() = when(this) { KnowledgeType.DOMAIN -> "领域"; KnowledgeType.TOPIC -> "专题"; KnowledgeType.CONCEPT -> "概念"; KnowledgeType.METHOD -> "具体方法"; KnowledgeType.CANDIDATE -> "待核对候选" }
+private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, MasteryEstimate>) =
+    if(p.type != KnowledgeType.METHOD) p.type.label() else if(!s.preferences.memoryEnabled) "个人估计已关闭" else estimates[p.id]?.score?.let { "掌握估计 $it" } ?: "证据不足"
 
+@Composable fun KnowledgeScreen(vm: StudyViewModel, s: Snapshot, open: (String) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var parent by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<KnowledgePoint?>(null) }
+    val estimates = LocalMastery.current
+    val points = backgroundValue(emptyList<KnowledgePoint>(), s.knowledgePoints, query, parent) {
+        s.knowledgePoints.filter { p -> p.supersededBy.isEmpty() && if(query.isBlank()) p.parentId == parent || parent in p.crossParents
+            else normalize(query) in normalize(p.name + p.aliases.joinToString() + p.chapter) }.sortedWith(compareBy<KnowledgePoint> { it.type.ordinal }.thenBy { it.name })
+    }
+    val counts = backgroundValue(emptyMap<String, Int>(),s.methodLinks,s.knowledgeLinks,s.items) {
+        (s.methodLinks.filter { it.active }.map { it.methodId to it.itemId } + s.knowledgeLinks.map { it.knowledgeId to it.itemId }).distinct().groupingBy { it.first }.eachCount()
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("让每个卡点，有处可寻", style = MaterialTheme.typography.headlineSmall)
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索知识或章节") },
-            leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = MaterialTheme.shapes.large, singleLine = true)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (s.preferences.memoryEnabled) "按学习证据判断，随新表现更新" else "记忆已关闭 · 仍可整理知识", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            TextButton({ editing = KnowledgePoint(name = "", source = "用户建立") }) { Text("新建") }
+        Text("把思路，放回合适的位置",style=MaterialTheme.typography.headlineSmall)
+        Text("领域与概念用于整理；只有具体方法显示未校准的工程掌握估计。",style=MaterialTheme.typography.bodySmall)
+        OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text("搜索名称或别名")},leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            if(parent!=null) TextButton({ parent=s.knowledgePoints.find { it.id==parent }?.parentId; query="" }) { Text("‹ 上一级") }
+            Text(s.knowledgePoints.find { it.id==parent }?.name ?: "全部领域",Modifier.weight(1f).padding(top=12.dp))
+            TextButton({editing=KnowledgePoint(name="",parentId=parent,type=if(parent==null) KnowledgeType.DOMAIN else KnowledgeType.METHOD,source="用户建立")}) {Text("新建")}
         }
-        if (s.preferences.memoryEnabled && points.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            counts.forEach { (state, count) -> SmallTag("${state.label()} $count", state == TopicState.CONSOLIDATE) }
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (points.isEmpty()) item { EmptyState("知识会从资料中生长", "整理题目后会关联到独立知识条目，也可以手动建立。涉及某知识不代表薄弱。") }
-            groups.forEach { (chapter, group) ->
-                item(key = "chapter:$chapter", contentType = "chapter") { Text(chapter, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary) }
-                items(group, key = { it.id }, contentType = { "knowledge" }) { point ->
-                    val a = index.assessments.getValue(point.id)
-                    Card(onClick = { open(point.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(point.name, style = MaterialTheme.typography.titleMedium)
-                            Text("${index.related[point.id].orEmpty().size} 份关联资料 · ${if (s.preferences.memoryEnabled) a.state.label() else "画像已关闭"}",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+        LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)) {
+            if(points.isEmpty()) item(key="empty",contentType="empty") {EmptyState("这里还没有条目","可以新建目录、概念或具体方法；没有证据不会记为0分。")}
+            items(points,key={it.id},contentType={it.type}) { p ->
+                Card(onClick={if(p.type in setOf(KnowledgeType.DOMAIN,KnowledgeType.TOPIC)) {parent=p.id;query=""} else open(p.id)}) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text(p.name,style=MaterialTheme.typography.titleMedium)
+                        Text("${scoreLabel(s,p,estimates)} · ${counts[p.id] ?: 0} 份直接关联资料",style=MaterialTheme.typography.bodySmall)
+                        if(p.type in setOf(KnowledgeType.DOMAIN,KnowledgeType.TOPIC)) TextButton({open(p.id)}) {Text("目录信息 / 编辑移动")}
                     }
                 }
             }
         }
     }
-    editing?.let { p -> KnowledgeEditor(p, { editing = null }) { edited -> vm.action { vm.repo.change { Knowledge.edit(it, edited) }; editing = null; open(edited.id) } } }
+    editing?.let { p -> KnowledgeEditor(s,p,{editing=null}) { edited -> vm.action {vm.repo.change {Knowledge.edit(it,edited)}; editing=null} } }
 }
 
-@Composable fun KnowledgeDetail(vm: StudyViewModel, s: Snapshot, point: KnowledgePoint, openItem: (String) -> Unit) {
-    var tab by rememberSaveable(point.id) { mutableStateOf("概述") }; var edit by remember { mutableStateOf(false) }
-    val index = LocalLibrary.current.index
-    val assessment = index.assessments[point.id] ?: return
+@Composable fun KnowledgeDetail(vm: StudyViewModel,s: Snapshot,point: KnowledgePoint,openItem:(String)->Unit,openKnowledge:(String)->Unit) {
+    var tab by rememberSaveable(point.id) {mutableStateOf("概述")}; var edit by remember(point.id){mutableStateOf(false)}
+    val estimates=LocalMastery.current; val index=LocalLibrary.current.index
+    val children=backgroundValue(emptyList<KnowledgePoint>(),s.knowledgePoints,point.id) {s.knowledgePoints.filter {it.parentId==point.id || point.id in it.crossParents}}
+    val related=backgroundValue(emptyList<Item>(),s.items,s.methodLinks,s.knowledgeLinks,s.methodAttempts,point.id) {
+        val ids=(s.methodLinks.filter {it.methodId==point.id && it.active}.map {it.itemId}+s.knowledgeLinks.filter {it.knowledgeId==point.id}.map {it.itemId}+s.methodAttempts.filter {a->a.performances.any {it.methodId==point.id}}.map {it.itemId}).toSet()
+        s.items.filter {it.id in ids && !it.archived}
+    }
+    val attempts=backgroundValue(emptyList<MethodAttempt>(),s.methodAttempts,point.id) {s.methodAttempts.filter {a->a.performances.any {it.methodId==point.id}}.sortedByDescending {it.time}}
     LazyPage {
         block("heading") {
-        Text(point.chapter, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-        Text(point.name, style = MaterialTheme.typography.headlineMedium)
-        Choices(listOf("概述", "相关资料", "个人表现"), tab) { tab = it }
+            Text(point.type.label(),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.secondary)
+            Text(point.name,style=MaterialTheme.typography.headlineMedium)
+            point.parentId?.let { parent -> TextButton({openKnowledge(parent)}) {Text("↑ ${s.knowledgePoints.find {it.id==parent}?.name ?: "父目录"}")} }
+            Choices(listOf("概述","相关资料",if(point.type==KnowledgeType.METHOD) "掌握与记录" else "历史证据"),tab){tab=it}
         }
         when(tab) {
-            "概述" -> block("overview") {
-                SheetCard("概念与适用条件") {
-                    MathText(point.concept.ifBlank { "尚未补充概念正文" })
-                    if (point.conditions.isNotBlank()) MathText("适用条件：${point.conditions}")
-                    Text("${point.source} · ${if (point.confidence == Confidence.CONFIRMED) "已确认" else "待核验"}", style = MaterialTheme.typography.bodySmall)
+            "概述" -> {
+                block("overview") {
+                    SheetCard(if(point.type==KnowledgeType.METHOD) "适用条件与思路" else "内容与来源") {
+                        if(point.concept.isNotBlank()) MathText(point.concept)
+                        MathText(point.conditions.ifBlank {"适用条件尚待补充"})
+                        if(point.methods.isNotBlank()) MathText(point.methods)
+                        if(point.pitfalls.isNotBlank()) MathText("常见误用：${point.pitfalls}")
+                        Text("${point.source} · ${if(point.confidence==Confidence.CONFIRMED) "内容已核对" else "内容待核验"}",style=MaterialTheme.typography.bodySmall)
+                        if(point.aliases.isNotEmpty()) Text("别名：${point.aliases.joinToString("、")}")
+                        if(point.type==KnowledgeType.CANDIDATE) Text("这只是归属候选，不参与评分。补齐条件与步骤后可编辑确认为方法。")
+                        TextButton({edit=true}) {Text("编辑内容 / 类型 / 目录 / 交叉入口")}
+                    }
+                    if(point.type==KnowledgeType.METHOD) MethodStructureActions(vm,s,point)
+                    if(point.supersededBy.isNotEmpty()) Text("此方法已拆分或合并，历史证据保留；拆分记录需逐条核对，未复制样本。")
                 }
-                if (point.methods.isNotBlank()) SheetCard("常用方法") { MathText(point.methods) }
-                if (point.pitfalls.isNotBlank()) SheetCard("易错点") { MathText(point.pitfalls) }
-                if (point.aliases.isNotEmpty()) Text("别名：${point.aliases.joinToString("、")}", style = MaterialTheme.typography.bodySmall)
-                TextButton({ edit = true }) { Text("编辑知识内容 / 章节 / 别名") }
+                items(children,key={it.id},contentType={it.type}) {child->
+                    SheetCard(child.name) {Text(scoreLabel(s,child,estimates));TextButton({openKnowledge(child.id)}){Text("进入${child.type.label()}")}}
+                }
+                items(point.supersededBy,key={"redirect:$it"},contentType={"redirect"}) {id->TextButton({openKnowledge(id)}) {Text("后续方法：${s.knowledgePoints.find {it.id==id}?.name}")}}
             }
             "相关资料" -> {
-                val related = index.related[point.id].orEmpty()
-                if (related.isEmpty()) block("empty") { EmptyState("还没有关联资料", "在题目编辑中添加此知识名称即可关联。") }
-                related.groupBy { it.item.collection }.forEach { (collection, items) ->
-                    block("collection:$collection") { Text(collection.label(), style = MaterialTheme.typography.titleMedium) }
-                    items(items, key = { it.item.id }, contentType = { "item" }) { ItemCard(it.item) { openItem(it.item.id) } }
-                }
+                if(related.isEmpty()) block("empty") {EmptyState("还没有关联资料","在题目页选择涉及的方法；笔记与概念关联仍可编辑。")}
+                items(related,key={it.id},contentType={it.kind}) {item->ItemCard(item){openItem(item.id)}}
             }
             else -> {
-                if (!s.preferences.memoryEnabled) block("disabled") { EmptyState("个性化记忆已关闭", "当前题仍可识别和分析；这里不构建跨题画像。") }
-                else {
-                    block("assessment") { SheetCard(assessment.state.label()) {
-                        Text(assessment.reason); Text(assessment.recentChange, color = MaterialTheme.colorScheme.secondary)
-                        Text("${assessment.sampleCount} 道不同题 · ${assessment.evidenceIds.size} 条有效记录", style = MaterialTheme.typography.bodySmall)
-                        assessment.latestVerification?.let { Text("最近独立记录 ${dateLabel(it)}", style = MaterialTheme.typography.bodySmall) }
-                    }
-                    }
-                    items(index.eventsByTopic[point.id].orEmpty().sortedByDescending { it.time }, key = { it.id }, contentType = { "evidence" }) { event ->
-                        SheetCard("${event.kind.label()} · ${event.origin.label()}") {
-                            Text(event.detail); Text(dateLabel(event.time), style = MaterialTheme.typography.bodySmall)
-                            TextButton({ openItem(event.itemId) }) { Text("核对来源：${s.item(event.itemId).title}") }
-                            EventActions(vm, s, event)
-                        }
+                if(!s.preferences.memoryEnabled) block("disabled") {EmptyState("个性化记忆已关闭","仍可浏览概念与题库。这里不计算个人数值。")}
+                else if(point.type==KnowledgeType.METHOD) {
+                    block("estimate") {MasteryPanel(estimates[point.id])}
+                    items(attempts,key={it.id},contentType={"method-attempt"}) {a->MethodAttemptCard(vm,s,a,openItem)}
+                    if(attempts.isEmpty()) block("empty-attempt") {Text("从相关题目的“实际方法表现”记录一次真实尝试。OCR确认与收录不会增加次数。")}
+                } else {
+                    block("historical-label") {Text("原学习事件仅作历史依据；不为领域、专题或概念评分，也不平均子方法。")}
+                    items(index.eventsByTopic[point.id].orEmpty(),key={it.id},contentType={"legacy-event"}) {e->
+                        SheetCard(e.kind.label()){Text(e.detail);TextButton({openItem(e.itemId)}){Text("回到来源")};EventActions(vm,s,e)}
                     }
                 }
             }
         }
     }
-    if (edit) KnowledgeEditor(point, { edit = false }) { edited -> vm.action { vm.repo.change { Knowledge.edit(it, edited) }; edit = false } }
+    if(edit) KnowledgeEditor(s,point,{edit=false}) {p->vm.action {vm.repo.change {Knowledge.edit(it,p)};edit=false}}
+}
+
+@Composable fun NodePicker(s: Snapshot,title:String,types:Set<KnowledgeType>,close:()->Unit,choose:(KnowledgePoint)->Unit) {
+    var query by remember {mutableStateOf("")}
+    val nodes=backgroundValue(emptyList<KnowledgePoint>(),s.knowledgePoints,query,types) {s.knowledgePoints.filter {it.type in types && it.supersededBy.isEmpty() && (query.isBlank() || normalize(query) in normalize(it.name+it.aliases.joinToString()))}}
+    AlertDialog(onDismissRequest=close,title={Text(title)},text={Column {Field(query,"搜索名称 / 别名",{query=it})
+        LazyColumn(Modifier.heightIn(max=360.dp)) {items(nodes,key={it.id},contentType={it.type}){p->TextButton({choose(p)}) {Text("${p.name} · ${p.type.label()}")}}}
+    }},confirmButton={TextButton(close){Text("关闭")}})
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun KnowledgeEditor(original: KnowledgePoint, close: () -> Unit, save: (KnowledgePoint) -> Unit) {
-    var p by remember(original.id) { mutableStateOf(original) }; var aliases by remember { mutableStateOf(original.aliases.joinToString("，")) }
-    ModalBottomSheet(onDismissRequest = close) {
-        Page {
-            Text("编辑知识", style = MaterialTheme.typography.titleLarge)
-            Field(p.name, "规范名称", { p = p.copy(name = it) }); Field(p.chapter, "章节", { p = p.copy(chapter = it) })
-            Field(aliases, "别名（精确匹配，逗号分隔）", { aliases = it })
-            Field(p.concept, "概念", { p = p.copy(concept = it) }, 3); Field(p.conditions, "适用条件", { p = p.copy(conditions = it) }, 2)
-            Field(p.methods, "常用方法", { p = p.copy(methods = it) }, 2); Field(p.pitfalls, "易错点", { p = p.copy(pitfalls = it) }, 2)
-            Field(p.source, "内容来源", { p = p.copy(source = it) })
-            Row { Checkbox(p.confidence == Confidence.CONFIRMED, { p = p.copy(confidence = if (it) Confidence.CONFIRMED else Confidence.PENDING) }); Text("我已核对这些知识内容", Modifier.padding(top = 12.dp)) }
-            Button({ save(p.copy(aliases = tags(aliases))) }, Modifier.fillMaxWidth()) { Text("保存知识") }
-        }
+@Composable private fun KnowledgeEditor(s:Snapshot,original:KnowledgePoint,close:()->Unit,save:(KnowledgePoint)->Unit) {
+    var p by remember(original.id){mutableStateOf(original)};var aliases by remember {mutableStateOf(original.aliases.joinToString("，"))};var picker by remember {mutableStateOf("")}
+    ModalBottomSheet(onDismissRequest=close) {Page {
+        Text("编辑知识体系",style=MaterialTheme.typography.titleLarge)
+        Field(p.name,"规范名称",{p=p.copy(name=it)});Field(aliases,"别名（逗号分隔、精确匹配）",{aliases=it})
+        val types=if(s.knowledgePoints.none {it.id==p.id}) KnowledgeType.entries else if(original.type==KnowledgeType.CANDIDATE) listOf(KnowledgeType.CANDIDATE,KnowledgeType.METHOD,KnowledgeType.CONCEPT) else listOf(original.type)
+        Choices(types.map {it.label()},p.type.label()){label->p=p.copy(type=types.first {it.label()==label})}
+        Text("父目录：${s.knowledgePoints.find {it.id==p.parentId}?.name ?: "根目录"}")
+        if(p.type!=KnowledgeType.DOMAIN) Row {TextButton({picker="parent"}){Text("选择 / 移动目录")};TextButton({p=p.copy(parentId=null)}){Text("移到根目录")}}
+        if(p.type!=KnowledgeType.DOMAIN) TextButton({picker="cross"}) {Text("增加交叉入口（共享同一方法）")}
+        p.crossParents.forEach {id->TextButton({p=p.copy(crossParents=p.crossParents-id)}) {Text("移除入口：${s.knowledgePoints.find {it.id==id}?.name}")}}
+        Field(p.chapter,"原章节标记（保留历史）",{p=p.copy(chapter=it)})
+        Field(p.concept,"概念 / 内容",{p=p.copy(concept=it)},3);Field(p.conditions,"适用条件",{p=p.copy(conditions=it)},3)
+        Field(p.methods,"步骤 / 辨识线索",{p=p.copy(methods=it)},3);Field(p.pitfalls,"常见误用",{p=p.copy(pitfalls=it)},2);Field(p.source,"来源 / 待核对说明",{p=p.copy(source=it)},2)
+        Row {Checkbox(p.confidence==Confidence.CONFIRMED,{p=p.copy(confidence=if(it) Confidence.CONFIRMED else Confidence.PENDING)});Text("已核对内容（不计学习强化）",Modifier.padding(top=12.dp))}
+        Button({save(p.copy(aliases=tags(aliases),parentId=if(p.type==KnowledgeType.DOMAIN) null else p.parentId,crossParents=if(p.type==KnowledgeType.DOMAIN) emptyList() else p.crossParents))},Modifier.fillMaxWidth()){Text("保存")}
+    }}
+    if(picker.isNotBlank()) NodePicker(s,"选择组织目录",setOf(KnowledgeType.DOMAIN,KnowledgeType.TOPIC),{picker=""}) {node->
+        p=if(picker=="parent") p.copy(parentId=node.id,crossParents=p.crossParents-node.id) else p.copy(crossParents=(p.crossParents+node.id).distinct());picker=""
     }
 }

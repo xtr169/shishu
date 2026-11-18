@@ -12,7 +12,7 @@ import cn.shishu.study.StudyViewModel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun TopicSelection(s: Snapshot, itemId: String, selected: List<String>, change: (List<String>) -> Unit) {
-    val points = LocalLibrary.current.index.rows[itemId]?.points.orEmpty()
+    val points = LocalLibrary.current.index.rows[itemId]?.points.orEmpty().filter { it.type != KnowledgeType.METHOD }
     if (points.isEmpty()) Text("此题还没有知识关联，记录将保留在本题。", style = MaterialTheme.typography.bodySmall)
     else {
         Text("本次实际检验了哪些知识？可不选", style = MaterialTheme.typography.bodySmall)

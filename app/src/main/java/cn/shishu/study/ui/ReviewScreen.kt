@@ -15,7 +15,7 @@ import coil.compose.AsyncImage
 val LocalOpenReview = staticCompositionLocalOf<(String, String?, String?) -> Unit> { { _, _, _ -> } }
 private fun ReviewKind.label() = when(this) {
     ReviewKind.TITLE -> "题目标题"; ReviewKind.TEXT -> "题干转录"; ReviewKind.WORK -> "学生作答 / 自述"
-    ReviewKind.ANNOTATION -> "教师批注"; ReviewKind.KNOWLEDGE -> "知识关联"; ReviewKind.SEGMENT -> "图片片段与归属"; ReviewKind.ERROR -> "错因与引用"
+    ReviewKind.ANNOTATION -> "教师批注"; ReviewKind.KNOWLEDGE -> "知识关联"; ReviewKind.SEGMENT -> "图片片段与归属"; ReviewKind.ERROR -> "错因与引用"; ReviewKind.METHODS -> "涉及 / 可用方法"; ReviewKind.METHOD_ATTEMPT -> "同次尝试的方法归属与表现"
 }
 private fun ReviewState.label() = when(this) {
     ReviewState.PENDING -> "未核对"; ReviewState.CORRECT -> "认可"; ReviewState.REJECTED -> "有误 / 不成立"; ReviewState.UNSURE -> "仍不确定"
@@ -99,10 +99,10 @@ private fun ReviewState.label() = when(this) {
                     Row { Checkbox(f.id in selection, { chosen -> selection = if(chosen) selection + f.id else selection - f.id }, enabled = current)
                         Text("${f.state.label()} · ${if(f.locked) "人工已确认，受保护" else "可继续核对"}", Modifier.padding(top = 12.dp)) }
                     Text("来源：${if(f.origin == ReviewOrigin.USER_PROVIDED) "用户提供" else if(f.origin == ReviewOrigin.USER_REVIEWED_AI) "用户核对的AI候选" else "AI候选，尚非人工事实"}", style = MaterialTheme.typography.labelSmall)
-                    MathText(row.before)
+                    if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,f.value) else MathText(row.before)
                     row.edit?.let { edit ->
                         HorizontalDivider(); Text("待应用：旧值 ↑ → 新值 ↓", color = MaterialTheme.colorScheme.primary)
-                        MathText(row.after.orEmpty()); Text(edit.change.reason, style = MaterialTheme.typography.bodySmall)
+                        if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,edit.change.after) else MathText(row.after.orEmpty()); Text(edit.change.reason, style = MaterialTheme.typography.bodySmall)
                         if (f.locked && edit.change.after != f.value) Text("与人工确认内容冲突：请先明确解锁，再核对新值。", color = MaterialTheme.colorScheme.error)
                         TextButton({ vm.captureAction { vm.repo.change { Dialogues.discardEdit(it, id, f.id) } } }, enabled = current) { Text("丢弃这条提议") }
                     }
@@ -145,20 +145,34 @@ private fun ReviewState.label() = when(this) {
             vm.captureAction { vm.repo.change { Dialogues.apply(it, id, operation, revision, selection) }; selection = emptySet(); applying = null; vm.notice.value = "选中修订已应用，评估已按有效证据更新" }
         }) { Text("确认应用这些项目") } }, dismissButton = { TextButton({ applying = null }) { Text("继续核对") } })
     }
-    editing?.let { f -> ReviewEditor(d, f, { editing = null }) { value -> vm.captureAction {
+    editing?.let { f -> ReviewEditor(s, d, f, { editing = null }) { value -> vm.captureAction {
         vm.repo.change { Dialogues.edit(it, id, f.id, value) }; selection = selection + f.id; editing = null
     } } }
 }
 
-@Composable private fun ReviewEditor(d: ReviewDialogue, f: ReviewField, close: () -> Unit, save: (ReviewValue) -> Unit) {
+@Composable private fun ReviewEditor(s: Snapshot, d: ReviewDialogue, f: ReviewField, close: () -> Unit, save: (ReviewValue) -> Unit) {
     var v by remember(f.id) { mutableStateOf(d.edits.find { it.change.fieldId == f.id }?.change?.after ?: f.value) }
     var labels by remember(f.id) { mutableStateOf(v.labels.joinToString("\n")) }
+    var picking by remember { mutableStateOf<Int?>(null) }
     AlertDialog(onDismissRequest = close, title = { Text("局部修改 · ${f.kind.label()}") }, text = {
         LazyColumn(Modifier.heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text("保存为待应用的用户提供修订，不会立即改画像。", style = MaterialTheme.typography.bodySmall) }
             when(f.kind) {
                 ReviewKind.TITLE, ReviewKind.TEXT, ReviewKind.WORK, ReviewKind.ANNOTATION -> item { Field(v.text, "修订内容", { v = v.copy(text = it) }, 4) }
-                ReviewKind.KNOWLEDGE -> item { Field(labels, "每行一个知识点（最多20个）", { labels = it }, 4) }
+                ReviewKind.KNOWLEDGE, ReviewKind.METHODS -> item { Field(labels, "每行一个知识点（最多20个）", { labels = it }, 4) }
+                ReviewKind.METHOD_ATTEMPT -> {
+                    items(v.performances.indices.toList(),key={ "method:$it" },contentType={ "method-correction" }) { i ->
+                        val p=v.performances[i]
+                        fun update(next:MethodPerformance) { v=v.copy(performances=v.performances.toMutableList().also {it[i]=next}) }
+                        Column {
+                            Text(s.knowledgePoints.find {it.id==p.methodId}?.name ?: p.methodId)
+                            TextButton({picking=i}) {Text("纠正方法归属")}
+                            Choices(MethodOutcome.entries.map {it.label()},p.outcome.label()) {label->update(p.copy(outcome=MethodOutcome.entries.first {it.label()==label}))}
+                            Choices(Assistance.entries.map {it.label()},p.assistance.label()) {label->update(p.copy(assistance=Assistance.entries.first {it.label()==label}))}
+                            Text(p.basis.label());Field(p.evidence,"原尝试依据",{update(p.copy(evidence=it))},3)
+                        }
+                    }
+                }
                 ReviewKind.SEGMENT -> {
                     val seg = requireNotNull(v.segment)
                     item { Field(seg.text, "片段原文", { v = v.copy(segment = seg.copy(text = it)) }, 3) }
@@ -181,8 +195,14 @@ private fun ReviewState.label() = when(this) {
                 }
             }
         }
-    }, confirmButton = { TextButton({ save(if(f.kind == ReviewKind.KNOWLEDGE) v.copy(labels = labels.lines().map { it.trim() }.filter { it.isNotBlank() }) else v) }) { Text("保存待应用修订") } },
+    }, confirmButton = { TextButton({ save(if(f.kind in setOf(ReviewKind.KNOWLEDGE,ReviewKind.METHODS)) v.copy(labels = labels.lines().map { it.trim() }.filter { it.isNotBlank() }) else v) }) { Text("保存待应用修订") } },
         dismissButton = { TextButton(close) { Text("取消") } })
+    if(picking!=null) NodePicker(s,"纠正为明确方法",setOf(KnowledgeType.METHOD),{picking=null}) {p->
+        val index=requireNotNull(picking);v=v.copy(performances=v.performances.toMutableList().also {it[index]=it[index].copy(methodId=p.id)});picking=null
+    }
+}
+@Composable private fun MethodReviewText(s:Snapshot,value:ReviewValue) {
+    value.performances.forEach { p->Text("${s.knowledgePoints.find {it.id==p.methodId}?.name} · ${p.outcome.label()} · ${p.assistance.label()}");Text(p.evidence);Text(p.basis.label(),style=MaterialTheme.typography.bodySmall) }
 }
 @Composable private fun ProblemChoice(count: Int, selected: Int?, change: (Int?) -> Unit) {
     val labels = listOf("归属待定") + (1..count).map { "第${it}题" }

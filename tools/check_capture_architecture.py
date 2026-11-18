@@ -13,7 +13,10 @@ repo = (app / 'data/StudyRepository.kt').read_text()
 assert 'Captures.blocked' in queue and 'WAITING_CAPTURE' in queue
 assert 'ImagePayloads.encode' in images and 'BitmapFactory' not in images
 assert worker.count('TaskImages.imageData') == 3  # organization, review, and all vision tutoring/retries
-assert 'ImageInputs.fullText' in worker
+assert 'AnalysisPipeline.requestText' in worker
+analysis = (core / 'AnalysisPipeline.kt').read_text()
+assert 'ImageInputs.fullText(s,itemId)' in analysis and 'MethodCatalog.context(s)' in analysis
+assert 'OutputPolicy.CONTEXT_CHARS' in analysis
 assert 'Captures.finish' in vm and 'Channel<suspend () -> Unit>' in vm
 assert 'application.scope.launch' in vm
 assert '"crop" -> page = "capture"' in ui and '"capture" -> finish()' in ui

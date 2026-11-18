@@ -22,7 +22,7 @@ object StructuredOutput {
     }
     fun organization(text: String): Organization = codec.decodeFromString<Organization>(unwrap(text)).also { result ->
         require(result.items.size in 1..12 && result.items.all { it.title.length <= 300 && it.text.isNotBlank() && it.text.length <= 60_000 &&
-            it.knowledge.size <= 20 && it.methods.size <= 20 && it.uncertainty.length <= 3000 }) { "整理结果缺少正文或超过条目限制，请重试或手动整理" }
+            it.knowledge.size <= 20 && it.methods.size <= 20 && (it.knowledge + it.methods).all { label -> label.length in 1..60 && label.isNotBlank() } && it.uncertainty.length <= 3000 }) { "整理结果缺少正文或超过条目限制，请重试或手动整理" }
     }
     fun variant(text: String): Variant = codec.decodeFromString<Variant>(unwrap(text)).also {
         require(it.title.isNotBlank() && it.title.length <= 300 && it.text.isNotBlank() && it.text.length <= 60_000 &&

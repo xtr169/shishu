@@ -16,7 +16,7 @@ class KnowledgeMigrationTest {
     private fun legacy(): Snapshot = codec.decodeFromString(javaClass.getResource("/schema1.json")!!.readText())
     @Test fun schemaOnePreservesOriginalRecordsAndNeverGuessesTopicEvidence() {
         val old = legacy(); val next = Migrations.upgrade(old); Validation.snapshot(next)
-        assertEquals(4, next.schema); assertEquals(old.media, next.media); assertEquals(old.links, next.links)
+        assertEquals(5, next.schema); assertEquals(old.media, next.media); assertEquals(old.links, next.links)
         assertEquals(old.providers, next.providers); assertEquals(old.preferences, next.preferences)
         assertEquals(old.memories, next.memories); assertEquals(old.messages, next.messages)
         assertEquals(old.jobs, next.jobs); assertEquals(old.reviews, next.reviews)
@@ -44,10 +44,10 @@ class KnowledgeMigrationTest {
         assertEquals(ItemCollection.SAVED, Item(title = "普通题").collection)
     }
     @Test fun renameKeepsStableRelationshipsAndRejectsAliasCollision() {
-        val s = Migrations.upgrade(legacy()); val p = s.knowledgePoints.single()
+        val s = Migrations.upgrade(legacy()); val p = s.knowledgePoints.single { it.id in s.knowledgeLinks.map { l -> l.knowledgeId } }
         val next = Knowledge.edit(s, p.copy(name = "导数概述", aliases = listOf("导数", "导函数"), concept = "用户校正内容"))
-        assertEquals(p.id, next.knowledgePoints.single().id); assertEquals(s.knowledgeLinks, next.knowledgeLinks)
-        assertEquals("用户校正内容", next.knowledgePoints.single().concept)
+        assertEquals(p.id, next.knowledgePoints.single { it.id == p.id }.id); assertEquals(s.knowledgeLinks, next.knowledgeLinks)
+        assertEquals("用户校正内容", next.knowledgePoints.single { it.id == p.id }.concept)
         assertThrows(IllegalArgumentException::class.java) { Knowledge.edit(next, KnowledgePoint(name = "导函数")) }
     }
     @Test fun editsIncrementInputVersionAndDeletingClearsOnlyOwnedRelations() {
@@ -64,7 +64,7 @@ class KnowledgeMigrationTest {
         val next = RecordCodec.decode(oldRows)
         assertEquals(Migrations.upgrade(legacy()), next)
         assertEquals(next, RecordCodec.decode(RecordCodec.encode(next)))
-        assertThrows(IllegalArgumentException::class.java) { RecordCodec.decode(oldRows + LogicalRecord("schema", "version", null, "5")) }
+        assertThrows(IllegalArgumentException::class.java) { RecordCodec.decode(oldRows + LogicalRecord("schema", "version", null, "6")) }
     }
     @Test fun realSqliteRecordsSurviveUpgradeCommitAndReopen() {
         val root = Files.createTempDirectory("schema-reopen").toFile()

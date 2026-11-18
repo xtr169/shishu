@@ -88,7 +88,8 @@ import java.io.File
     LaunchedEffect(openTasks) { if (openTasks) { if (page !in listOf("capture", "crop")) page = "tasks"; vm.openTasks.value = false } }
     BackHandler(page !in listOf("home", "library", "knowledge", "review")) { back() }
     LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value = null } }
-    CompositionLocalProvider(LocalLibrary provides projection, LocalOpenReview provides { target, task, analysis ->
+    val mastery by vm.mastery.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalMastery provides mastery, LocalLibrary provides projection, LocalOpenReview provides { target, task, analysis ->
         vm.openReview(target, task, analysis) { id -> dialogueId = id; itemId = target; page = "dialogue" }
     }) { StudyTheme(snapshot.preferences) {
         val reduced = LocalReduceMotion.current
@@ -115,7 +116,7 @@ import java.io.File
                             { collection -> vm.preferences { it.copy(importCollection = collection) } }, { knowledgeId = it; page = "knowledgeDetail" })
                         "library" -> LibraryScreen(snapshot, open, { edit(null) })
                         "knowledge" -> KnowledgeScreen(vm, snapshot) { knowledgeId = it; page = "knowledgeDetail" }
-                        "knowledgeDetail" -> snapshot.knowledgePoints.find { it.id == knowledgeId }?.let { KnowledgeDetail(vm, snapshot, it, open) }
+                        "knowledgeDetail" -> snapshot.knowledgePoints.find { it.id == knowledgeId }?.let { KnowledgeDetail(vm, snapshot, it, open) { target -> knowledgeId = target } }
                         "tasks" -> TaskScreen(vm, snapshot, open)
                         "detail" -> snapshot.items.find { it.id == itemId }?.let { item -> DetailScreen(vm, snapshot, item, open,
                             { edit(item.id) }, pick, take, { page = tab }, { knowledgeId = it; page = "knowledgeDetail" }, { page = "tasks" }, { page = "chat" }) {
@@ -147,6 +148,7 @@ import java.io.File
 @Composable internal fun HomeScreen(s: Snapshot, open: (String) -> Unit, add: () -> Unit, pick: () -> Unit, camera: () -> Unit,
     assistant: () -> Unit, collection: (ItemCollection) -> Unit, topic: (String) -> Unit) {
     val index = LocalLibrary.current.index
+    val mastery = LocalMastery.current
     LazyPage {
         block("capture") {
         Text("把思路，一点点拾起来", style = MaterialTheme.typography.headlineMedium)
@@ -169,15 +171,15 @@ import java.io.File
             Choices(ItemCollection.entries.map { it.label() }, s.preferences.importCollection.label()) { label -> collection(ItemCollection.entries.first { it.label() == label }) }
         }
         }
-        val weak = index.assessments.values.filter { it.state == TopicState.CONSOLIDATE }.take(3)
+        val weak = mastery.values.filter { it.unresolved > 0 || (it.score?.let { score -> score < 50 } == true) }.take(3)
         if (weak.isNotEmpty()) {
             block("weak-title") { Text("值得再巩固", style = MaterialTheme.typography.titleLarge) }
-            items(weak, key = { "topic:" + it.knowledgeId }, contentType = { "topic" }) { a ->
-                val point = index.points.getValue(a.knowledgeId)
+            items(weak, key = { "topic:" + it.methodId }, contentType = { "topic" }) { a ->
+                val point = index.points.getValue(a.methodId)
                 Card(onClick = { topic(point.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(point.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${a.sampleCount} 道题的证据 · 查看判断依据 →", style = MaterialTheme.typography.bodySmall)
+                        Text("${a.score?.let { "掌握估计 $it" } ?: "证据不足"} · ${a.unresolved} 道卡点题 · 查看来源 →", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

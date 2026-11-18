@@ -97,7 +97,7 @@ class ReviewValidationTest {
             for (schema in 1..3) {
                 val old = Snapshot(schema = schema, items = listOf(Item(text = "合成旧题")), providers = listOf(provider), preferences = Preferences(defaultProviderId = provider.id))
                 val next = RecordCodec.decode(RecordCodec.encode(old))
-                assertEquals(4, next.schema); assertEquals(old.providers, next.providers); assertEquals(old.items.single().id, next.items.single().id)
+                assertEquals(5, next.schema); assertEquals(old.providers, next.providers); assertEquals(old.items.single().id, next.items.single().id)
                 assertTrue(next.dialogues.isEmpty())
             }
         } finally { dir.deleteRecursively() }

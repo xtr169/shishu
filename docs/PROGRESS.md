@@ -244,3 +244,15 @@
 - 两包与所有旧包同证书SHA256 d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae。14入口、7桩/35反向、25入口反向、资源/zipalign/签名/三项架构/隐私检查通过。原dist38个文件摘要逐一不变，8份旧APK/2份mapping固定清单通过。未打印凭证。
 - dist/0.4.1保存APK、校验/签名、完整R8报告、构建来源与入口审计、安装说明/本轮报告及optimized暂停推荐标记；新旧产物和日志不入Git。README、BUILD、INSTALL、ARCHITECTURE和ITERATION_06_REPORT明确仅发现并修复库模型缺陷；SDK单变量对照没有证明启动修复，保守R8是规避，原设备根因仍未确认。
 - 未做Android/ART/设备冷启动、Room/KeyVault覆盖、WorkManager系统恢复、帧率或真实模型验收。普通debug继续默认，optimized暂停推荐。最终文档提交后退出本进程，不进入第七轮，不启动新Codex，不push。宿主从最终交付提交核验并决定后续串行接续，不能把候选包视为原故障已闭环。
+
+## 第七轮阶段一：方法实体、回放模型与原生接线（进行中）
+
+从接续提交1d98725 / feat/method-mastery-curves开始，未启动子代理/递归Codex，保留普通debug默认与optimized暂停推荐。新增显式目录类型、20个可编辑策略、具体方法关联、实际尝试/修订和版本化工程估计；schema5/备份记录、核对受限补丁、原生目录/曲线/记录入口已实现。算法与边界见METHOD_MASTERY.md。
+
+已运行 `tools/build.sh :core:test --rerun`（domain-test-1.log）：204项，其中12项新模型测试通过，9项旧测试因schema版本/种子目录扩展而失败。只更新当前schema断言、未来拒绝版本及按原ID查卡片的定位，没有删除旧断言。
+
+随后 `:core:test --rerun :app:compileDebugKotlin`（domain-ui-2.log）：核心204项通过；Android编译发现首页在Lazy构造中读取CompositionLocal及跨模块可空智能转换，已改为组合上下文读取/显式空值处理。双协议/备份/SQLite/500方法合成性能回归已补，正在重跑。未做真机、模型质量或原崩溃验收。
+
+阶段一最终验证：`tools/build.sh :core:test --rerun :app:compileDebugKotlin` 在 `.orchestration/i07/phase1-final.log` 成功（2m17s），**220项/0失败/0错误/0跳过**。保留原192项，新增28项涵盖数值、完整纵向、目录/拆并、输入失效、双HTTP协议、备份/SQLite与性能。此前213项成功的日志domain-ui-3.log记录5000题/500方法/10000尝试：构建+回放51ms，100次消息变化5ms/0重建，时间投影43ms（仅宿主JVM）。
+
+四项后台/收录/核对/方法架构守卫与源码隐私扫描通过。原收录检查改为追踪Worker→AnalysisPipeline.requestText→ImageInputs.fullText的完整调用链，并验证词表/预算，原裁剪完整性断言保留。严格父级/别名/拆并环、同次修订与新增尝试失效回归通过。Room5 schema导出及Android Kotlin编译完成，尚未运行双变体打包/Lint与R8机制回归，下一阶段执行版本0.5.0/code7交付检查；设备/ART仍未验。
