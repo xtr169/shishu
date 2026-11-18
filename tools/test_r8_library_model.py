@@ -8,21 +8,25 @@ import zipfile
 
 from check_android_sdk import check, configured_jar
 from classfile import ClassFile
+from java_tools import jdk17
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--sdk-jar', type=Path, default=configured_jar())
+    parser.add_argument('--sdk-jar', type=Path)
     parser.add_argument('--legacy-jar', type=Path)
     parser.add_argument('--output', type=Path, default=ROOT / '.orchestration/i06/library-probe')
     args = parser.parse_args()
+    args.sdk_jar = args.sdk_jar or configured_jar()
+    java = jdk17() / 'bin/java'
+    javac = java.parent / 'javac'
     check(args.sdk_jar)
     args.output.mkdir(parents=True, exist_ok=True)
     classes = args.output / 'classes'
     classes.mkdir(exist_ok=True)
-    subprocess.run(['javac', '--release', '8', '-d', str(classes), str(ROOT / 'tools/compat/CacheProbe.java')], check=True)
+    subprocess.run([str(javac), '--release', '8', '-d', str(classes), str(ROOT / 'tools/compat/CacheProbe.java')], check=True)
     source = args.output / 'input.jar'
     with zipfile.ZipFile(source, 'w') as out:
         for path in classes.glob('*.class'):
@@ -54,12 +58,12 @@ def main():
         config.write_text('-keep class CacheProbe { public static void main(java.lang.String[]); }\n'
                           '-dontwarn java.lang.ClassValue\n' + extra + '\n')
         output = args.output / (name + '.jar')
-        command = ['java', '-Xmx768m', '-XX:ActiveProcessorCount=2', '-cp', str(r8), 'com.android.tools.r8.R8',
+        command = [str(java), '-Xmx768m', '-XX:ActiveProcessorCount=2', '-cp', str(r8), 'com.android.tools.r8.R8',
                    '--classfile', '--release', '--lib', str(library), '--pg-conf', str(config),
                    '--output', str(output), str(source)]
         with (args.output / (name + '-build.txt')).open('w') as log:
             subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True)
-        run = subprocess.run(['java', '-cp', str(output), 'CacheProbe'], capture_output=True, text=True)
+        run = subprocess.run([str(java), '-cp', str(output), 'CacheProbe'], capture_output=True, text=True)
         (args.output / (name + '-runtime.txt')).write_text(run.stdout + run.stderr)
         with zipfile.ZipFile(output) as jar:
             callbacks = [ClassFile(jar.read(n)) for n in jar.namelist() if n.endswith('.class')]

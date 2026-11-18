@@ -35,3 +35,15 @@ tasks.register<JavaExec>("performanceFixture") {
     maxHeapSize = "512m"
     systemProperty("java.awt.headless", "true")
 }
+
+tasks.register<Jar>("startupProbeJar") {
+    description = "Package only synthetic startup probe classes for controlled R8/JVM regression"
+    dependsOn(tasks.testClasses)
+    archiveClassifier.set("startup-probe")
+    from(sourceSets.test.get().output) { include("cn/shishu/core/StartupProbe*.class") }
+    doLast {
+        layout.buildDirectory.file("startup-runtime-classpath.txt").get().asFile.writeText(
+            sourceSets.main.get().runtimeClasspath.files.filter { it.isFile }.joinToString("\n") { it.absolutePath }
+        )
+    }
+}

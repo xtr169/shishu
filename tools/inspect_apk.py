@@ -7,15 +7,25 @@ import struct
 import subprocess
 import zipfile
 
-VERSION = '0.4.0'
-CODE = 5
+VERSION = '0.4.1'
+CODE = 6
 # These minSdk26 API outlines have no framework implementation, only a throwing <clinit>.
 R8_STUBS = {
     b'Landroid/app/AppComponentFactory;': (0x1001, b'Ljava/lang/Object;', []),
     b'Landroid/app/ServiceStartNotAllowedException;': (0x1001, b'Ljava/lang/IllegalStateException;', []),
     b'Landroid/app/ForegroundServiceStartNotAllowedException;': (0x1011, b'Landroid/app/ServiceStartNotAllowedException;', [b'Landroid/os/Parcelable;']),
+    b'Landroid/view/WindowInsetsAnimation$Callback;': (0x1001, b'Ljava/lang/Object;', []),
+    b'Landroid/view/translation/ViewTranslationCallback;': (0x1601, b'Ljava/lang/Object;', []),
+    b'Landroid/window/OnBackInvokedCallback;': (0x1601, b'Ljava/lang/Object;', []),
+    b'Landroid/window/OnBackAnimationCallback;': (0x1601, b'Ljava/lang/Object;', [b'Landroid/window/OnBackInvokedCallback;']),
 }
-FORBIDDEN = (b'Ljava/', b'Landroid/os/', b'Landroid/app/', b'Lcn/shishu/core/LiveSmoke', b'Lcn/shishu/core/PerformanceFixture', b'Lorg/sqlite/')
+SUPPORT_CLASSES = {b'Landroid/support/v4/app/RemoteActionCompatParcelizer;', b'Landroid/support/v4/graphics/drawable/IconCompatParcelizer;'}
+for _type in ['app/INotificationSideChannel', 'os/IResultReceiver', 'os/IResultReceiver2']:
+    SUPPORT_CLASSES.update(('Landroid/support/v4/' + _type + suffix + ';').encode()
+                           for suffix in ['', '$Default', '$Stub', '$Stub$Proxy', '$_Parcel'])
+SUPPORT_CLASSES.update(('Landroid/support/v4/os/ResultReceiver' + suffix + ';').encode()
+                       for suffix in ['', '$1', '$MyResultReceiver', '$MyRunnable'])
+FORBIDDEN = (b'Ljava/', b'Landroid/', b'Lcn/shishu/core/LiveSmoke', b'Lcn/shishu/core/PerformanceFixture', b'Lcn/shishu/core/StartupProbe', b'Lorg/sqlite/')
 
 
 class Dex:
@@ -52,6 +62,34 @@ class Dex:
         for index in range(self.u32(96)):
             offset = self.u32(100) + index * 32
             yield self.type(self.u32(offset)), offset
+
+    def signature(self, index):
+        owner, name, result, pos = self.method(index)
+        parameters = [self.type(struct.unpack_from('<H', self.data, pos + 4 + i * 2)[0])
+                      for i in range(self.u32(pos))] if pos else []
+        return owner, name, b'(' + b''.join(parameters) + b')' + result
+
+    def definitions(self, offset):
+        pos = self.u32(offset + 24)
+        if not pos:
+            return {}
+        counts = []
+        for _ in range(4):
+            count, pos = self.leb(pos)
+            counts.append(count)
+        for _ in range(sum(counts[:2])):
+            _, pos = self.leb(pos)
+            _, pos = self.leb(pos)
+        methods = {}
+        for count in counts[2:]:
+            index = 0
+            for _ in range(count):
+                delta, pos = self.leb(pos)
+                index += delta
+                flags, pos = self.leb(pos)
+                code, pos = self.leb(pos)
+                methods[self.signature(index)[1:]] = (flags, code)
+        return methods
 
     def verify_stub(self, descriptor, offset, synthesized):
         assert descriptor in R8_STUBS, 'Unapproved framework class'
@@ -126,7 +164,7 @@ def inspect(path, variant, mapping):
             dex = Dex(apk.read(name))
             for descriptor, offset in dex.classes():
                 assert descriptor not in classes, 'Duplicate DEX definition'
-                if descriptor.startswith(FORBIDDEN):
+                if descriptor.startswith(FORBIDDEN) and descriptor not in SUPPORT_CLASSES:
                     assert variant == 'optimized', 'Build-only class bundled'
                     dex.verify_stub(descriptor, offset, synthesized)
                     stubs.add(descriptor)

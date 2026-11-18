@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -13,8 +15,8 @@ android {
         applicationId = "cn.shishu.study"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.4.1"
     }
     buildTypes {
         create("optimized") {
@@ -37,6 +39,16 @@ android {
     signingConfigs.getByName("debug") { storeFile = rootProject.file(".toolchain/debug.keystore") }
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+val verifyAndroidLibraryModel = tasks.register("verifyAndroidLibraryModel") {
+    doLast {
+        val platform = android.bootClasspath.first { it.name == "android.jar" }
+        ZipFile(platform).use { sdk ->
+            check(sdk.getEntry("java/lang/ClassValue.class") != null) { "SDK34 Java model is incomplete; see docs/BUILD.md" }
+            check(sdk.getEntry("android/app/ActivityThread.class") == null) { "Use official public SDK stubs, not a runtime framework JAR" }
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(verifyAndroidLibraryModel) }
 dependencies {
     implementation(project(":core"))
     implementation("androidx.exifinterface:exifinterface:1.3.7")

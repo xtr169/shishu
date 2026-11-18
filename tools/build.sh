@@ -6,6 +6,7 @@ export GRADLE_USER_HOME="$TASK_ROOT/.gradle-home"
 export ANDROID_USER_HOME="$TASK_ROOT/.toolchain/android-user"
 if [[ -z "${JAVA_HOME:-}" && -d /usr/lib/jvm/java-17-openjdk-arm64 ]]; then export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64; fi
 mkdir -p .orchestration dist .toolchain
+python3 tools/check_android_sdk.py
 TASK_ARGS=()
 TASK_GRADLE=./gradlew
 if [[ "$(uname -m)" == "aarch64" ]]; then

@@ -2,54 +2,61 @@
 set -euo pipefail
 TASK_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$TASK_ROOT"
-if [[ "${1:-}" != "--existing" ]]; then tools/build.sh :core:test :app:assembleOptimized :app:lintOptimized; fi
-TASK_DIST=dist/0.4.0
-TASK_APK="$TASK_DIST/MathStudyApp-0.4.0-optimized-local.apk"
+if [[ "${1:-}" != "--existing" ]]; then tools/build.sh :core:test --rerun :app:assembleOptimized :app:lintOptimized; fi
+TASK_DIST=dist/0.4.1
+TASK_APK="$TASK_DIST/MathStudyApp-0.4.1-optimized-local.apk"
 test -f app/build/outputs/apk/optimized/app-optimized.apk
-test -f "$TASK_DIST/MathStudyApp-0.4.0-debug.apk"
+test -f "$TASK_DIST/MathStudyApp-0.4.1-debug.apk"
+python3 tools/check_preserved_artifacts.py
 mkdir -p "$TASK_DIST"
 cp app/build/outputs/apk/optimized/app-optimized.apk "$TASK_APK"
 apksigner verify --verbose --print-certs "$TASK_APK" > "$TASK_DIST/signature-optimized.txt"
 zipalign -c 4 "$TASK_APK"
 python3 tools/inspect_apk.py "$TASK_APK" --variant optimized
 python3 tools/test_apk_guards.py "$TASK_APK"
+python3 tools/check_startup_apk.py "$TASK_APK" --mapping app/build/outputs/mapping/optimized/mapping.txt --output "$TASK_DIST/optimized-startup-audit.json"
+python3 tools/test_startup_guards.py "$TASK_APK" app/build/outputs/mapping/optimized/mapping.txt
+python3 tools/check_preserved_artifacts.py --compare-signature "$TASK_APK"
 python3 tools/check_capture_architecture.py
 python3 tools/check_dialogue_architecture.py
 python3 tools/check_background_architecture.py
 python3 tools/check_privacy.py "$TASK_APK"
 python3 - <<'PY'
-import gzip
 import hashlib
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
-root = Path('dist/0.4.0')
+root = Path('dist/0.4.1')
 def certificate(path):
     text = subprocess.check_output(['apksigner', 'verify', '--print-certs', str(path)], text=True)
     return re.search(r'Signer #1 certificate SHA-256 digest: ([a-f0-9]+)', text).group(1)
-debug = root / 'MathStudyApp-0.4.0-debug.apk'
-optimized = root / 'MathStudyApp-0.4.0-optimized-local.apk'
+debug = root / 'MathStudyApp-0.4.1-debug.apk'
+optimized = root / 'MathStudyApp-0.4.1-optimized-local.apk'
 assert certificate(debug) == certificate(optimized), 'Debug/optimized signatures differ'
 expected = Path(str(debug) + '.sha256').read_text().split()[0]
 assert hashlib.sha256(debug.read_bytes()).hexdigest() == expected, 'Packaged debug was changed'
-with Path('app/build/outputs/mapping/optimized/mapping.txt').open('rb') as source:
-    with gzip.open(root / 'optimized-mapping.txt.gz', 'wb') as target:
-        shutil.copyfileobj(source, target)
+config = Path('app/build/outputs/mapping/optimized/configuration.txt').read_text().splitlines()
+assert '-dontoptimize' in config and '-dontobfuscate' in config and '-dontshrink' not in config
+assert Path('app/build/outputs/mapping/optimized/usage.txt').stat().st_size > 0, 'No shrinking report'
+assert optimized.stat().st_size < debug.stat().st_size, 'Unexpected unshrunk candidate'
 (root / 'optimized-comparison.txt').write_text(
-    '0.4.0/code5; cn.shishu.study; same certificate as packaged debug.\n'
-    'DIAGNOSTIC ONLY - NOT RECOMMENDED FOR INSTALLATION OR USE.\n'
+    '0.4.1/code6; cn.shishu.study; same certificate as packaged debug.\n'
+    'CONSERVATIVE COMPATIBILITY CANDIDATE - DEBUG REMAINS THE DEFAULT.\n'
     'User reports 0.3.0 optimized crashes immediately at startup while debug works. Cause unresolved.\n'
-    '0.4.0 has NOT been device retested; build/DEX checks do NOT prove that crash is fixed.\n'
-    'Non-debuggable; profileable shell; R8/resource shrinking. Local testing signature, not production release.\n'
+    '0.4.1 has NOT been device retested; build/DEX checks do NOT prove that crash is fixed.\n'
+    'Official SDK34 library model. R8 code/resource shrinking ON; code optimization and obfuscation OFF.\n'
+    'Containment only: no device confirmation that this addresses the reported startup crash.\n'
+    'Non-debuggable; profileable shell. Local testing signature, not production release.\n'
     'APK/DEX/mapping verified; Room/serialization/WorkManager device smoke test NOT performed.\n'
     'Certificate SHA256: ' + certificate(optimized) + '\n')
 (root / 'OPTIMIZED-DO-NOT-RECOMMEND.txt').write_text(
-    '仅诊断保留，暂停推荐安装或使用。用户报告0.3.0优化包启动即崩溃、debug正常；根因未明。\n'
-    '0.4.0未进行设备复测，本轮未修复此故障。构建和DEX检查通过不代表崩溃已修复。\n')
+    '保守兼容候选，暂停推荐，默认使用debug。0.3.0优化包启动即崩溃的设备根因仍未确认。\n'
+    '已修正SDK库模型；保留R8代码/资源裁剪，停用代码重写与名称混淆作为规避。\n'
+    '没有设备复测；构建、JVM或DEX检查通过不代表手机启动崩溃已修复，请勿反复试装旧故障包。\n')
 print('Signature equality verified; optimized retained for diagnostics only, NOT recommended for use')
 PY
-(cd "$TASK_DIST" && sha256sum MathStudyApp-0.4.0-optimized-local.apk > MathStudyApp-0.4.0-optimized-local.apk.sha256)
+(cd "$TASK_DIST" && sha256sum MathStudyApp-0.4.1-optimized-local.apk > MathStudyApp-0.4.1-optimized-local.apk.sha256)
 cp docs/INSTALL.md "$TASK_DIST/INSTALL.md"
+python3 tools/record_build_info.py
 cat "$TASK_APK.sha256"

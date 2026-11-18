@@ -40,5 +40,5 @@ with zipfile.ZipFile(path) as apk:
             struct.pack_into('<H', mutation, code + 16 + 10, 0x000e)  # return-void instead of throw
             rejects(lambda: Dex(mutation).verify_stub(descriptor, offset, synthesized))
             checked += 1
-assert checked == 3, 'Expected three current R8 compatibility stubs'
-print('PASS: 15 negative APK guard cases (mapping, unapproved class, non-synthetic, fields, executable code); APK untouched')
+assert checked == len(R8_STUBS), 'Expected all current R8 compatibility stubs'
+print(f'PASS: {checked * 5} negative APK guard cases (mapping, unapproved class, non-synthetic, fields, executable code); APK untouched')

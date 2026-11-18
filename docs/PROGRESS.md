@@ -217,3 +217,15 @@
 - 此缺陷不能直接认定为用户崩溃根因：旧两APK的ClassValue缓存及引用没有进入最终DEX，未发现这条启动调用路径。修正库模型仍有必要，继续整包对照与其他启动检查。
 - 已从腾讯公开AndroidSDK镜像取得官方platform-34-ext7_r03.zip，63180081 bytes，SHA1与repository2-1.xml的1f2e9478d6a7601425ceaa553311dc43191f103d一致，SHA256 16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3。Google直连SSL超时、GitHub jar下载超时，未使用不完整下载。平台完整解压在本项目，ARM原生工具沿用。
 - 提取R8实际输入时，dumpinputtofile按其行为写出zip并故意使minify失败（sdk34-only-build.log），不算构建通过。一次过早启动的重跑在配置阶段终止以恢复串行；随后等待原进程退出，再用sdk34-only-build-final.log单独重跑。当前整包SDK单变量对照仍在运行；下一步完成工具链修复、优化后合成启动数据回归及0.4.1最终双包。
+
+
+### I06-2 官方SDK、保守R8候选与启动数据回归
+- 仅更换SDK、保持0.4.0业务代码与全部R8开关的对照构建成功（sdk34-only-build-final.log，3m44s）。仍有4148个DEX类；逐类反汇编仅StudyRepository导图集合调用及Compose反射辅助方法的寄存器/常量布局变化，启动链未出现可解释故障的修正。因而不把SDK修正冒称用户崩溃根因。
+- bootstrap_arm.py移除混合桩构造，安装完整、固定摘要的官方platform34；build.sh检查真实ClassValue回调签名与公开SDK模型，Gradle preBuild也拒绝旧模型。沿用ARM工具、同一签名。实际重新执行bootstrap成功，4个下载摘要均核验；旧工具链诊断样本未删。
+- 0.4.1/code6 optimized保留代码与资源裁剪，明确添加-dontoptimize/-dontobfuscate作为保守规避；未增加keep、关闭业务、吞启动异常或清库。必要DEX转换/脱糖仍由AGP执行。debug默认，optimized未获设备闭环，暂停推荐。schema4/provider ID/KeyVault/提示词与全部原业务代码保持（仅设置页版本文字更新）。
+- 新增3个合成启动场景与startupProbeJar：空库、schema3→4/provider原样保留、未完成/长请求/取消任务经过序列化恢复。原189测试未改，最终core:test --rerun实际192 tests / 0 failures/errors/skipped。
+- 失败记录保留：startup-core-tests.log为Gradle脚本java名称遮蔽，改显式ZipFile导入；startup-core-tests-rerun.log为测试投影函数名写错，改真实update；startup-core-tests-final.log为合成provider非UUID被既有Validation拒绝，修正夹具ID而未放宽验证。最终统一构建final-build.log成功（8m45s）：192测试、startupProbeJar、双assemble及双Lint；debug 0错误/9依赖提示，optimized 0错误/1 profileable API29提示。
+- test_optimized_core.py将真实core及生产依赖经R8 classfile处理，官方完整优化/官方保守/旧模型完整优化各两种ClassValue可见性、每次3场景均通过（6次执行×3场景）。Build存在与ClassValue缺失由隔离ClassLoader模拟，不是ART/Android框架/Room/KeyVault运行。首次CF编译缺JVM invokedynamic bootstrap契约，修复为只在测试库加入JDK17的真实LambdaMetafactory/StringConcatFactory/StringConcatException；没有给App SDK加桩或加dontwarn掩盖问题。失败与重跑日志分别optimized-core-probe.log、optimized-core-probe-rerun.log。
+- 库模型探针早期用默认JDK21，现以同一javac/java JDK17重跑5例成功（library-probe-jdk17.log），旧库及单类缺失均按预期AbstractMethodError，官方库通过。
+- APK静态检查扩大到全部android命名空间，精确列举support兼容类，7个高API桩全部做形状/字节码/mapping核验（35项负向，保留原15项）；新增14个精确启动入口检查及20项反向守卫均通过。此时保守optimized 8574个类/3428044 bytes，debug27113类/18489426 bytes；尚待提交后最终打包摘要。
+- 三项原架构守卫、源码隐私、10份历史APK/mapping固定摘要及bash语法检查通过。新增可复现只读APK对照脚本、固定历史摘要/签名检查和版本化完整R8报告/构建来源记录。下一步只完成最终提交后打包、报告与交付；设备启动根因仍未确认，不进入第七轮。
