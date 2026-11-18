@@ -2,9 +2,9 @@
 
 面向中国高中数学学习的本地优先原生 Android 应用。中文 UI，Compose + Room，图片保存在本机；在线 AI 由用户配置提供商与密钥。
 
-当前开发版 **0.4.0（versionCode 5）**。第五轮实现绑定分析来源的多轮核对：指出哪里对、哪里错 → AI局部提议 → 逐项核对变化 → 明确应用 → 更新资料、分析及有效知识评估。低置信候选与已归档分析都能进入，支持离线手动修订。详见 [第五轮报告](docs/ITERATION_05_REPORT.md)、[核对与schema4](docs/DIALOGUE_AND_SCHEMA.md) 和 [覆盖安装说明](docs/INSTALL.md)。仅用合成资料和本地Mock测试，未调用真实模型或操作手机；数学、识图与设备体验未验。
+当前开发版 **0.4.1（versionCode 6）**。第六轮仅处理优化构建启动兼容：换用官方SDK34库模型，增加精确DEX入口、R8库回调与合成启动数据回归。第五轮核对对话、schema4和所有业务功能保留；未开发第七轮功能。见[第六轮报告](docs/ITERATION_06_REPORT.md)、[第五轮报告](docs/ITERATION_05_REPORT.md)及[覆盖安装说明](docs/INSTALL.md)。
 
-普通 **debug 包是本轮默认交付**。用户已报告0.3.0 optimized-local启动即崩溃，原因尚未查清；0.4.0 optimized仅保留供后续诊断，未经设备复测，暂停推荐使用。第五轮不开展该故障修复或未来数值掌握功能，完成后停止。
+普通 **debug 包是默认交付**。旧optimized启动崩溃的设备根因仍未确认，没有设备复测。0.4.1 optimized是保守候选：R8未用代码/资源裁剪保留，代码优化与名称混淆停用；这属于规避，不是已确认修复，仍暂停推荐。
 
 ## 使用
 
@@ -42,7 +42,7 @@ tools/package_debug.sh --existing
 tools/package_optimized.sh --existing
 ```
 
-新版产物在 `dist/0.4.0/`：`MathStudyApp-0.4.0-debug.apk`（默认交付）与 `MathStudyApp-0.4.0-optimized-local.apk`（R8/资源缩减、非debuggable、profileable，本地测试签名）。两包同包名、同签名、同版本，不能并存；optimized仅诊断保留，暂停推荐安装使用，不是正式发行。目录提供SHA256、签名比对、优化mapping及安装说明。旧版0.1.0/0.2.0/0.2.1/0.3.0所有APK保留。
+新版产物在 `dist/0.4.1/`：`MathStudyApp-0.4.1-debug.apk`（默认交付）与 `MathStudyApp-0.4.1-optimized-local.apk`（R8代码/资源裁剪、无代码重写/名称混淆、非debuggable、profileable，本地测试签名）。两包同包名、同签名、同版本，不能并存；optimized仅诊断保留，暂停推荐安装使用，不是正式发行。目录提供SHA256、签名比对、优化mapping及安装说明。旧版0.1.0/0.2.0/0.2.1/0.3.0/0.4.0所有APK和旧mapping保留。
 
 Android 8.0/API26 起，包名仍为 `cn.shishu.study`，使用原 debug 签名。应直接覆盖更新，**不卸载、不清库**；自行安装前建议导出备份。如果签名不符，保留现有应用并核查原因。未做R8包设备冒烟；[性能验证方法](docs/PERFORMANCE.md)包含合成大库、Perfetto与gfxinfo步骤。
 

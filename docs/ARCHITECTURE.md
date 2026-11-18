@@ -1,4 +1,4 @@
-# 架构与存储边界（0.4.0）
+# 架构与存储边界（0.4.1）
 
 `app`：Compose UI、应用作用域、Room/媒体/Keystore、WorkManager/前台通知。`core`：类型化领域模型、中文检索、知识/证据聚合、任务状态机、协议/Agent、备份与逻辑迁移。核心可在无设备环境测试。
 
@@ -67,3 +67,10 @@ ReviewDialogue/ReviewTurn是独立持久记录，不混入普通辅导历史。�
 Dialogues.apply作为单次仓储事务更新指定项目及相关来源证据，稳定事件ID/时间避免重复计数；人工历史、排除墓碑与未决项保留。版本协调使本次修订后的分析仍有效，其他旧任务失效；自动整理不重复排队。多题按明确目标局部创建子题并保留原始页，父来源变化使相关子题证据失效；删除子题后原会话只读，不能靠旧补丁重建。
 
 UI对核对项、消息、应用变化逐条Lazy组合，投影在Default线程；消息delta和输入草稿不进入题库索引键。完整输入超80000字符明确停止，没有默默遗失历史的压缩。技术细节与schema4迁移见 [DIALOGUE_AND_SCHEMA](DIALOGUE_AND_SCHEMA.md)。
+
+
+## 第六轮构建兼容边界
+
+应用启动仍按AndroidX Startup/WorkManager → StudyApplication → Room仓储初始化 → Activity/ViewModel → Compose执行。未改schema4、provider ID、KeyVault别名、初始化错误处理或业务功能。
+
+ARM构建平台改为同一官方SDK34的公开框架与Java桩，禁止混用android-all运行时实现和SDK29 Java桩。build.sh检查完整方法契约，Gradle preBuild也拒绝已知旧模型。0.4.1 optimized保留R8代码/资源裁剪，停用优化重写与名称混淆；这是未确认设备根因时的保守规避。DEX方法签名/桩检查、JVM合成回归均不等于Android实例化、Room/Keystore升级或设备冷启动通过。细节见[第六轮报告](ITERATION_06_REPORT.md)。

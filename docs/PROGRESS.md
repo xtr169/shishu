@@ -236,3 +236,11 @@
 - 对0.3.0 debug和最终debug运行新增入口检查时，发现检查器误要求Activity.onCreate为public；Kotlin正常保留父类protected，R8则可能拓宽。package-debug.log因此真实失败，尚未完成该次打包。它是新守卫误报，不是App崩溃根因。
 - 只对MainActivity.onCreate接受框架合法的protected/public，构造器和其他public入口仍严格要求公开；继续拒绝private/static/abstract/无代码方法。增加MainActivity的5项负向测试，总25项（两变体都实际通过），旧0.3.0 debug精确14入口通过。没有改应用生命周期可见性或放宽未知入口。
 - 后续只重建提交来源元数据及重新打包；核心业务和测试源码未变化，192项最终核心回归结果有效。所有失败日志保留，下一步交付文档补齐最终摘要。
+
+
+### I06-3 最终交付与停止边界
+- 代码/工具最终提交272196f。release-provenance.log只更新APK的提交来源元数据，双assemble成功（34s）；最终核心源码已在release-final.log真实重跑192项并双构建/双Lint通过，之后没有改核心代码。
+- tools/package_debug.sh --existing及tools/package_optimized.sh --existing最终均成功（package-debug-final.log、package-optimized-final.log）。debug 18,489,426 bytes，SHA256 d31b1bb3087f3eb3d56fdfe818e1cf7e6286b664c32dfc353f3576740489f293；保守optimized 3,428,044 bytes，SHA256 0a4511cd977b084c4f6561af47491d888e005a3fe27a3b00c561b13391575bb5。
+- 两包与所有旧包同证书SHA256 d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae。14入口、7桩/35反向、25入口反向、资源/zipalign/签名/三项架构/隐私检查通过。原dist38个文件摘要逐一不变，8份旧APK/2份mapping固定清单通过。未打印凭证。
+- dist/0.4.1保存APK、校验/签名、完整R8报告、构建来源与入口审计、安装说明/本轮报告及optimized暂停推荐标记；新旧产物和日志不入Git。README、BUILD、INSTALL、ARCHITECTURE和ITERATION_06_REPORT明确仅发现并修复库模型缺陷；SDK单变量对照没有证明启动修复，保守R8是规避，原设备根因仍未确认。
+- 未做Android/ART/设备冷启动、Room/KeyVault覆盖、WorkManager系统恢复、帧率或真实模型验收。普通debug继续默认，optimized暂停推荐。最终文档提交后退出本进程，不进入第七轮，不启动新Codex，不push。宿主从最终交付提交核验并决定后续串行接续，不能把候选包视为原故障已闭环。

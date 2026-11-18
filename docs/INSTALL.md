@@ -1,19 +1,21 @@
-# 拾数 0.4.0 安装说明（默认debug）
+# 拾数 0.4.1 安装说明（默认debug）
 
-Android 8.0/API26起；包名 `cn.shishu.study`，versionName `0.4.0`、versionCode `5`，使用既有本地debug签名。
+Android 8.0/API26起；包名 `cn.shishu.study`，versionName `0.4.1`、versionCode `6`，使用既有本地debug签名。本地功能不依赖GMS，面向能运行Android APK的系统；不支持APK的系统不在本交付范围。
 
-| 文件（位于dist/0.4.0） | 用途 |
+| 文件（位于dist/0.4.1） | 用途 |
 |---|---|
-| MathStudyApp-0.4.0-debug.apk | 默认交付包，可调试，未启用R8 |
-| MathStudyApp-0.4.0-optimized-local.apk | 仅保留诊断；已知旧版启动故障未查清，暂停推荐使用 |
+| MathStudyApp-0.4.1-debug.apk | 默认交付包，可调试，未启用R8 |
+| MathStudyApp-0.4.1-optimized-local.apk | 保守兼容候选；原启动故障未获设备确认，暂停推荐 |
 
-默认使用普通debug包。用户实测0.3.0 optimized-local点击打开立即崩溃，而debug正常；根因未定，本轮没有开展崩溃修复或设备复测。0.4.0 optimized仅为后续诊断保留，**暂停推荐使用，不建议试装**。编译、DEX守卫或签名检查通过不能证明该故障已修复。
+默认使用普通debug包。已修正旧ARM构建链的API34框架/SDK29 Java混合库模型，并增加R8回归。0.4.1 optimized保留未用代码裁剪和资源缩减，停用代码重写与名称混淆作为保守规避；它仍是实际经过R8的非debuggable包。
+
+用户报告0.3.0 optimized点击即崩、debug正常的**设备根因仍未确认**，本轮没有设备/ART运行证据。库模型缺陷的合成复现不等于旧APK崩溃复现；仅换SDK的对照没有证实启动修复。optimized仍暂停推荐，不建议反复安装故障包或把此候选视为已修。完整证据和剩余阻塞见[第六轮报告](ITERATION_06_REPORT.md)。
 
 两包同包名、同签名、同版本，不能同时安装；使用本地测试签名，不是正式发行包。不要仅凭包大小或构建类型推断帧率。
 
 1. 自行导出备份，核对同目录各APK的 `.sha256`，再用系统安装器覆盖更新；不卸载、不清除数据、不更换签名。
-2. 也可由用户自行执行 `adb install -r MathStudyApp-0.4.0-debug.apk`。本轮开发没有连接、安装或操作手机。
-3. 0.1.0、0.2.0、0.2.1、0.3.0旧APK仍保留；打包脚本核对其原SHA256和新版证书。正常覆盖保留应用目录、provider ID、KeyVault别名与密钥，Room1→2→3→4迁移不删表。
+2. 也可由用户自行执行 `adb install -r MathStudyApp-0.4.1-debug.apk`。本轮开发没有连接、安装或操作手机。
+3. 0.1.0、0.2.0、0.2.1、0.3.0、0.4.0旧APK及mapping仍保留；打包脚本核对其原SHA256和新版证书。正常覆盖保留应用目录、provider ID、KeyVault别名与密钥，Room1→2→3→4迁移不删表。
 4. 若系统拒绝覆盖，保留现有应用，检查安装来源和签名；不要通过卸载解决。新版数据库不支持用旧APK强行降级。
 
 ## 升级后先了解这些变化
@@ -44,4 +46,4 @@ token不是字数、上下文或effort。可见正文4MiB、单SSE事件32MiB、
 
 ## 尚未执行的设备验收
 
-请在适合的测试环境自行核对覆盖升级/KeyVault、核对对话UI/草稿/进程恢复、浅暗色与大字号、相机/多图/触控/旋转与进程恢复、大照片裁剪清晰度/峰值内存、后台取消/锁屏。optimized设备验证等待后续另行授权，当前不推荐试装。滚动结构已优化，尚无手机帧数据；方法见 `docs/PERFORMANCE.md`。本轮未做真实模型质量/高成本请求测试，具体证据见 `docs/ITERATION_05_REPORT.md`，旧版验收历史仍保留。
+请在适合的测试环境自行核对覆盖升级/KeyVault、核对对话UI/草稿/进程恢复、浅暗色与大字号、相机/多图/触控/旋转与进程恢复、大照片裁剪清晰度/峰值内存、后台取消/锁屏。API26/28–29/31/33/34/较新系统的真实冷启动、同签名覆盖和WorkManager恢复均未验；当前不推荐试装optimized。滚动结构已优化，尚无手机帧数据；方法见 `docs/PERFORMANCE.md`。本轮未做真实模型质量/高成本请求测试，第五轮功能证据见 `ITERATION_05_REPORT.md`，本轮构建与诊断见 `ITERATION_06_REPORT.md`，旧版验收历史仍保留。

@@ -1,6 +1,6 @@
 # 构建记录
 
-当前发布约束：默认交付0.4.0 debug。用户报告0.3.0 optimized启动即崩溃，原因未明；本轮optimized只构建/保存诊断产物，暂停推荐使用。以下历史构建通过记录不证明该运行故障已修复。
+当前交付0.4.1/code6，默认debug。旧optimized启动崩溃的设备根因仍未确认。修正了可复现的SDK库模型缺陷，并采用保守R8候选（代码/资源裁剪开、代码优化/名称混淆关）；未做设备/ART验收，不能把构建成功称为启动故障已修复。见[第六轮报告](ITERATION_06_REPORT.md)。
 
 ## 标准 SDK 环境
 JDK 17，Android SDK platform 34 与 build-tools 34.0.0。设置 `ANDROID_HOME` 或未跟踪的 `local.properties` 后运行 `tools/build.sh :core:test :app:assembleDebug`。脚本使用 Bash；打包检查还需 Python3，并将 SDK 的 `build-tools/34.0.0` 加入 PATH，以提供 aapt2/apksigner/zipalign（本次 ARM 宿主直接使用已安装的原生命令）。Windows 可在适合本机 SDK 的 Bash 环境使用脚本，或先用 keytool 在 `.toolchain/debug.keystore` 创建 alias=androiddebugkey、密码=android 的开发签名，再执行 `gradlew.bat :core:test :app:assembleDebug`。
@@ -10,7 +10,13 @@ Gradle 8.10.2 / AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.06.00 / Room 2.6.1�
 ## 此 ARM/proot 宿主
 官方 Gradle 下载重定向 GitHub 后超时，Google SDK 站连接超时。Gradle 使用华为公开镜像且校验官方发行 SHA256 `31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26`；Google Maven 使用阿里云镜像，Maven Central 直连。
 
-已验证项目局部兼容工具链：Maven Central 的 Robolectric Android 14 编译框架（仅编译，不打包到应用）与华为镜像的官方 SDK29 Java 核心桩、build-tools 29.0.3 / platform-tools 29.0.6 辅助文件；本机 ARM aapt2/zipalign/apksigner，D8 由 AGP 提供。兼容目录被标识为 build-tools 34.0.0 供 AGP 识别，但不是 Google 官方完整 SDK 34，不宣称等同官方 SDK 验证。Android 目标字节码为 Java 8，JVM 核心运行/构建使用 JDK17；未使用 Java9+ Android 系统模块变换。标准电脑不需要这个后备路径。
+第六轮开始使用**完整官方SDK Platform34 revision3**（platform-34-ext7_r03.zip），框架与Java库模型来自同一发行包，含core-for-system-modules.jar。下载主地址为Google，失效时使用腾讯公开AndroidSDK镜像，固定SHA256 `16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3`；本次镜像文件的SHA1也与repository2-1.xml的 `1f2e9478d6a7601425ceaa553311dc43191f103d` 一致。
+
+保留原ARM原生aapt2/zipalign/apksigner及项目私有Gradle8.10.2/AGP8.7.3/R8 8.7.18/JDK17。build-tools辅助文件仍来自官方29.0.3包、平台工具29.0.6，局部目录标识为34.0.0，故**不是完整官方ARM build-tools34**；D8/R8由AGP提供。应用Java8目标及原生aapt2 override保持，核心模块JVM目标17由DEX后端脱糖。未安装模拟器。
+
+原先android-all14 + SDK29 Java桩拼装路径已移除，不能继续bootstrap生成这种混合模型。它缺少ClassValue回调契约；新增守卫既检查类，也检查protected abstract computeValue(Class):Object、公开框架继承与动态SDK_INT。Gradle preBuild另有不依赖Python的旧模型拒绝检查。标准SDK主机继续使用官方platform34。
+
+历史第一次构建曾使用Robolectric框架补齐缺失桩，这是旧方案记录，不再是可复现路径。诊断用旧模型和下载缓存保留在本项目工具目录，没有改写旧APK/mapping。
 
 ```bash
 python3 tools/bootstrap_arm.py
@@ -18,7 +24,7 @@ tools/build.sh :core:test :app:assembleDebug :app:lintDebug
 tools/package_debug.sh --existing
 ```
 
-bootstrap 仅写本项目 `.toolchain/` 与 `local.properties`，校验每个下载的固定摘要，最多有限重试，不安装模拟器、不修改其他项目。第一次下载约数百 MB，缓存和转化后占用约数 GB；本次剩余磁盘约 20 GB。
+bootstrap 仅写本项目 `.toolchain/` 与 `local.properties`，校验每个下载的固定摘要，最多有限重试，不安装模拟器、不修改其他项目。首次下载约数百MB，缓存/转换约数GB；不下载大型模拟器。网络失败必须明确报错，不用旧Java桩掩盖缺失API。
 
 已修复的问题：仓库过滤遗漏 Google 测试平台依赖；AGP 自动查询缺失 platform-tools 导致网络停顿；android-all 缺少 Java 基础类桩导致 Kotlin FIR 错误；SDK29 不含 core-for-system-modules 时改用 Android Java8 字节码目标。详见 PROGRESS 与未跟踪日志 `.orchestration/`。
 
@@ -58,3 +64,25 @@ JVM测试与DEX保留规则不等同R8后Android Room/序列化/WorkManager实�
 ## 第五轮0.4.0
 
 沿用相同工具链和双构建命令，versionCode5，仍是cn.shishu.study及原debug测试签名。打包脚本和APK检查器统一更新到dist/0.4.0，检验12个提示词、核对领域序列化器及原15项DEX负向守卫。所有旧APK（含0.3.0双包及最早根目录副本）逐一核对保存摘要/签名，不覆盖旧产物。新增check_dialogue_architecture.py检查任务/裁剪/独立应用/UI/schema4接线；此静态检查不代替设备验证。最终命令、结果与产物摘要见ITERATION_05_REPORT.md。
+
+
+## 第六轮0.4.1与回归命令
+
+```bash
+python3 tools/bootstrap_arm.py
+python3 tools/test_r8_library_model.py
+# 当前诊断主机可加 --legacy-jar .toolchain/diagnostics/legacy-android.jar 对照原模型
+tools/build.sh :core:test --rerun :core:startupProbeJar \
+  :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized
+python3 tools/test_optimized_core.py
+tools/package_debug.sh --existing
+tools/package_optimized.sh --existing
+```
+
+`test_r8_library_model.py`在JDK17运行真实R8 classfile输出；缺ClassValue库模型须复现AbstractMethodError，完整模型须保留实际覆盖方法并成功。关闭优化或混淆均不能替代正确库模型。`test_optimized_core.py`对真正core.jar及生产依赖执行R8，重跑空库/旧schema/provider/任务恢复；两种ClassValue可见性和Android检测只由独立ClassLoader/极小Build标记模拟。其CF后端所需的LambdaMetafactory/StringConcatFactory契约来自主机JDK17，**只用于JVM测试，不添加到Android SDK或APK**。这不是ART、AndroidX启动、Room或Keystore设备验收。
+
+`inspect_apk.py`扩大检查到全部android命名空间（精确列举合法support兼容类），严格验证7个R8桩，35项原形状负向用例保留原15项。`check_startup_apk.py`检查14个真实DEX入口的类/参数/返回值/构造公开及回调合法可见性/非abstract/有效code，另有25项反向守卫。最终保守R8配置仍有树裁剪及资源缩减；未将无压缩debug改名。
+
+打包默认要求本交付主机保留的8份旧APK、2份mapping都存在且符合版本化摘要清单`tools/compat/preserved-artifacts.json`；全新检出没有历史产物时仍可assemble，但不能声称已验证历史产物保全。不得为绕过守卫修改清单或删除旧样本。产物只写dist/0.4.1，保存两个APK、摘要/签名、精确入口报告、完整R8 mapping/configuration/usage/seeds/resources压缩文件和build-info.json（源码提交/摘要及工具链版本，不记录环境或凭证）。
+
+`.orchestration/i06/`保存本轮失败与重跑日志。R8的dumpinputtofile开关会在导出实际编译输入后主动让构建失败，仅用于诊断，不是交付命令。真实运行结果、未验API矩阵及停止边界见第六轮报告。
