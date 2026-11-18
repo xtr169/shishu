@@ -229,3 +229,10 @@
 - 库模型探针早期用默认JDK21，现以同一javac/java JDK17重跑5例成功（library-probe-jdk17.log），旧库及单类缺失均按预期AbstractMethodError，官方库通过。
 - APK静态检查扩大到全部android命名空间，精确列举support兼容类，7个高API桩全部做形状/字节码/mapping核验（35项负向，保留原15项）；新增14个精确启动入口检查及20项反向守卫均通过。此时保守optimized 8574个类/3428044 bytes，debug27113类/18489426 bytes；尚待提交后最终打包摘要。
 - 三项原架构守卫、源码隐私、10份历史APK/mapping固定摘要及bash语法检查通过。新增可复现只读APK对照脚本、固定历史摘要/签名检查和版本化完整R8报告/构建来源记录。下一步只完成最终提交后打包、报告与交付；设备启动根因仍未确认，不进入第七轮。
+
+
+### I06-2b 交付守卫的debug回调可见性修正
+- 实现提交f36aa6a之后、重新bootstrap之后，release-final.log再次执行完整命令，192测试与双包/双Lint全部通过（56s）。
+- 对0.3.0 debug和最终debug运行新增入口检查时，发现检查器误要求Activity.onCreate为public；Kotlin正常保留父类protected，R8则可能拓宽。package-debug.log因此真实失败，尚未完成该次打包。它是新守卫误报，不是App崩溃根因。
+- 只对MainActivity.onCreate接受框架合法的protected/public，构造器和其他public入口仍严格要求公开；继续拒绝private/static/abstract/无代码方法。增加MainActivity的5项负向测试，总25项（两变体都实际通过），旧0.3.0 debug精确14入口通过。没有改应用生命周期可见性或放宽未知入口。
+- 后续只重建提交来源元数据及重新打包；核心业务和测试源码未变化，192项最终核心回归结果有效。所有失败日志保留，下一步交付文档补齐最终摘要。

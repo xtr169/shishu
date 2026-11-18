@@ -55,7 +55,10 @@ def verify(classes, mapping):
         for method in methods:
             assert method in classes[owner], f'Missing startup method: {name} {method}'
             flags, code = classes[owner][method]
-            assert flags & 1 and not flags & 0x408 and code, f'Non-public/static/abstract startup entry: {name} {method}'
+            # Android dispatches Activity.onCreate as a protected lifecycle callback.
+            # R8 may widen it, while D8/debug correctly retains protected visibility.
+            visibility = 0x5 if name == 'cn.shishu.study.MainActivity' and method[0] == b'onCreate' else 0x1
+            assert flags & visibility and not flags & 0x40a and code, f'Invalid visibility/static/abstract startup entry: {name} {method}'
             checked.append(name + ' -> ' + owner.decode() + ' ' + b''.join(method).decode())
     return checked
 

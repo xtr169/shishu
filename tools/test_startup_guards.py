@@ -11,18 +11,19 @@ mapping = read_mapping(Path(sys.argv[2]) if len(sys.argv) > 2 else None)
 verify(classes, mapping)
 checked = 0
 for original in ['cn.shishu.study.StudyViewModel', 'cn.shishu.study.data.StudyDatabase_Impl',
-                 'androidx.work.impl.WorkDatabase_Impl', 'androidx.work.WorkManagerInitializer']:
+                 'androidx.work.impl.WorkDatabase_Impl', 'androidx.work.WorkManagerInitializer', 'cn.shishu.study.MainActivity']:
     owner = ('L' + mapping.get(original, original).replace('.', '/') + ';').encode()
-    ctor = next(m for m in classes[owner] if m[0] == b'<init>')
-    for mutation in ['missing-class', 'missing-constructor', 'private', 'abstract', 'no-code']:
+    entry = b'onCreate' if original == 'cn.shishu.study.MainActivity' else b'<init>'
+    ctor = next(m for m in classes[owner] if m[0] == entry)
+    for mutation in ['missing-class', 'missing-method', 'private', 'abstract', 'no-code']:
         altered = copy.deepcopy(classes)
         flags, code = altered[owner][ctor]
         if mutation == 'missing-class':
             del altered[owner]
-        elif mutation == 'missing-constructor':
+        elif mutation == 'missing-method':
             del altered[owner][ctor]
         elif mutation == 'private':
-            altered[owner][ctor] = (flags & ~1 | 2, code)
+            altered[owner][ctor] = (flags & ~0x5 | 2, code)
         elif mutation == 'abstract':
             altered[owner][ctor] = (flags | 0x400, code)
         else:
