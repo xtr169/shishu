@@ -1,6 +1,6 @@
 # 构建记录
 
-当前交付0.4.1/code6，默认debug。旧optimized启动崩溃的设备根因仍未确认。修正了可复现的SDK库模型缺陷，并采用保守R8候选（代码/资源裁剪开、代码优化/名称混淆关）；未做设备/ART验收，不能把构建成功称为启动故障已修复。见[第六轮报告](ITERATION_06_REPORT.md)。
+当前交付0.5.0/code7，默认debug。旧optimized启动崩溃的设备根因仍未确认。修正了可复现的SDK库模型缺陷，并采用保守R8候选（代码/资源裁剪开、代码优化/名称混淆关）；未做设备/ART验收，不能把构建成功称为启动故障已修复。见[第六轮报告](ITERATION_06_REPORT.md)。
 
 ## 标准 SDK 环境
 JDK 17，Android SDK platform 34 与 build-tools 34.0.0。设置 `ANDROID_HOME` 或未跟踪的 `local.properties` 后运行 `tools/build.sh :core:test :app:assembleDebug`。脚本使用 Bash；打包检查还需 Python3，并将 SDK 的 `build-tools/34.0.0` 加入 PATH，以提供 aapt2/apksigner/zipalign（本次 ARM 宿主直接使用已安装的原生命令）。Windows 可在适合本机 SDK 的 Bash 环境使用脚本，或先用 keytool 在 `.toolchain/debug.keystore` 创建 alias=androiddebugkey、密码=android 的开发签名，再执行 `gradlew.bat :core:test :app:assembleDebug`。
@@ -86,3 +86,22 @@ tools/package_optimized.sh --existing
 打包默认要求本交付主机保留的8份旧APK、2份mapping都存在且符合版本化摘要清单`tools/compat/preserved-artifacts.json`；全新检出没有历史产物时仍可assemble，但不能声称已验证历史产物保全。不得为绕过守卫修改清单或删除旧样本。产物只写dist/0.4.1，保存两个APK、摘要/签名、精确入口报告、完整R8 mapping/configuration/usage/seeds/resources压缩文件和build-info.json（源码提交/摘要及工具链版本，不记录环境或凭证）。
 
 `.orchestration/i06/`保存本轮失败与重跑日志。R8的dumpinputtofile开关会在导出实际编译输入后主动让构建失败，仅用于诊断，不是交付命令。真实运行结果、未验API矩阵及停止边界见第六轮报告。
+
+
+## 第七轮0.5.0
+
+继续使用第六轮官方SDK34和原ARM工具链，不改R8保守配置。新增schema5、方法回放与Compose界面；打包器仅写dist/0.5.0，检查方法序列化器与check_mastery_architecture.py。固定历史清单只追加0.4.1两包/mapping，保留原条目；另按启动时58个旧dist文件逐个核对摘要。
+
+```bash
+tools/build.sh :core:test --rerun :core:performanceFixture :core:startupProbeJar \
+  :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized
+python3 tools/test_r8_library_model.py --legacy-jar .toolchain/diagnostics/legacy-android.jar --output .orchestration/i07/library-probe
+python3 tools/test_optimized_core.py --legacy-jar .toolchain/diagnostics/legacy-android.jar --output .orchestration/i07/resume1-core-probe
+tools/package_debug.sh --existing
+tools/package_optimized.sh --existing
+```
+
+真实运行结果与SHA256见ITERATION_07_REPORT.md。不安装设备、不实际模型调用；optimized仍只作诊断，原设备崩溃未确认解决。
+
+
+第七轮关机后按用户指令恢复原会话，仅补验证/归档。225项/双assemble/双Lint的final-build.log与fbca7c6来源一致，未改源码因此未重复构建；本轮optimized-core在resume1-optimized-core.log实际执行6×3场景通过。最终打包日志resume1-package-debug.log、resume1-package-optimized.log及独立debug负向入口日志全部通过。完整结果、源码摘要、两包SHA256见ITERATION_07_REPORT.md；没有把旧第六轮探针结果当作本轮运行。

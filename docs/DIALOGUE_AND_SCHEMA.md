@@ -17,3 +17,12 @@ ReviewReply v1 只允许已有项目的 before→after 和理由、普通说明�
 Room升级为4，新增非破坏性3→4迁移，物理records表无变化；逻辑新增dialogue/review_turn类型、任务绑定、分析来源版本及稳定错因事件ID。旧schema1/2/3均迁移到4，不清库，不重映射正常升级的Provider/KeyVault。备份带核对进度、应用历史和历史媒体引用，默认不含密钥；24000字符物理分块与64MiB逻辑备份边界保持。
 
 宿主测试涵盖持久任务→真实本地Mock HTTP→待应用提议→明确应用→评估/复习变化，双协议、完整裁剪像素、SQLite重开、旧schema迁移及备份往返。Android Room迁移、真机UI、进程恢复、R8设备运行与真实多轮数学/识图质量仍需设备/真实模型验收，不能由这些测试代替。
+
+
+## 第七轮补充：schema5的方法尝试核对
+
+新增METHODS（涉及/可用标签）和METHOD_ATTEMPT（原尝试表现）。ReviewValue新增performances数组，只有对应kind可使用；未知字段（包括score/H/halfLife）严格拒绝。字段绑定attemptId/attemptRevision，原作答、时间、样本ID和来源可靠度不在AI可写范围。AI仅可提出methodId/outcome/assistance/evidence修订，METHOD ID和逐字作答引用再做程序验证。前值、来源、revision、锁与逐项应用门槛均保留。
+
+手动记录尝试后，即使没有AI分析，也可打开由程序建立本地来源的核对会话；此操作不联网、不伪造模型分析。新尝试加入后旧会话不能遗漏它，需重开当前来源。拒绝归因将原方法表现改为UNASSESSED并保留before；原时间不变，回放同时重算数值和稳定度。排除/删除墓碑不能被旧补丁或renew复活；关闭记忆后不发送个人方法证据。
+
+Room新增4→5空物理迁移，逻辑数据新增目录类型/交叉入口、method_attempt/method_link/mastery_version，不改旧provider和KeyVault身份。备份恢复保留算法版本和原尝试，仍推进epoch、暂停旧任务/关闭自动请求。完整设计见[METHOD_MASTERY](METHOD_MASTERY.md)，第五轮条款作为历史基线继续有效。

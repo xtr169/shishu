@@ -270,3 +270,16 @@
 交付审查补齐：规范ID自动转可读方法名、重命名保留人工/AI标签来源；手动方法关联进入本地检索和按方法/父目录的复习筛选；改归属同步新方法导航；合并旧ID/别名持续解析到唯一目标。交叉目录环/深度检测复用已检查结果，保留旧版有效深链，避免多入口重复遍历。核对历史使用中文方法名与表现标签。
 
 navigation-fix.log的223项/Android编译通过；navigation-identity-final.log新增合并别名后出现1项失败（拆分合成子方法误继承相同别名），修正夹具按真实UI清空子别名，并新增合并后编辑/旧ID解析/稠密交叉目录回归。navigation-ready.log再次 **225项/0失败/0错误/0跳过，Android Kotlin编译通过（2m50s）**，原192项保留，新增33项。最后的核对历史文字呈现调整将在最终全量构建再编译；尚未把中间APK当交付。下一步仅最终双包、双Lint、原兼容守卫与产物核对。
+
+
+## 第七轮阶段四：原会话恢复、最终验证与0.5.0交付完成
+
+- 原宿主关机等中断后exit143；按用户“恢复”指令接续本原会话，HEAD仍为fbca7c6，六份文档修改和报告草稿均保留。恢复时没有残留Gradle/Java/Kotlin；未新开Codex/子代理或第三功能轮。续跑命令日志均为`.orchestration/i07/resume1-*`，原日志未覆盖。
+- 实读final-build.log为BUILD SUCCESSFUL in1h43m28s：`:core:test --rerun :core:performanceFixture :core:startupProbeJar :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized`完成。225tests/0failures/0errors/0skipped，原192项名称全部保留；debug Lint0/9、optimized0/1（错误/警告），不屏蔽原提示。宿主生命周期总时长不当作持续编码时间。
+- 本轮library-probe.log在中断前已经完成5组R8/JVM库契约对照及SDK拒绝回归，本次未重做。恢复后真正执行`test_optimized_core.py --legacy-jar .toolchain/diagnostics/legacy-android.jar --output .orchestration/i07/resume1-core-probe`，官方完整优化/官方保守/旧模型完整优化各两种ClassValue可见性，6次×3场景全通过；不是第六轮旧结果，也不是ART/Room运行。
+- 构建来源审查：源码/测试/工具没有未提交变动，与fbca7c6一致，optimized内VCS也相同；因此保留有效的最终构建/测试结果，不重复全量构建。首次原字节与Git对象比较因gradlew.bat的CRLF/LF差异停止；`.gitattributes`明确声明*.bat eol=crlf，只按该规则归一后重验通过。没有修改或忽略其他源码差异。resume1-source-audit.json记录真实字节摘要a89eeeeb94fdc0f3d95b768c321d6caf398ae3793657e570b1daa2e2e532a42b。
+- 恢复后官方SDK、四项架构、源码隐私和打包shell语法检查通过。`tools/package_debug.sh --existing`及`tools/package_optimized.sh --existing`在resume1-package-debug/optimized.log均成功；同签名/zipalign/版本/资源/方法序列化器/隐私检查通过。每包14启动入口、optimized35项APK负向与两包各25项启动负向守卫通过。
+- 最终dist/0.5.0：debug19,260,088bytes，SHA256087ef0d8c0d0fe8a7af728a8161b1c7bf48547bd10efa5e3bc393f64d4bac007；optimized3,514,860bytes，SHA256cafea4fee21f72db510dcff8b39ea815f114199df12644c4e37122d31aac2372。证书d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae与全部旧包一致。13份固定历史APK/mapping及原58个dist文件逐一核对未变；最终包字节/12提示词/构建来源审计通过。
+- 最终合成性能：5000题/500方法/10000尝试，构建回放94ms，100次消息变化2ms/0重建，时间投影34ms；旧5000题索引654ms/100次消息0重建。仅宿主JVM数据，不是手机fps、真实学习模型校准或数学正确性保证。
+- README/ARCHITECTURE/BUILD/DIALOGUE_AND_SCHEMA/PROMPTS_AND_MEMORY/INSTALL/METHOD_MASTERY与ITERATION_07_REPORT反映0.5.0行为、参数与局限，交付报告填写真实产物/测试及恢复经过。dist保存摘要/签名/入口审计/完整R8报告/构建来源/安装与算法说明/本轮报告/暂停推荐标记；产物和日志不入Git。
+- 没有Android设备/ART/instrumentation、Room/Keystore覆盖升级、UI大字暗色触控/前后台恢复、手机帧率或真实高成本模型/学习校准验证。普通debug默认；optimized保留-dontoptimize/-dontobfuscate、仅诊断且暂停推荐，原设备启动故障仍未确认解决。完成文档提交后结束第二进程，等待宿主核验，不push、不安装、不继续第三阶段。

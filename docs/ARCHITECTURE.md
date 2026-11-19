@@ -1,4 +1,4 @@
-# 架构与存储边界（0.4.1）
+# 架构与存储边界（0.5.0）
 
 `app`：Compose UI、应用作用域、Room/媒体/Keystore、WorkManager/前台通知。`core`：类型化领域模型、中文检索、知识/证据聚合、任务状态机、协议/Agent、备份与逻辑迁移。核心可在无设备环境测试。
 
@@ -15,7 +15,7 @@
 
 ## Room 与迁移
 
-Room schema4 保留 `records(type,id,owner,payload)` 表、复合主键、type/owner索引；1→2、2→3及3→4物理迁移均不删表。`RecordCodec` 严格解析payload，旧库没有逻辑版本行时按schema1加载。`Migrations.upgrade` 迁移分类/知识及图片关联，在一次Room事务内写入schema4版本标识。提供商ID、原始媒体文件路径、历史事件/来源不改变，KeyVault别名/偏好文件也不改变。
+Room schema5 保留 `records(type,id,owner,payload)` 表、复合主键、type/owner索引；1→2、2→3、3→4及4→5物理迁移均不删表。`RecordCodec` 严格解析payload，旧库没有逻辑版本行时按schema1加载。`Migrations.upgrade` 迁移分类/知识及图片关联，在一次Room事务内写入schema5版本标识。提供商ID、原始媒体文件路径、历史事件/来源不改变，KeyVault别名/偏好文件也不改变。
 
 每次仓储更新在互斥锁中完成：变换快照 → 版本/任务校对 → 有效知识关联重算 → Validation → Room事务提交 → StateFlow发布。原图/文字即时本地保存，收录会话及待处理图片统一门控联网。只有明确结束且全部范围确认后才提交最终版本任务。UI保存和Worker写入共享同一仓储，不允许旧租约、旧输入、未完成会话或已取消任务回写。无 `fallbackToDestructiveMigration`。
 
@@ -42,7 +42,7 @@ TaskScheduler把任务ID/代次/阶段放进WorkManager Data，不放密钥/题�
 
 Agent只用白名单类型化工具，无SQL/shell/任意文件。资料/提示注入都是数据，模型不直接写数据库。小量相关知识评估只在记忆开启时进入辅导上下文，自动分析只发送当前题。
 
-备份采用逻辑快照和媒体引用闭包（当前原图/派生图、待裁剪原图、历史分析来源），不拷贝未checkpoint的WAL。检查版本、大小、路径、哈希、引用后才允许确认恢复；新随机附件名+事务保证失败不覆盖原资料。恢复schema1/2/3/4，拒绝未来版本。恢复提供商换新ID、须重配密钥；关闭自动联网并暂停任务。正常APK覆盖更新保持原ID和Keystore，不经过上述备份恢复流程。
+备份采用逻辑快照和媒体引用闭包（当前原图/派生图、待裁剪原图、历史分析来源），不拷贝未checkpoint的WAL。检查版本、大小、路径、哈希、引用后才允许确认恢复；新随机附件名+事务保证失败不覆盖原资料。恢复schema1/2/3/4/5，拒绝未来版本。恢复提供商换新ID、须重配密钥；关闭自动联网并暂停任务。正常APK覆盖更新保持原ID和Keystore，不经过上述备份恢复流程。
 
 ## 第三轮输出与上下文边界
 
@@ -71,6 +71,18 @@ UI对核对项、消息、应用变化逐条Lazy组合，投影在Default线程�
 
 ## 第六轮构建兼容边界
 
-应用启动仍按AndroidX Startup/WorkManager → StudyApplication → Room仓储初始化 → Activity/ViewModel → Compose执行。未改schema4、provider ID、KeyVault别名、初始化错误处理或业务功能。
+应用启动仍按AndroidX Startup/WorkManager → StudyApplication → Room仓储初始化 → Activity/ViewModel → Compose执行。第六轮未改schema4；第七轮显式升级到5。provider ID、KeyVault别名和初始化错误边界保持。
 
 ARM构建平台改为同一官方SDK34的公开框架与Java桩，禁止混用android-all运行时实现和SDK29 Java桩。build.sh检查完整方法契约，Gradle preBuild也拒绝已知旧模型。0.4.1 optimized保留R8代码/资源裁剪，停用优化重写与名称混淆；这是未确认设备根因时的保守规避。DEX方法签名/桩检查、JVM合成回归均不等于Android实例化、Room/Keystore升级或设备冷启动通过。细节见[第六轮报告](ITERATION_06_REPORT.md)。
+
+## 第七轮：层级与方法回放
+
+KnowledgePoint增加显式DOMAIN/TOPIC/CONCEPT/METHOD/CANDIDATE、crossParents和supersededBy；目录类型决定评分资格，路径不决定。旧概念正文/ID/事件原样保留，新增20个策略摘要与11个目录。方法标签经规范ID/精确别名匹配，未知变候选；不把旧知识失败机械映射成分数。
+
+ItemMethodLink只保存涉及/可用及人工移除；MethodAttempt是独立实际尝试，保存输入版本、原时间、样本摘要、作答引用、提示/来源、确认状态和修订前值。方法表现不从普通LearningEvent档位自动转换。Mastery v1确定性回放出锚点/H/整数/证据列表，score和H不作为可由模型写入的事实保存。详情与复习只对METHOD使用数值；原粗事件仍可历史查阅。
+
+MasteryProjector将目录/尝试/来源/记忆权限作为索引键，消息delta和任务产物不重建。Default线程投影，前台分钟刷新，零定时数据库写入。Canvas最多61个常规采样及60次事件边界，区分历史推算与未来虚线。
+
+Room5沿用records；新增method_attempt、method_link、mastery_version逻辑行，沿用缓存编码、分块和事务。所有schema1..4经Migrations升级到5；备份保存原事件/修订/目录与算法版本，恢复重新回放。未知算法版本拒绝，避免静默重解释。无Android迁移instrumentation，宿主SQLite结果单独报告。
+
+ReviewKind增加METHODS和METHOD_ATTEMPT。补丁只指向已有字段，尝试ID/revision/原时间/来源权限程序所有；AI不许直接写score/H，受限修改仍需解锁/逐项决定/显式应用。尝试集合新增、修订、排除、关闭记忆、资料变化及恢复epoch使旧会话无效；新尝试不能遗漏在旧候选中。详细参数、迁移和边界见[METHOD_MASTERY](METHOD_MASTERY.md)。
