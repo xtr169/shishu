@@ -11,7 +11,7 @@ Android 8.0/API26起；包名 `cn.shishu.study`，versionName `0.6.0`、versionC
 
 ## 本次文件校验
 
-具体字节数与SHA256见同目录 `.sha256` 及[第八轮报告](ITERATION_08_REPORT.md)。签名证书SHA256应为 `d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae`。同签名是覆盖的必要条件，本环境没有执行手机升级/Room/KeyVault验收。
+默认debug大小 **20,068,525字节**，SHA256：`c9982113e4e6291c50c88f3015f5a27d832329a783cbe64bb8a92cd532d0457d`。同目录提供 `.sha256` 与[第八轮报告](ITERATION_08_REPORT.md)。签名证书SHA256应为 `d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae`。同签名是覆盖的必要条件，本环境没有执行手机升级/Room/KeyVault验收。
 
 ## 空库、AI整理与既有资料
 

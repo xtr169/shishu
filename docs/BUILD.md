@@ -1,6 +1,6 @@
 # 构建记录
 
-当前交付目标0.6.0/code8，默认debug。旧optimized启动崩溃的设备根因仍未确认。修正了可复现的SDK库模型缺陷，并采用保守R8候选（代码/资源裁剪开、代码优化/名称混淆关）；未做设备/ART验收，不能把构建成功称为启动故障已修复。见[第六轮报告](ITERATION_06_REPORT.md)。
+当前交付0.6.0/code8，默认debug。旧optimized启动崩溃的设备根因仍未确认。修正了可复现的SDK库模型缺陷，并采用保守R8候选（代码/资源裁剪开、代码优化/名称混淆关）；未做设备/ART验收，不能把构建成功称为启动故障已修复。见[第六轮报告](ITERATION_06_REPORT.md)。
 
 ## 标准 SDK 环境
 JDK 17，Android SDK platform 34 与 build-tools 34.0.0。设置 `ANDROID_HOME` 或未跟踪的 `local.properties` 后运行 `tools/build.sh :core:test :app:assembleDebug`。脚本使用 Bash；打包检查还需 Python3，并将 SDK 的 `build-tools/34.0.0` 加入 PATH，以提供 aapt2/apksigner/zipalign（本次 ARM 宿主直接使用已安装的原生命令）。Windows 可在适合本机 SDK 的 Bash 环境使用脚本，或先用 keytool 在 `.toolchain/debug.keystore` 创建 alias=androiddebugkey、密码=android 的开发签名，再执行 `gradlew.bat :core:test :app:assembleDebug`。
@@ -121,3 +121,5 @@ sha256sum -c .orchestration/i08/preserved-artifacts.sha256
 ```
 
 打包脚本拒绝覆盖不同字节的已有同版本APK。dist/0.6.0记录sourceCommit、实际工作区源码SHA256、SDK摘要、签名、DEX入口报告与最终文档提交，历史81份产物原字节保留。日志在.orchestration/i08，恢复后新增resume1-*，未覆盖失败或中断日志。实际执行/结果见ITERATION_08_REPORT。
+
+第八轮最终源码b7a11f7：resume1-final-build-5.log全命令成功（5m2s），275项/0失败/0错误/0跳过，debug/Lint通过（0/9）。resume1-package-debug.log与启动25项/知识9项负向、81旧文件检查均通过。精确sourceCommit/源码摘要在dist/0.6.0/build-info.json，最终文档commit另记delivery-commit.txt。没有生成本轮optimized，不运行手机或真实模型。

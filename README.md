@@ -41,7 +41,9 @@ tools/build.sh :core:test --rerun :core:startupProbeJar :core:performanceFixture
 tools/package_debug.sh --existing
 ```
 
-新版只交付 `dist/0.6.0/MathStudyApp-0.6.0-debug.apk`，目录保存SHA256、签名、精确构建来源与安装说明。本轮不构建新optimized，历史诊断包继续DO-NOT-RECOMMEND；保守R8 flags未改。所有历史产物保留并校验原81项摘要。
+已实际通过275项core测试（原225全部保留）、debug构建/Lint（0错误、9条原依赖提示）、APK资源/DEX/负向/隐私/签名检查和81历史产物摘要校验；没有Android ART/真机验收。
+
+新版只交付 `dist/0.6.0/MathStudyApp-0.6.0-debug.apk`（20,068,525字节），目录保存SHA256、签名、精确构建来源与安装说明。本轮不构建新optimized，历史诊断包继续DO-NOT-RECOMMEND；保守R8 flags未改。所有历史产物保留并校验原81项摘要。
 
 Android 8.0/API26 起，包名仍为 `cn.shishu.study`，使用原 debug 签名。应直接覆盖更新，**不卸载、不清库**；自行安装前建议导出备份。如果签名不符，保留现有应用并核查原因。未做R8包设备冒烟；[性能验证方法](docs/PERFORMANCE.md)包含合成大库、Perfetto与gfxinfo步骤。
 

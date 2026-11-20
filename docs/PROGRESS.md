@@ -338,3 +338,13 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 新增两项真正TaskResults.finish→TaskQueue.reconcile回归，并增强角色转换墓碑测试；预期总275项，尚待下一条完整构建实际验证。无模糊强合并、无新增尝试/事件，原歧义且无链接时保持空关联的断言保留。此修正完成后只做最终验收与归档。
 
 阶段6编译更正：resume1-final-build-4.log在core编译失败（46s），新增名称歧义检查少一个lambda闭括号，导致后续函数被误解析；未执行275项测试，未生成最终包。已把判断拆为具名变量和多行lambda，下一条命令完整重跑；失败日志保留。
+
+## 第八轮最终交付完成
+
+- 最终构建源码b7a11f7189ee081c0bfeb06cbb1842316502d130；实际源码SHA256 3b6a241d977f394d25bd23dcbcff1ec35fea0cd2357ba84914c429803d3b1b13。resume1-final-build-5.log完整命令成功（5m2s）：35 suites / **275 tests / 0 failures / 0 errors / 0 skipped**、performanceFixture/startupProbeJar、assembleDebug/lintDebug。原225项全保留，新增50，审计resume1-final-test-source-audit.json；Lint0错误/9条原依赖提示。
+- 最终合成性能：5001节点构建72ms/100消息0重建/分页搜索20ms；5000题/500方法/10000尝试构建回放22ms、100消息1ms/0重建、时间投影9ms；原5000题索引110ms/消息0重建。只为宿主JVM，未导入手机。
+- tools/package_debug.sh --existing在resume1-package-debug.log成功：0.6.0/code8、13提示词、27606个DEX定义、14启动入口、zipalign/apksigner、五项架构、源码/APK隐私及所有旧APK证书均通过。另跑25项启动负向、9项结构资源/序列化器负向通过；13份固定APK/mapping及原81历史文件全部未变。
+- APK dist/0.6.0/MathStudyApp-0.6.0-debug.apk，20,068,525bytes，SHA256 c9982113e4e6291c50c88f3015f5a27d832329a783cbe64bb8a92cd532d0457d。证书SHA256 d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae，与原签名一致。最终APK与assemble输出及13提示词源码逐字节一致，见resume1-final-artifact-audit.json。
+- build-info在最终源码HEAD处生成，保留精确源码commit/hash、SDK摘要与ARM兼容工具说明；最终文档commit另写delivery-commit.txt。新目录附摘要/签名/审计/Lint/安装/协议/方法说明/报告，全部历史产物保留。本轮未构建optimized、不改保守flags，不宣称原设备闪退已解决。
+- README/需求/验收/架构/构建/安装/进度/方法/提示词/核对/ITERATION_08/协议与最终报告已更新。没有Android ART/设备/模拟器/instrumentation、Room/Keystore覆盖升级/触控/帧率、真实模型质量/学习校准或服务端6000秒/524288能力验收。
+- 没有push、递归Codex、子代理、其他项目改动、私有资料/密钥复制、自动安装或发布。交付文档提交后结束本轮，工作区只保留说明过的忽略产物/工具链/日志。

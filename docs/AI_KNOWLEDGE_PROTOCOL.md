@@ -29,7 +29,7 @@ schema1..5升级到6不删除旧节点、资料或尝试。`LegacyPresets`仅保
 
 每项必须给reason和sourceIds，来源只能是本次提供资料；纯用户明确要求可无资料，并标注本次要求来源，不能伪造习题证据。`NodeDraft`包含name/type/parent/crossParents/aliases/concept/conditions/steps/pitfalls。METHOD必须有具体可执行步骤和适用条件；文本检测只挡明显空泛值，不保证数学含义正确。
 
-既有ID只能来自本次提供结构；模型不能指定新增UUID。父级允许DOMAIN/TOPIC/CONCEPT/METHOD_GROUP，METHOD先经确认改为METHOD_GROUP后才能有真正子方法。图按ID校验存在、角色、自环、间接环、重复入口与拆并映射环。相同词不证明相同概念；精确名称/显式别名冲突需按ID区分或明确合并，不做模糊归并。
+既有ID只能来自本次提供结构；模型不能指定新增UUID。父级允许DOMAIN/TOPIC/CONCEPT/METHOD_GROUP，METHOD先经确认改为METHOD_GROUP后才能有真正子方法。图按ID校验存在、角色、自环、间接环、重复入口与拆并映射环。相同词不证明相同概念；精确名称/显式别名冲突需按ID区分或明确合并，不做模糊归并。旧库存在歧义名称时，已有按ID建立的关联在后续标签同步中保留；没有已有ID关联则不猜测。不同角色的新节点共用名称须待用户核对，人工移除关联墓碑跨无关标签编辑保留。
 
 ## 有界上下文与持久性
 

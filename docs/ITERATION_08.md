@@ -13,3 +13,7 @@
 新安装始终空白；旧安装完整保留，只有精确识别且无任何依赖的旧预置可在预览后确认归档。资料/节点/备份正文都作为数据，不能改变权限。
 
 验证事实按阶段写入 PROGRESS.md，最终报告只引用实际完成的命令与结果。无 Android 设备、ART、模拟器或 instrumentation；JVM/Mock/构建不代表手机验收。
+
+## 完成记录
+
+最终已完成两个入口、统一提案引擎、真正子方法、schema6/备份、原生UI/Worker及合成回归。最终source b7a11f7，275项测试全通过，debug/Lint与产物/签名/81历史文件校验通过。默认产物dist/0.6.0/MathStudyApp-0.6.0-debug.apk；实际摘要、逐项测试调整和未验边界见[ITERATION_08_REPORT](ITERATION_08_REPORT.md)。设备/ART和真实模型验收未做，optimized原故障未解，本轮不生成新optimized。
