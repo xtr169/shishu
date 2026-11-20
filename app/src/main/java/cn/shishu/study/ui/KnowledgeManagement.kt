@@ -98,7 +98,7 @@ private data class PreviewState(val impact:KnowledgeImpact?=null,val error:Strin
     }
     val history=s.knowledgeHistory.lastOrNull {it.proposalId==p.id}
     val before=preview.impact?.before ?: history?.before.orEmpty();val after=preview.impact?.after ?: history?.after.orEmpty()
-    val names=remember(s.knowledgePoints,before,after){(s.knowledgePoints+before+after).associateBy {it.id}}
+    val names=backgroundValue(emptyMap<String,KnowledgePoint>(),s.knowledgePoints,before,after){(s.knowledgePoints+before+after).associateBy {it.id}}
     fun path(point:KnowledgePoint?):String {
         if(point==null)return "无"
         val values=mutableListOf(point.name);var parent=point.parentId;val seen=mutableSetOf(point.id)

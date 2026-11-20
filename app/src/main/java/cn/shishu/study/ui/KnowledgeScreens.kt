@@ -64,10 +64,10 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
     val manage=LocalKnowledgeManager.current
     val children=backgroundValue(emptyList<KnowledgePoint>(),s.knowledgePoints,point.id) {s.knowledgePoints.filter {it.active && (it.parentId==point.id || point.id in it.crossParents)}}
     val related=backgroundValue(emptyList<Item>(),s.items,s.methodLinks,s.knowledgeLinks,s.methodAttempts,point.id) {
-        val ids=(s.methodLinks.filter {it.methodId==point.id && it.active}.map {it.itemId}+s.knowledgeLinks.filter {it.knowledgeId==point.id && it.active}.map {it.itemId}+s.methodAttempts.filter {a->a.performances.any {it.methodId==point.id}}.map {it.itemId}).toSet()
+        val ids=(s.methodLinks.filter {it.methodId==point.id && it.active}.map {it.itemId}+s.knowledgeLinks.filter {it.knowledgeId==point.id && it.active}.map {it.itemId}+s.methodAttempts.filter {a->(a.performances+a.history.flatMap {it.before}).any {it.methodId==point.id}}.map {it.itemId}).toSet()
         s.items.filter {it.id in ids && !it.archived}
     }
-    val attempts=backgroundValue(emptyList<MethodAttempt>(),s.methodAttempts,point.id) {s.methodAttempts.filter {a->a.performances.any {it.methodId==point.id}}.sortedByDescending {it.time}}
+    val attempts=backgroundValue(emptyList<MethodAttempt>(),s.methodAttempts,point.id) {s.methodAttempts.filter {a->(a.performances+a.history.flatMap {it.before}).any {it.methodId==point.id}}.sortedByDescending {it.time}}
     LazyPage {
         block("heading") {
             if(!point.active) Text("已从活动树移除 · 历史身份与证据仍保留")
@@ -119,7 +119,7 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
             }
         }
     }
-    if(edit) KnowledgeEditor(s,point,{edit=false}) {p->vm.action {vm.repo.change {Knowledge.edit(it,p)};edit=false}}
+    if(edit) KnowledgeEditor(s,point,{edit=false}) {p->vm.action {vm.repo.change {require(it.knowledgePoints.first {node->node.id==p.id}.revision==p.revision){"节点在编辑期间已改变，请重新打开当前内容"};Knowledge.edit(it,p)};edit=false}}
 }
 
 @Composable fun NodePicker(s: Snapshot,title:String,types:Set<KnowledgeType>,close:()->Unit,choose:(KnowledgePoint)->Unit) {
@@ -135,6 +135,12 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun KnowledgeEditor(s:Snapshot,original:KnowledgePoint,close:()->Unit,save:(KnowledgePoint)->Unit) {
     var p by remember(original.id){mutableStateOf(original)};var aliases by remember {mutableStateOf(original.aliases.joinToString("，"))};var picker by remember {mutableStateOf("")}
+    var pending by remember(original.id){mutableStateOf<KnowledgePoint?>(null)}
+    val existing=s.knowledgePoints.any {it.id==original.id}
+    val impact=backgroundValue(0 to 0,s.knowledgeLinks,s.methodLinks,s.methodAttempts,original.id) {
+        (s.knowledgeLinks.filter {it.knowledgeId==original.id}.map {it.itemId}+s.methodLinks.filter {it.methodId==original.id}.map {it.itemId}).distinct().size to
+            s.methodAttempts.count {a->(a.performances+a.history.flatMap {it.before}).any {it.methodId==original.id}}
+    }
     ModalBottomSheet(onDismissRequest=close) {Page {
         Text("编辑知识体系",style=MaterialTheme.typography.titleLarge)
         Field(p.name,"规范名称",{p=p.copy(name=it)});Field(aliases,"别名（逗号分隔、精确匹配）",{aliases=it})
@@ -148,9 +154,10 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
         Field(p.concept,"概念 / 内容",{p=p.copy(concept=it)},3);Field(p.conditions,"适用条件",{p=p.copy(conditions=it)},3)
         Field(p.methods,"步骤 / 辨识线索",{p=p.copy(methods=it)},3);Field(p.pitfalls,"常见误用",{p=p.copy(pitfalls=it)},2);Field(p.source,"来源 / 待核对说明",{p=p.copy(source=it)},2)
         Row {Checkbox(p.confidence==Confidence.CONFIRMED,{p=p.copy(confidence=if(it) Confidence.CONFIRMED else Confidence.PENDING)});Text("已核对内容（不计学习强化）",Modifier.padding(top=12.dp))}
-        Button({save(p.copy(aliases=tags(aliases),parentId=if(p.type==KnowledgeType.DOMAIN) null else p.parentId,crossParents=if(p.type==KnowledgeType.DOMAIN) emptyList() else p.crossParents))},Modifier.fillMaxWidth()){Text("保存")}
+        Button({val edited=p.copy(aliases=tags(aliases),parentId=if(p.type==KnowledgeType.DOMAIN) null else p.parentId,crossParents=if(p.type==KnowledgeType.DOMAIN) emptyList() else p.crossParents);if(existing)pending=edited else save(edited)},Modifier.fillMaxWidth()){Text(if(existing) "预览并确认保存" else "保存")}
     }}
     if(picker.isNotBlank()) NodePicker(s,"选择组织目录",setOf(KnowledgeType.DOMAIN,KnowledgeType.TOPIC,KnowledgeType.CONCEPT,KnowledgeType.METHOD_GROUP),{picker=""}) {node->
         p=if(picker=="parent") p.copy(parentId=node.id,crossParents=p.crossParents-node.id) else p.copy(crossParents=(p.crossParents+node.id).distinct());picker=""
     }
+    pending?.let {edited->Confirm("确认保存对「${original.name}」的修改？","名称：${original.name} → ${edited.name}\n角色：${original.type.label()} → ${edited.type.label()}\n父级：${s.knowledgePoints.find {it.id==original.parentId}?.name ?: "根"} → ${s.knowledgePoints.find {it.id==edited.parentId}?.name ?: "根"}\n直接关联${impact.first}份资料、历史涉及${impact.second}条尝试。将保存表单中的全部内容与入口；保留原身份和记录，不增加学习次数。",{pending=null}) {save(edited);pending=null}}
 }

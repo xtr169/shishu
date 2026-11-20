@@ -314,3 +314,8 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - resume1-architecture-1.log：官方SDK检查、后台/收录/核对/方法/结构五项静态守卫、源码隐私扫描、打包shell语法全部通过；静态检查不替代运行。
 - 版本/脚本改为0.6.0/code8，schema6、13提示词和新序列化器检查；打包拒绝覆盖不同字节的同版APK，debug构建来源记录不拷贝旧optimized mapping。README/需求/验收/架构/安装/方法/提示词/协议已更新，最终报告待实际产物补齐。
 - 尚未完整assembleDebug/Lint或APK/签名/负向/81历史文件最终校验，没有设备/ART/真实模型质量验收；下一阶段执行正式构建和交付。本轮不构建optimized、不改保守flags。
+
+## 第八轮阶段3 · 最终构建源码准备
+
+- 272项回归通过的阶段2已提交7a910d7。交付前补两处UI边界：合并/改归属的原节点详情也查历史before中的尝试；预览名称索引移至后台，手工编辑既有节点显示名称/角色/父级及直接关联影响的确认，并校验编辑前revision。
+- 这些UI改动不改变算法/协议；未另写镜像UI测试。静态/语法检查和git diff --check先行，随后在本阶段源码commit上运行完整core/性能/debug/Lint。完整APK尚未归档，未声称设备通过。
