@@ -17,7 +17,9 @@ class KnowledgeRoleTest {
         assertTrue(next.methodLinks.isEmpty());assertEquals(2,next.knowledgeLinks.size)
         assertTrue(next.knowledgeLinks.single {it.itemId==a.id}.active);assertFalse(next.knowledgeLinks.single {it.itemId==b.id}.active)
         assertEquals(p.id,Knowledge.forItem(next,a.id).single().id);assertTrue(Knowledge.forItem(next,b.id).isEmpty())
-        assertTrue(Knowledge.forItem(Knowledge.sync(next.copy(items=next.items.map {if(it.id==b.id)it.copy(knowledge=listOf(p.name))else it}),b.id),b.id).isEmpty())
+        val edited=Knowledge.sync(next.copy(items=next.items.map {if(it.id==b.id)it.copy(knowledge=listOf("另一份资料的标签"))else it}),b.id)
+        assertFalse(edited.knowledgeLinks.single {it.itemId==b.id && it.knowledgeId==p.id}.active)
+        assertFalse(Knowledge.forItem(Knowledge.sync(edited.copy(items=edited.items.map {if(it.id==b.id)it.copy(knowledge=listOf(p.name))else it}),b.id),b.id).any {it.id==p.id})
         Validation.snapshot(next)
     }
     @Test fun conceptToConcreteMethodDoesNotConvertCoarseEventsIntoAttempts() {

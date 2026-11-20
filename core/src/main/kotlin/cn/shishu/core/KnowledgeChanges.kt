@@ -138,6 +138,10 @@ object KnowledgeChanges {
                 // Equal words are not enough to merge identities. A fresh request must reference the real existing ID.
                 require(points.values.none { it.type == node.type &&
                     (it.aliases + it.name).any { name -> normalize(name) in (node.aliases + node.name).map(::normalize) } }) { "同位置已有同名/别名节点（含归档）；请按ID核对、关联或显式恢复" }
+                val methodRoles=setOf(KnowledgeType.METHOD,KnowledgeType.METHOD_GROUP,KnowledgeType.CANDIDATE)
+                if(points.values.any { (it.type in methodRoles)==(node.type in methodRoles) && (it.aliases+it.name).any {name->normalize(name) in (node.aliases+node.name).map(::normalize)} ) {
+                    safe=false;warnings += "「${node.name}」与已有不同角色共用名称/别名；须核对身份，程序不会按名称合并。"
+                }
                 if(node.type == KnowledgeType.CANDIDATE) safe = false
                 points[id] = node
             } else if(c.operation == KnowledgeOperation.LINK) {

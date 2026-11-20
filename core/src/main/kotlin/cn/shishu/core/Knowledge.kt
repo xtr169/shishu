@@ -44,16 +44,18 @@ object Knowledge {
     fun sync(s: Snapshot, itemId: String, origin: EvidenceOrigin = EvidenceOrigin.AI_INFERENCE): Snapshot {
         val item = s.item(itemId)
         val points = s.knowledgePoints.toMutableList()
-        val involved = item.knowledge.mapNotNull { label ->
+        val involved = item.knowledge.flatMap { label ->
             val found = resolve(points, label)
             // A tombstone or ambiguous exact name is never an invitation to create another identity.
-            if (found == null && points.any { matches(it, label) }) return@mapNotNull null
+            if (found == null && points.any { matches(it, label) }) return@flatMap s.knowledgeLinks.filter { link ->
+                link.itemId == itemId && link.role == LinkRole.INVOLVED && points.any {it.id==link.knowledgeId && matches(it,label)}
+            } // Existing ID associations remain authoritative when a label cannot choose one identity.
             val point = found ?: KnowledgePoint(id = Dialogues.stable("shishu:personal-knowledge:${normalize(label)}"), name = label.trim()).also { points += it }
             val old = s.knowledgeLinks.firstOrNull { it.itemId == itemId && it.knowledgeId == point.id && it.role == LinkRole.INVOLVED }
-            old ?: ItemKnowledgeLink(itemId, point.id, origin = origin, confidence = if (origin == EvidenceOrigin.USER_CORRECTION) Confidence.CONFIRMED else Confidence.PENDING,
-                userEdited = origin == EvidenceOrigin.USER_CORRECTION)
+            listOf(old ?: ItemKnowledgeLink(itemId, point.id, origin = origin, confidence = if (origin == EvidenceOrigin.USER_CORRECTION) Confidence.CONFIRMED else Confidence.PENDING,
+                userEdited = origin == EvidenceOrigin.USER_CORRECTION))
         }.distinctBy { it.knowledgeId }
-        val historical = s.knowledgeLinks.filter { it.itemId == itemId && points.any { p -> p.id == it.knowledgeId && !p.active } }
+        val historical = s.knowledgeLinks.filter { it.itemId == itemId && (it.userEdited && !it.active || points.any { p -> p.id == it.knowledgeId && !p.active }) }
         val next = MethodCatalog.sync(s.copy(knowledgePoints = points, knowledgeLinks =
             (s.knowledgeLinks.filterNot { it.itemId == itemId && it.role == LinkRole.INVOLVED } + historical + involved)
                 .distinctBy { Triple(it.itemId, it.knowledgeId, it.role) }), itemId, origin)

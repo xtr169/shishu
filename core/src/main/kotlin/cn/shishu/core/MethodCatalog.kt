@@ -25,12 +25,14 @@ object MethodCatalog {
     fun sync(s: Snapshot, itemId: String, origin: EvidenceOrigin): Snapshot {
         val points = s.knowledgePoints.toMutableList()
         val manual = s.methodLinks.filter { it.itemId == itemId && (it.userEdited || points.any { p -> p.id == it.methodId && !p.active }) }
-        val links = s.item(itemId).methods.mapNotNull { label ->
+        val links = s.item(itemId).methods.flatMap { label ->
             val resolved = resolve(points, label)
-            if (resolved == null && points.any { Knowledge.matches(it, label) }) return@mapNotNull null
+            if (resolved == null && points.any { Knowledge.matches(it, label) }) return@flatMap s.methodLinks.filter {link ->
+                link.itemId==itemId && points.any {it.id==link.methodId && Knowledge.matches(it,label)}
+            }
             val p = resolved ?: KnowledgePoint(id = id("candidate:${normalize(label)}"), name = label.trim(), type = KnowledgeType.CANDIDATE,
                 source = "资料中的方法标签；请核对具体步骤和条件后再确认为方法").also { points += it }
-            ItemMethodLink(itemId, p.id, origin = origin)
+            listOf(ItemMethodLink(itemId, p.id, origin = origin))
         }
         fun canonical(labels: List<String>) = labels.map { resolve(points,it)?.name ?: it }.distinct()
         return CatalogState.changed(s, s.copy(knowledgePoints = points, methodLinks = s.methodLinks.filterNot { it.itemId == itemId } + (manual + links).distinctBy { it.methodId },

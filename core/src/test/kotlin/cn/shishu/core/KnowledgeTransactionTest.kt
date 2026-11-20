@@ -5,6 +5,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KnowledgeTransactionTest {
+    @Test fun explicitIdLinksSurviveAmbiguousNamesInActualAutomaticFinish() {
+        for(method in listOf(false,true)) {
+            val p=KnowledgePoint(name="共同显示名称",type=if(method)KnowledgeType.METHOD else KnowledgeType.CONCEPT,conditions="有限合法区间",methods="逐个比较并验算边界")
+            val other=KnowledgePoint(name=p.name,type=if(method)KnowledgeType.CANDIDATE else KnowledgeType.TOPIC)
+            val item=Item(title="实际输入的合成替身",text="有限条件")
+            var s=TaskQueue.enqueue(Snapshot(items=listOf(item),knowledgePoints=listOf(p,other),preferences=Preferences(autoAnalysis=true,autoConsent=true)),TaskKind.ORGANIZE,item.id,automatic=true)
+            val task=s.tasks.single();s=TaskQueue.claim(s,task.id,"lease")
+            val reply=AnalysisProposal(listOf(OrganizedItem("题",item.text)),confidence=Confidence.SUPPORTED,knowledgeChanges=KnowledgeReply(listOf(KnowledgeChange(KnowledgeOperation.LINK,"明确按提供的ID关联",listOf(item.id),ref=p.id,itemId=item.id)),confidence=Confidence.SUPPORTED))
+            s=TaskQueue.checkpoint(s,task.id,"lease",codec.encodeToString(reply),TaskStage.APPLY)
+            val result=TaskQueue.reconcile(s,TaskResults.finish(s,task.id,"lease"))
+            assertEquals(TaskStatus.COMPLETED,result.tasks.single().status);assertEquals(2,result.knowledgePoints.size)
+            if(method)assertEquals(p.id,result.methodLinks.single().methodId)else assertEquals(p.id,result.knowledgeLinks.single().knowledgeId)
+            assertTrue(result.methodAttempts.isEmpty());assertTrue(result.events.isEmpty())
+            assertEquals(result,RecordCodec.decode(RecordCodec.encode(result)))
+        }
+    }
+    @Test fun newMethodSharingAnUncertainCandidateNameCannotAutoApproveItsIdentity() {
+        val old=KnowledgePoint(name="同词技巧",type=KnowledgeType.CANDIDATE);val item=Item(title="题",text="合法条件")
+        var s=TaskQueue.enqueue(Snapshot(items=listOf(item),knowledgePoints=listOf(old),preferences=Preferences(autoAnalysis=true,autoConsent=true)),TaskKind.ORGANIZE,item.id,automatic=true)
+        s=KnowledgeChanges.receive(s,s.tasks.single(),KnowledgeReply(listOf(KnowledgeChange(KnowledgeOperation.ADD,"本题方法",listOf(item.id),localId="@m",node=NodeDraft(old.name,KnowledgeType.METHOD,conditions="有限合法区间",steps="逐点代入并比较符号"))),confidence=Confidence.SUPPORTED))
+        assertFalse(KnowledgeChanges.preview(s,s.knowledgeProposals.single()).safe)
+        assertThrows(IllegalArgumentException::class.java){KnowledgeChanges.apply(s,s.knowledgeProposals.single().id)}
+        assertEquals(listOf(old),s.knowledgePoints)
+    }
     @Test fun cleanupProtectsNamesInsideFreeTextAndCustomNodeDefinitions() {
         val base=LegacyMethodFixture.snapshot();val id=MethodCatalog.id("endpoint")
         val point=base.knowledgePoints.first {it.id==id}
