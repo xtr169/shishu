@@ -12,10 +12,13 @@ data class StoredRecord(val type: String, val id: String, val owner: String?, va
     @Query("DELETE FROM records WHERE type = :type AND id = :id") suspend fun delete(type: String, id: String)
 }
 
-@Database(entities = [StoredRecord::class], version = 5, exportSchema = true)
+@Database(entities = [StoredRecord::class], version = 6, exportSchema = true)
 abstract class StudyDatabase : RoomDatabase() {
     abstract fun records(): StudyDao
     companion object {
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+        }
         val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
         }

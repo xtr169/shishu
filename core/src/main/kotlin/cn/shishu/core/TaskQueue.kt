@@ -16,7 +16,7 @@ object TaskQueue {
         .digest(codec.encodeToString(s.evidenceEvents()).toByteArray()).joinToString("") { "%02x".format(it) }
     fun enqueue(s: Snapshot, kind: TaskKind, itemId: String? = null, request: String = "", automatic: Boolean = false): Snapshot {
         require(!Captures.blocked(s, itemId)) { "资料已保存；请离开收录页或完成收录后再整理" }
-        require(kind != TaskKind.REVIEW) { "请从绑定分析的核对会话发送" }
+        require(kind !in setOf(TaskKind.REVIEW, TaskKind.KNOWLEDGE)) { "请从绑定分析的核对会话发送" }
         val item = itemId?.let(s::item)
         require(item?.archived != true) { "来源已归档，请在新条目发起任务" }
         if (automatic) require(s.preferences.autoAnalysis && s.preferences.autoConsent) { "尚未授权自动联网" }
@@ -24,7 +24,7 @@ object TaskQueue {
                 it.status !in setOf(TaskStatus.STALE, TaskStatus.CANCELLED) }) return s
         require(request.length <= 6000)
         val task = StudyTask(kind = kind, itemId = itemId, inputVersion = item?.inputVersion ?: 0,
-            inputDigest = itemId?.let { digest(s, it) } ?: if (kind == TaskKind.SUMMARY) globalEvidenceDigest(s) else "", contextEpoch = s.preferences.contextEpoch, request = request, automatic = automatic)
+            inputDigest = itemId?.let { digest(s, it) } ?: if (kind == TaskKind.SUMMARY) globalEvidenceDigest(s) else "", contextEpoch = s.preferences.contextEpoch, catalogRevision = s.catalogRevision, request = request, automatic = automatic)
         val messages = if (kind in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH, TaskKind.SUMMARY))
             s.messages + Message(itemId = itemId, role = "user", text = if (kind == TaskKind.SUMMARY) "总结所选范围内的学习证据" else request, task = kind) +
                 Message(id = task.responseId, itemId = itemId, role = "assistant", text = "", task = kind, status = "排队 · 内容不完整") else s.messages
@@ -32,7 +32,7 @@ object TaskQueue {
     }
     /** Reconciliation is part of the same local transaction as each edit/import. */
     fun reconcile(before: Snapshot, candidate: Snapshot, configured: (TaskKind) -> Boolean = { true }, online: Boolean = true): Snapshot {
-        var s = candidate
+        var s = CatalogState.reconcile(before, candidate)
         val oldItems = before.items.associateBy { it.id }
         val oldLinks = before.links.groupBy { it.itemId }
         val newLinks = s.links.groupBy { it.itemId }
@@ -47,6 +47,7 @@ object TaskQueue {
         })
         s.items.filter { item -> !item.archived && (item.id !in oldItems || oldItems[item.id]?.knowledge != item.knowledge) }
             .forEach { s = Knowledge.sync(s, it.id) }
+        s = CatalogState.reconcile(before, s)
         s = Captures.settle(s)
         val completedCaptures = s.captures.filter { c -> c.state == CaptureState.CLOSED && before.captures.any { it.id == c.id && it.state != CaptureState.CLOSED } }.associateBy { it.itemId }
         val changed = s.items.filter { i -> !i.archived && !i.generated && (i.id !in oldItems || oldItems[i.id]?.inputVersion != i.inputVersion || completedCaptures[i.id]?.let { it.baseVersion != i.inputVersion } == true) }
@@ -76,7 +77,10 @@ object TaskQueue {
     }
     fun validInput(s: Snapshot, task: StudyTask): Boolean =
         ((task.itemId == null && (task.kind != TaskKind.SUMMARY || task.inputDigest == globalEvidenceDigest(s))) || task.itemId != null && s.items.any { it.id == task.itemId && !it.archived && it.inputVersion == task.inputVersion } && digest(s, task.itemId) == task.inputDigest) &&
-        task.contextEpoch == s.preferences.contextEpoch && (task.kind != TaskKind.REVIEW || s.dialogues.any { it.id == task.dialogueId && it.revision == task.dialogueRevision && Dialogues.current(s, it) })
+        task.contextEpoch == s.preferences.contextEpoch &&
+        (task.kind !in setOf(TaskKind.ORGANIZE, TaskKind.KNOWLEDGE) || task.catalogRevision == s.catalogRevision) &&
+        (task.kind != TaskKind.KNOWLEDGE || task.knowledgeSources.all { source -> s.items.any { it.id == source.itemId && !it.archived && it.inputVersion == source.inputVersion } &&
+            !Captures.blocked(s,source.itemId) && digest(s,source.itemId) == source.digest }) && (task.kind != TaskKind.REVIEW || s.dialogues.any { it.id == task.dialogueId && it.revision == task.dialogueRevision && Dialogues.current(s, it) })
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
         it.status == TaskStatus.RUNNING && !Captures.blocked(s, it.itemId) && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }
     fun claim(s: Snapshot, id: String, lease: String, time: Long = now()): Snapshot {

@@ -290,3 +290,14 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 已阅读 AGENTS、需求/验收、上一轮报告、方法模型、进度和 ACTIVE_TASK；本轮输入优先于历史 CODEX_TASK。
 - 定位两套运行时播种及自动整理/Worker/Repository/RecordCodec/Compose路径；初步设计统一事务与持久提案，尚未声称功能完成或测试通过。
 - 下一步：去播种、schema6领域与图约束，保留旧数据与证据；再接入两个真实入口。
+
+## 2026-11-20 · 第八轮阶段1：空库、结构引擎与原生入口
+
+- 删除两套运行时 seeds、按旧名补全固定路径和强制 unclassified 父节点；真实旧标签只生成必要的独立概念/候选。schema1..5升至6，已有节点/UUID/内容/证据全部保留。旧预置仅保留55份只读SHA256指纹（包含旧概念两种父级状态），用于显式清理预览，不可创建节点。
+- 添加METHOD_GROUP、归档、节点revision、全局目录revision、类型化有界提案/历史。新增、移动、内容更新、交叉入口、合并、归档、恢复、资料关联共用当前库原子规划；批内ID由程序分配。模型无用户确认、尝试/分数/H写权限。清晰新增可遵循已有收录授权；既有改变/不确定父级/模糊候选须确认。
+- 接入独立KNOWLEDGE持久任务、WorkManager Worker、双协议通用请求适配；自动分析复用结构引擎。知识页/单题入口、资料和子树选择、提案逐项前后/来源/影响、接受/拒绝/修订/历史、归档恢复、真正子方法均已接入Compose。Room6和RecordCodec/备份记录新状态。
+- 父方法转组后不评分，原尝试及修订时间保留；子方法无证据。结构确认不会确认错因；新的具体AI错因只有用户明确确认后才产生学习事件。
+- 实跑 `.orchestration/i08/integration-2.log`：`tools/build.sh :core:test :app:compileDebugKotlin`，BUILD SUCCESSFUL（2m42s），233tests/0failures/0errors/0skipped。基线225项测试名称全部保留；审计original-test-preservation.json缺失0。
+- 保留中间失败：core-compile-1为枚举/RecordCodec注册错误；core-tests-1为测试字符串插值错误；core-tests-2为233项/19失败，修复结构独立确认及旧夹具假设；integration-1为Long指纹版本比较错误。没有隐藏或跳过suite。
+- 旧断言调整：schema6/未来版本7；旧方法测试明确使用测试专属目录夹具；别名只在夹具显式声明；根方法现在合法；未知候选须确认；既有错因历史测试显式确认合成分析，保留原去重/撤销/引用安全断言。新的纯收录不造证据断言保持。
+- 下一步：新增双协议HTTP/来源时序/清理保护/性能与SQLite回归（新写的KnowledgeSafetyTest/KnowledgeHttpTest尚未执行）；完整debug/Lint/APK守卫未运行，无设备验收。

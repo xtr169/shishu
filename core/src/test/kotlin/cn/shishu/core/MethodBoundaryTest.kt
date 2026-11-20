@@ -6,7 +6,7 @@ import java.util.TimeZone
 
 class MethodBoundaryTest {
     private val m=MethodCatalog.id("endpoint");private val n=MethodCatalog.id("homogenize");private val t=1_700_000_000_000L
-    private fun base()=Migrations.upgrade(Snapshot(schema=4,items=(0..4).map {Item(title="合成题$it",text="条件$it")}))
+    private fun base()=LegacyMethodFixture.snapshot(Snapshot(items=(0..4).map {Item(title="合成题$it",text="条件$it")}))
     private fun append(s:Snapshot,index:Int,day:Long,outcome:MethodOutcome=MethodOutcome.SUCCESS)=MethodLearning.record(s,s.items[index].id,
         listOf(MethodPerformance(m,outcome,basis=AttemptBasis.WORK_SHOWN,evidence="实际过程")),"实际过程",t+day*Mastery.DAY)
     @Test fun fullVerticalLifecycleWithVirtualTimeReinforcementReviewCorrectionAndRemoval() {
@@ -57,7 +57,7 @@ class MethodBoundaryTest {
     @Test fun invalidGraphAliasesAndConceptAttemptsAreRejected() {
         val s=base();val p=s.knowledgePoints.first {it.id==m}
         assertThrows(IllegalArgumentException::class.java){Knowledge.edit(s,p.copy(parentId=newId()))}
-        assertThrows(IllegalArgumentException::class.java){Knowledge.edit(s,p.copy(parentId=null))}
+        assertEquals(null, Knowledge.edit(s,p.copy(parentId=null)).knowledgePoints.first { it.id==p.id }.parentId)
         assertThrows(IllegalArgumentException::class.java){Knowledge.edit(s,p.copy(aliases=listOf("齐次化")))}
         assertThrows(IllegalArgumentException::class.java){MethodLearning.record(s,s.items.first().id,listOf(MethodPerformance(MethodCatalog.id("derivative"),MethodOutcome.BLOCKED,evidence="不是方法")))}
         assertThrows(IllegalArgumentException::class.java){Knowledge.edit(s,s.knowledgePoints.first {it.id==MethodCatalog.id("derivative")}.copy(crossParents=listOf(MethodCatalog.id("parameter"))))}

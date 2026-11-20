@@ -7,13 +7,14 @@ object Validation {
         return values.toSet()
     }
     fun snapshot(s: Snapshot) {
-        require(s.schema == 5) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        require(s.schema == 6) { "不支持的数据版本 ${s.schema}，请先升级应用" }
         require(s.masteryVersion == Mastery.VERSION) { "不支持的掌握算法版本" }
         ids(s.methodAttempts.map { it.id })
-        val methodIds = s.knowledgePoints.filter { it.type == KnowledgeType.METHOD }.map { it.id }.toSet()
+        val methodIds = s.knowledgePoints.filter { it.type in setOf(KnowledgeType.METHOD, KnowledgeType.METHOD_GROUP) }.map { it.id }.toSet()
         val attemptItemIds = s.items.map { it.id }.toSet()
         s.methodAttempts.forEach { MethodLearning.validateAttempt(s, it, methodIds, attemptItemIds) }
         MethodCatalog.validate(s)
+        KnowledgeChanges.validateStored(s)
         val items = ids(s.items.map { it.id }); val media = ids(s.media.map { it.id })
         val events = ids(s.events.map { it.id }); ids(s.memories.map { it.id }); ids(s.messages.map { it.id })
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
@@ -52,7 +53,7 @@ object Validation {
             while (id != null) { require(id in media && seen.add(id) && seen.size <= 10) { "图片来源引用无效或循环" }; id = mediaById[id]?.sourceId }
         }
         require(s.items.all { it.inputVersion >= 1 && (it.sourceProblemIndex == null || it.sourceProblemIndex in 0..11) }) { "资料版本非法" }
-        require(s.knowledgePoints.all { p -> p.name.length in 1..60 && p.chapter.length <= 100 && p.aliases.size <= 30 && p.aliases.all { it.length in 1..60 } &&
+        require(s.knowledgePoints.all { p -> p.revision >= 1 && p.name.length in 1..60 && p.chapter.length <= 100 && p.aliases.size <= 30 && p.aliases.all { it.length in 1..60 } &&
             (p.parentId == null || p.parentId in topics && p.parentId != p.id) && listOf(p.concept, p.conditions, p.methods, p.pitfalls).all { it.length <= 12000 } && p.source.length <= 1000 }) { "知识内容或父级非法" }
         val topicMap = s.knowledgePoints.associateBy { it.id }
         s.knowledgePoints.forEach { p -> var parent = p.parentId; val seen = mutableSetOf(p.id)

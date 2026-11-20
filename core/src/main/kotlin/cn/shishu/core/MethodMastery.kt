@@ -27,6 +27,7 @@ object MethodLearning {
         if(s.methodAttempts.any { it.id == attemptId }) return s // retry of the same local save
         val key = MessageDigest.getInstance("SHA-256").digest(LibraryIndex(LibraryInputs(s)).sampleKeys.getValue(itemId).toByteArray()).joinToString("") { "%02x".format(it) }
         val attempt = MethodAttempt(attemptId, itemId, item.inputVersion, time, key, work, performances)
+        require(performances.all { p -> s.knowledgePoints.any { it.id == p.methodId && it.scorable } }) { "只能为活动的具体方法记录新尝试" }
         validateAttempt(s, attempt)
         var next = invalidate(s.copy(methodAttempts = s.methodAttempts + attempt))
         performances.forEach { next = MethodCatalog.link(next, itemId, it.methodId, true) }
@@ -46,7 +47,7 @@ object MethodLearning {
     fun exclude(s: Snapshot, id: String, delete: Boolean = false): Snapshot = invalidate(s.copy(
         methodAttempts = if(delete) s.methodAttempts.filterNot { it.id == id } else s.methodAttempts.map { if(it.id == id) it.copy(excluded = true) else it },
         preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + id)))
-    fun validateAttempt(s: Snapshot, a: MethodAttempt, methods: Set<String> = s.knowledgePoints.filter { it.type == KnowledgeType.METHOD }.map { it.id }.toSet(), itemIds: Set<String> = s.items.map { it.id }.toSet()) {
+    fun validateAttempt(s: Snapshot, a: MethodAttempt, methods: Set<String> = s.knowledgePoints.filter { it.type in setOf(KnowledgeType.METHOD, KnowledgeType.METHOD_GROUP) }.map { it.id }.toSet(), itemIds: Set<String> = s.items.map { it.id }.toSet()) {
         require(a.inputVersion >= 1 && a.time >= 0 && a.sampleKey.length in 1..100000 && a.work.length <= 12000 && a.revision >= 1 && a.history.size < 101 &&
             a.itemId in itemIds && (a.analysisId == null || s.analyses.any { it.id == a.analysisId && it.itemId == a.itemId })) { "方法尝试来源或版本非法" }
         fun check(ps: List<MethodPerformance>) {
@@ -156,7 +157,7 @@ class MasteryIndex(private val input: MasteryInputs) {
     fun at(time: Long): Map<String, MasteryEstimate> {
         require(input.version == Mastery.VERSION) { "不支持的掌握算法版本，需升级后回放" }
         if(!input.enabled) return emptyMap()
-        return input.points.filter { it.type == KnowledgeType.METHOD }.associate { it.id to Mastery.replay(it.id,grouped[it.id].orEmpty(),time.coerceAtLeast(0)) }
+        return input.points.filter { it.scorable }.associate { it.id to Mastery.replay(it.id,grouped[it.id].orEmpty(),time.coerceAtLeast(0)) }
     }
 }
 class MasteryProjector {

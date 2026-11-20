@@ -16,7 +16,7 @@ class KnowledgeMigrationTest {
     private fun legacy(): Snapshot = codec.decodeFromString(javaClass.getResource("/schema1.json")!!.readText())
     @Test fun schemaOnePreservesOriginalRecordsAndNeverGuessesTopicEvidence() {
         val old = legacy(); val next = Migrations.upgrade(old); Validation.snapshot(next)
-        assertEquals(5, next.schema); assertEquals(old.media, next.media); assertEquals(old.links, next.links)
+        assertEquals(6, next.schema); assertEquals(old.media, next.media); assertEquals(old.links, next.links)
         assertEquals(old.providers, next.providers); assertEquals(old.preferences, next.preferences)
         assertEquals(old.memories, next.memories); assertEquals(old.messages, next.messages)
         assertEquals(old.jobs, next.jobs); assertEquals(old.reviews, next.reviews)
@@ -27,7 +27,7 @@ class KnowledgeMigrationTest {
         assertEquals(next, Migrations.upgrade(next))
     }
     @Test fun exactAliasesShareStableIdWithoutMergingSubtopics() {
-        var s = Snapshot().saveItem(Item(title = "甲", knowledge = listOf("导数", "导数与极值")))
+        var s = Snapshot(knowledgePoints = listOf(KnowledgePoint(name="导数", aliases=listOf("导函数")))).saveItem(Item(title = "甲", knowledge = listOf("导数", "导数与极值")))
         s = s.saveItem(Item(title = "乙", knowledge = listOf("导函数", "未命名细分")))
         assertEquals(3, s.knowledgePoints.size)
         val derivative = Knowledge.resolve(s.knowledgePoints, "导数")!!
@@ -44,7 +44,7 @@ class KnowledgeMigrationTest {
         assertEquals(ItemCollection.SAVED, Item(title = "普通题").collection)
     }
     @Test fun renameKeepsStableRelationshipsAndRejectsAliasCollision() {
-        val s = Migrations.upgrade(legacy()); val p = s.knowledgePoints.single { it.id in s.knowledgeLinks.map { l -> l.knowledgeId } }
+        val s = Snapshot().saveItem(Item(title="旧资料", knowledge=listOf("导数"))); val p = s.knowledgePoints.single()
         val next = Knowledge.edit(s, p.copy(name = "导数概述", aliases = listOf("导数", "导函数"), concept = "用户校正内容"))
         assertEquals(p.id, next.knowledgePoints.single { it.id == p.id }.id); assertEquals(s.knowledgeLinks, next.knowledgeLinks)
         assertEquals("用户校正内容", next.knowledgePoints.single { it.id == p.id }.concept)
@@ -64,7 +64,7 @@ class KnowledgeMigrationTest {
         val next = RecordCodec.decode(oldRows)
         assertEquals(Migrations.upgrade(legacy()), next)
         assertEquals(next, RecordCodec.decode(RecordCodec.encode(next)))
-        assertThrows(IllegalArgumentException::class.java) { RecordCodec.decode(oldRows + LogicalRecord("schema", "version", null, "6")) }
+        assertThrows(IllegalArgumentException::class.java) { RecordCodec.decode(oldRows + LogicalRecord("schema", "version", null, "7")) }
     }
     @Test fun realSqliteRecordsSurviveUpgradeCommitAndReopen() {
         val root = Files.createTempDirectory("schema-reopen").toFile()
@@ -117,7 +117,7 @@ class KnowledgeMigrationTest {
         assertThrows(IllegalArgumentException::class.java) { Validation.snapshot(Snapshot(knowledgeLinks = listOf(ItemKnowledgeLink(newId(), a.id)))) }
     }
     @Test fun canonicalKnowledgeAndAliasesSearchAndReviewTheSameLinkedItems() {
-        val s = Snapshot().saveItem(Item(title = "合成例题", knowledge = listOf("导数")))
+        val s = Snapshot(knowledgePoints = listOf(KnowledgePoint(name="导数", aliases=listOf("导函数")))).saveItem(Item(title = "合成例题", knowledge = listOf("导数")))
         val topic = s.knowledgePoints.single()
         assertEquals(1, s.search(SearchFilter(query = "导函数")).size)
         assertEquals(1, s.search(SearchFilter(knowledge = topic.name)).size)

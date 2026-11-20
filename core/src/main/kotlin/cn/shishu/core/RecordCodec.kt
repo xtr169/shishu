@@ -17,6 +17,9 @@ object RecordCodec {
                 val entry = cache[key]?.takeIf { it.first == value } ?: (value to split(LogicalRecord(type, id, owner, payload()))).also { cache[key] = it }
                 addAll(entry.second)
             }
+            row("catalog_revision", "version", null, s.catalogRevision) { s.catalogRevision.toString() }
+            s.knowledgeProposals.forEach { row("knowledge_proposal", it.id, it.taskId, it) { codec.encodeToString(it) } }
+            s.knowledgeHistory.forEach { row("knowledge_history", it.id, it.proposalId, it) { codec.encodeToString(it) } }
             s.items.forEach { row("item", it.id, null, it) { codec.encodeToString(it) } }
             s.media.forEach { row("media", it.id, null, it) { codec.encodeToString(it) } }
             s.links.forEach { row("link", "${it.itemId}/${it.mediaId}/${it.role}", it.itemId, it) { codec.encodeToString(it) } }
@@ -65,9 +68,11 @@ object RecordCodec {
     fun decode(stored: List<LogicalRecord>): Snapshot {
         val rows = join(stored)
         fun payloads(type: String) = rows.filter { it.type == type }.map { it.payload }
-        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences", "knowledge", "knowledge_link", "analysis", "task", "schema", "capture", "pending_image", "dialogue", "review_turn", "method_attempt", "method_link", "mastery_version") }) { "未知数据库记录版本" }
+        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences", "knowledge", "knowledge_link", "analysis", "task", "schema", "capture", "pending_image", "dialogue", "review_turn", "method_attempt", "method_link", "mastery_version", "catalog_revision", "knowledge_proposal", "knowledge_history") }) { "未知数据库记录版本" }
         require(rows.map { it.type to it.id }.distinct().size == rows.size) { "重复数据库记录" }
-        val s = Snapshot(methodAttempts = payloads("method_attempt").map { codec.decodeFromString(it) },
+        val s = Snapshot(catalogRevision = payloads("catalog_revision").singleOrNull()?.toLong() ?: 0,
+            knowledgeProposals = payloads("knowledge_proposal").map { codec.decodeFromString(it) },
+            knowledgeHistory = payloads("knowledge_history").map { codec.decodeFromString(it) }, methodAttempts = payloads("method_attempt").map { codec.decodeFromString(it) },
             methodLinks = payloads("method_link").map { codec.decodeFromString(it) },
             masteryVersion = payloads("mastery_version").singleOrNull()?.toInt() ?: 1, schema = payloads("schema").singleOrNull()?.toInt() ?: 1,
             items = payloads("item").map { codec.decodeFromString(it) }, media = payloads("media").map { codec.decodeFromString(it) },

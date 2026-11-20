@@ -69,6 +69,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
         val api = ProviderApi()
         val artifact = receive(app, task, lease) { delta, status ->
             when(task.kind) {
+                TaskKind.KNOWLEDGE -> KnowledgeRequests.run(s, task, api, key, delta)
                 TaskKind.REVIEW -> {
                     val images = withContext(Dispatchers.IO) { TaskImages.imageData(repo, s, requireNotNull(task.itemId)) }
                     ReviewRequest.run(s, task, api, key, images, delta)
@@ -76,8 +77,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                 TaskKind.ORGANIZE -> {
                     val item = s.item(requireNotNull(task.itemId))
                     val images = withContext(Dispatchers.IO) { TaskImages.imageData(repo, s, item.id) }
-                    val reply = api.complete(p, key, Prompts.automaticAnalysis(), listOf(Turn("user", AnalysisPipeline.requestText(s, item.id), images)), onDelta = delta)
-                    codec.encodeToString(AnalysisPipeline.parse(reply.text))
+                    AnalysisPipeline.request(s, task, api, key, images, delta)
                 }
                 TaskKind.VARIANT -> {
                     val reply = api.complete(p, key, Prompts.forTask(TaskKind.VARIANT), listOf(Turn("user", codec.encodeToString(s.item(requireNotNull(task.itemId)).forContext()))), onDelta = delta)

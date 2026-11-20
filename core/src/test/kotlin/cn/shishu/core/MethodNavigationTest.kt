@@ -5,7 +5,7 @@ import org.junit.Test
 
 class MethodNavigationTest {
     private val method=MethodCatalog.id("endpoint")
-    private fun base()=Migrations.upgrade(Snapshot(schema=4))
+    private fun base()=LegacyMethodFixture.snapshot()
     @Test fun canonicalIdsBecomeReadableLabelsAndRenameRetainsManualAndAiProvenance() {
         val item=Item(title="合成资料",methods=listOf(method),aiMethods=listOf(method))
         var s=Knowledge.sync(base().copy(items=listOf(item)),item.id)

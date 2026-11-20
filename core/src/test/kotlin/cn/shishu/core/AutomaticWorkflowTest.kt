@@ -54,7 +54,7 @@ class AutomaticWorkflowTest {
             s = TaskQueue.enqueue(s, TaskKind.ORGANIZE, s.items.single().id); val t = s.tasks.single(); s = TaskQueue.claim(s, t.id, "a")
             val p = AnalysisProposal(listOf(OrganizedItem("题", "求导", knowledge = listOf("导数"))), errors = listOf(ErrorCandidate("导数", ErrorCategory.CALCULATION, "x² 的导数是 x", "系数遗漏", confidence = Confidence.SUPPORTED)), confidence = Confidence.SUPPORTED)
             s = TaskQueue.checkpoint(s, t.id, "a", codec.encodeToString(p), TaskStage.APPLY)
-            s = AnalysisPipeline.apply(s, t.id, "a")
+            s = AnalysisPipeline.apply(s, t.id, "a", confirmed=true)
             val out = java.io.ByteArrayOutputStream(); Backup.write(s, root, out)
             Backup.inspect(out.toByteArray().inputStream(), root).use { staged ->
                 assertEquals(s, staged.snapshot)

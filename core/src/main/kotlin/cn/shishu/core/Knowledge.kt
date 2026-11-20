@@ -1,14 +1,13 @@
 package cn.shishu.core
 
 import kotlinx.serialization.Serializable
-import java.util.UUID
 
 @Serializable enum class ItemCollection { WRONG, CLASSROOM, NOTE, SAVED }
 @Serializable enum class EvidenceOrigin { SELF_REPORT, AI_INFERENCE, OBSERVED, USER_CORRECTION, LEGACY }
 @Serializable enum class Confidence { PENDING, SUPPORTED, CONFIRMED }
 @Serializable enum class LinkRole { INVOLVED, EVALUATED }
 @Serializable enum class TopicState { INSUFFICIENT, CONSOLIDATE, IMPROVING, REPEATEDLY_VERIFIED }
-@Serializable enum class KnowledgeType { DOMAIN, TOPIC, CONCEPT, METHOD, CANDIDATE }
+@Serializable enum class KnowledgeType { DOMAIN, TOPIC, CONCEPT, METHOD, CANDIDATE, METHOD_GROUP }
 @Serializable data class KnowledgePoint(
     val id: String = newId(), val name: String, val chapter: String = "待归类", val parentId: String? = null,
     val aliases: List<String> = emptyList(), val concept: String = "", val conditions: String = "",
@@ -16,6 +15,7 @@ import java.util.UUID
     val confidence: Confidence = Confidence.PENDING, val userEdited: Boolean = false,
     val type: KnowledgeType = KnowledgeType.CONCEPT, val crossParents: List<String> = emptyList(),
     val supersededBy: List<String> = emptyList(),
+    val archived: Boolean = false, val revision: Long = 1,
 )
 @Serializable data class ItemKnowledgeLink(
     val itemId: String, val knowledgeId: String, val role: LinkRole = LinkRole.INVOLVED,
@@ -28,28 +28,29 @@ import java.util.UUID
 )
 
 object Knowledge {
-    private fun seed(name: String, chapter: String, vararg aliases: String) = KnowledgePoint(
-        id = UUID.nameUUIDFromBytes("shishu:knowledge:$name".toByteArray(Charsets.UTF_8)).toString(),
-        name = name, chapter = chapter, aliases = aliases.toList(), source = "高中章节索引（非教材正文）", confidence = Confidence.CONFIRMED)
-    val seeds = listOf(seed("导数与导函数", "函数与导数", "导数", "导函数"), seed("函数单调性", "函数与导数", "单调性"),
-        seed("函数零点", "函数与导数", "零点"), seed("导数与极值", "函数与导数", "函数极值"),
-        seed("等差数列", "数列"), seed("等比数列", "数列"), seed("椭圆", "圆锥曲线"), seed("双曲线", "圆锥曲线"),
-        seed("抛物线", "圆锥曲线"), seed("三角恒等变换", "三角函数"), seed("条件概率", "概率与统计"), seed("空间向量", "立体几何"))
-
     /** Exact names/declared aliases only. No fuzzy merging of distinct concepts. */
-    fun resolve(points: List<KnowledgePoint>, label: String): KnowledgePoint? = points.firstOrNull { p ->
-        (p.aliases + p.name).any { normalize(it) == normalize(label) }
+    fun resolve(points: List<KnowledgePoint>, label: String): KnowledgePoint? {
+        val candidates = points.filter { it.active && it.type !in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE, KnowledgeType.METHOD_GROUP) }
+        return candidates.firstOrNull { it.id == label } ?: candidates.filter { p -> matches(p, label) }.singleOrNull()
     }
+    fun matches(p: KnowledgePoint, label: String) = p.id == label || (p.aliases + p.name).any { normalize(it) == normalize(label) }
     fun sync(s: Snapshot, itemId: String, origin: EvidenceOrigin = EvidenceOrigin.AI_INFERENCE): Snapshot {
         val item = s.item(itemId)
         val points = s.knowledgePoints.toMutableList()
-        val involved = item.knowledge.map { label ->
-            val point = resolve(points, label) ?: (resolve(seeds, label) ?: KnowledgePoint(name = label.trim())).also { points += it }
+        val involved = item.knowledge.mapNotNull { label ->
+            val found = resolve(points, label)
+            // A tombstone or ambiguous exact name is never an invitation to create another identity.
+            if (found == null && points.any { matches(it, label) }) return@mapNotNull null
+            val point = found ?: KnowledgePoint(id = Dialogues.stable("shishu:personal-knowledge:${normalize(label)}"), name = label.trim()).also { points += it }
             val old = s.knowledgeLinks.firstOrNull { it.itemId == itemId && it.knowledgeId == point.id && it.role == LinkRole.INVOLVED }
             old ?: ItemKnowledgeLink(itemId, point.id, origin = origin, confidence = if (origin == EvidenceOrigin.USER_CORRECTION) Confidence.CONFIRMED else Confidence.PENDING,
                 userEdited = origin == EvidenceOrigin.USER_CORRECTION)
         }.distinctBy { it.knowledgeId }
-        return MethodCatalog.sync(s.copy(knowledgePoints = points, knowledgeLinks = s.knowledgeLinks.filterNot { it.itemId == itemId && it.role == LinkRole.INVOLVED } + involved), itemId, origin)
+        val historical = s.knowledgeLinks.filter { it.itemId == itemId && points.any { p -> p.id == it.knowledgeId && !p.active } }
+        val next = MethodCatalog.sync(s.copy(knowledgePoints = points, knowledgeLinks =
+            (s.knowledgeLinks.filterNot { it.itemId == itemId && it.role == LinkRole.INVOLVED } + historical + involved)
+                .distinctBy { Triple(it.itemId, it.knowledgeId, it.role) }), itemId, origin)
+        return CatalogState.changed(s, next)
     }
     fun refreshEvaluated(s: Snapshot): Snapshot {
         val links = if (!s.preferences.memoryEnabled) emptyList() else s.evidenceEvents().flatMap { e -> e.topicIds.map { id -> ItemKnowledgeLink(e.itemId, id, LinkRole.EVALUATED, e.origin,
@@ -62,12 +63,12 @@ object Knowledge {
     fun edit(s: Snapshot, point: KnowledgePoint): Snapshot {
         require(point.name.isNotBlank() && point.name.length <= 60) { "知识名称需为 1–60 字" }
         val names = (point.aliases + point.name).map(::normalize)
-        require(names.distinct().size == names.size && (point.supersededBy.isNotEmpty() || s.knowledgePoints.filterNot { it.id == point.id || it.supersededBy.isNotEmpty() }.filter { it.type == point.type || it.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) && point.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) }.none { other ->
+        require(names.distinct().size == names.size && (!point.active || s.knowledgePoints.filterNot { it.id == point.id || !it.active }.filter { it.type == point.type || it.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) && point.type in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE) }.none { other ->
             (other.aliases + other.name).any { normalize(it) in names }
         })) { "知识名称或别名重复，请先修改关联后合并" }
         val previous = s.knowledgePoints.find { it.id == point.id }
         require(previous == null || previous.type == point.type || previous.type == KnowledgeType.CANDIDATE && point.type in setOf(KnowledgeType.METHOD, KnowledgeType.CONCEPT)) { "已有节点类型不能重写历史；候选可核对为方法或概念" }
-        val edited = point.copy(userEdited = true)
+        val edited = point.copy(userEdited = true, revision = (previous?.revision ?: 0) + 1)
         val next = s.copy(knowledgePoints = s.knowledgePoints.filterNot { it.id == point.id } + edited,
             items = s.items.map { item ->
                 fun rename(labels: List<String>) = labels.map { if(previous != null && (it == previous.id || normalize(it) in (previous.aliases+previous.name).map(::normalize))) edited.name else it }.distinct()
@@ -77,14 +78,15 @@ object Knowledge {
                     methods = if(methodLinked) rename(item.methods) else item.methods, aiMethods = if(methodLinked) rename(item.aiMethods) else item.aiMethods)
             })
         MethodCatalog.validate(next)
-        return next.copy(preferences = next.preferences.copy(contextEpoch = maxOf(now(), next.preferences.contextEpoch + 1)))
+        return CatalogState.changed(s, next.copy(preferences = next.preferences.copy(contextEpoch = maxOf(now(), next.preferences.contextEpoch + 1))))
     }
 }
 
 object Migrations {
     fun upgrade(s: Snapshot): Snapshot {
-        require(s.schema in 1..5) { "不支持的数据版本 ${s.schema}，请先升级应用" }
-        if (s.schema == 5) return s
+        require(s.schema in 1..6) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        if (s.schema == 6) return s
+        if (s.schema == 5) return s.copy(schema = 6)
         return MethodCatalog.migrate(upgradeLegacy(s))
     }
     private fun upgradeLegacy(s: Snapshot): Snapshot {
@@ -107,3 +109,6 @@ object Migrations {
         return next.copy(links = combineImageLinks(next.links))
     }
 }
+
+val KnowledgePoint.active: Boolean get() = !archived && supersededBy.isEmpty()
+val KnowledgePoint.scorable: Boolean get() = active && type == KnowledgeType.METHOD

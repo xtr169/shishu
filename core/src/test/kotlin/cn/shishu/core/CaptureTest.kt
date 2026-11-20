@@ -113,7 +113,7 @@ class CaptureTest {
             next = TaskQueue.claim(next, t.id, "lease")
             val p = AnalysisProposal(listOf(OrganizedItem("题", "求导", knowledge = listOf("导数"))), errors = listOf(ErrorCandidate("导数", ErrorCategory.CALCULATION, "x平方导数为x", "合成错误", confidence = Confidence.SUPPORTED)), confidence = Confidence.SUPPORTED)
             next = TaskQueue.checkpoint(next, t.id, "lease", codec.encodeToString(p), TaskStage.APPLY)
-            return AnalysisPipeline.apply(next, t.id, "lease")
+            return AnalysisPipeline.apply(next, t.id, "lease", confirmed=true) // Explicit confirmation is required for a concrete error attribution.
         }
         s = analyze(s); assertEquals(1, s.evidenceEvents().count { it.origin == EvidenceOrigin.AI_INFERENCE })
         s = step(s) { Captures.begin(it, it.item(id)) }; s = image(s, id)

@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AnalysisAssessmentTest {
-    private fun initial(collection: ItemCollection = ItemCollection.WRONG, work: String = ""): Snapshot = Snapshot().saveItem(
+    private fun initial(collection: ItemCollection = ItemCollection.WRONG, work: String = ""): Snapshot = Snapshot(knowledgePoints=listOf(KnowledgePoint(name="函数零点",aliases=listOf("零点")))).saveItem(
         Item(title = "合成测试题", text = "求导", work = work, collection = collection, knowledge = listOf("导数", "函数零点")))
     private fun proposal(errors: List<ErrorCandidate> = emptyList(), extracted: String = "", confidence: Confidence = Confidence.SUPPORTED) = AnalysisProposal(
         listOf(OrganizedItem("识别标题", "模型识别题干", knowledge = listOf("导数"))), extractedWork = extracted, errors = errors, confidence = confidence)
@@ -14,7 +14,7 @@ class AnalysisAssessmentTest {
         val task = queued.tasks.last(); val lease = newId()
         val claimed = TaskQueue.claim(queued, task.id, lease)
         val staged = TaskQueue.checkpoint(claimed, task.id, lease, codec.encodeToString(p), TaskStage.APPLY)
-        val result = AnalysisPipeline.apply(staged, task.id, lease)
+        val result = AnalysisPipeline.apply(staged, task.id, lease, confirmed=confirm)
         return if (confirm && result.tasks.last().status == TaskStatus.NEEDS_CONFIRMATION) AnalysisPipeline.confirm(result, task.id) else result
     }
     private fun error(source: QuoteSource = QuoteSource.STUDENT_WORK, quote: String = "x² 的导数是 x") = ErrorCandidate(
@@ -27,7 +27,7 @@ class AnalysisAssessmentTest {
         assertEquals("求导", s.items.single().text)
     }
     @Test fun validStudentQuoteAffectsOnlyTheNamedKnowledge() {
-        val s = apply(initial(work = "我写：x² 的导数是 x"), proposal(listOf(error())))
+        val s = apply(initial(work = "我写：x² 的导数是 x"), proposal(listOf(error())), confirm=true)
         assertEquals(1, s.events.size); assertEquals(EvidenceOrigin.AI_INFERENCE, s.events.single().origin)
         val topic = Knowledge.resolve(s.knowledgePoints, "导数")!!
         assertEquals(TopicState.CONSOLIDATE, Assessments.topic(s, topic.id).state)
@@ -107,7 +107,7 @@ class AnalysisAssessmentTest {
     @Test fun exclusionsDeletionsDisablingAndCorrectionChangeAssessmentAndReview() {
         var s = initial(work = "x² 的导数是 x"); val second = Item(title = "另一道导数", knowledge = listOf("导数"), createdAt = now())
         s = s.saveItem(second)
-        s = apply(s, proposal(listOf(error())))
+        s = apply(s, proposal(listOf(error())), confirm=true)
         val topic = Knowledge.resolve(s.knowledgePoints, "导数")!!; val event = s.events.single()
         assertTrue(ReviewPlanner.choose(s, 180).any { it.item.id == second.id && it.reason.contains("关联知识") })
         val excluded = Learning.excludeEvent(s, event.id)

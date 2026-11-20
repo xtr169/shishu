@@ -19,7 +19,7 @@ import java.io.File
 import java.security.MessageDigest
 
 class StudyRepository(val context: Context) {
-    private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").addMigrations(StudyDatabase.MIGRATION_1_2, StudyDatabase.MIGRATION_2_3, StudyDatabase.MIGRATION_3_4, StudyDatabase.MIGRATION_4_5).build()
+    private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").addMigrations(StudyDatabase.MIGRATION_1_2, StudyDatabase.MIGRATION_2_3, StudyDatabase.MIGRATION_3_4, StudyDatabase.MIGRATION_4_5, StudyDatabase.MIGRATION_5_6).build()
     private val mutex = Mutex()
     private val encoder = RecordCodec.Encoder()
     private var persisted = emptyMap<Pair<String, String>, StoredRecord>()
@@ -158,7 +158,7 @@ class StudyRepository(val context: Context) {
             }
             val idMap = staged.snapshot.providers.associate { it.id to newId() }
             val original = Captures.fromBackup(Migrations.upgrade(staged.snapshot))
-            val restored = original.copy(media = restoredMedia, providers = original.providers.map { it.copy(id = idMap.getValue(it.id), capabilityReport = "从备份恢复；需重新填写密钥并测试") },
+            val restored = original.copy(knowledgeProposals = original.knowledgeProposals.map { if(it.state == ProposalState.PENDING) it.copy(state = ProposalState.STALE, result = "从备份恢复；旧提案需重新核对，未自动联网") else it }, media = restoredMedia, providers = original.providers.map { it.copy(id = idMap.getValue(it.id), capabilityReport = "从备份恢复；需重新填写密钥并测试") },
                 preferences = original.preferences.copy(defaultProviderId = original.preferences.defaultProviderId?.let(idMap::getValue),
                     overrides = original.preferences.overrides.mapValues { idMap.getValue(it.value) }, contextEpoch = maxOf(now(), mutable.value.preferences.contextEpoch + 1, original.preferences.contextEpoch + 1), autoAnalysis = false, autoConsent = false),
                 tasks = original.tasks.map { if (it.status !in TaskQueue.terminal) it.copy(status = TaskStatus.PAUSED, lease = "", error = "从备份恢复；重新确认输入、提供商和用量后发起任务") else it },

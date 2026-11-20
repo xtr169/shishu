@@ -7,7 +7,7 @@ class MethodMasteryTest {
     private val method = MethodCatalog.id("endpoint")
     private val other = MethodCatalog.id("homogenize")
     private val baseTime = 1_700_000_000_000L
-    private fun base() = Migrations.upgrade(Snapshot(schema = 4, items = (0..20).map { Item(title="合成题$it",text="不同的合成条件$it") }))
+    private fun base() = LegacyMethodFixture.snapshot(Snapshot(items = (0..20).map { Item(title="合成题$it",text="不同的合成条件$it") }))
     private fun add(s: Snapshot, i: Int, day: Double, outcome: MethodOutcome = MethodOutcome.SUCCESS,
         help: Assistance = Assistance.INDEPENDENT, basis: AttemptBasis = AttemptBasis.WORK_SHOWN, m: String = method): Snapshot =
         MethodLearning.record(s, s.items[i].id, listOf(MethodPerformance(m,outcome,help,basis,"具体作答")), "具体作答",baseTime+(day*Mastery.DAY).toLong())
@@ -95,7 +95,7 @@ class MethodMasteryTest {
         val p=KnowledgePoint(name="旧卡片",concept="保留用户正文",userEdited=true)
         val item=Item(title="旧题",methods=listOf("端点效应","模糊技巧")); val e=LearningEvent(itemId=item.id,kind=EvidenceKind.STUCK,detail="旧卡点",topicIds=listOf(p.id))
         val next=Migrations.upgrade(Snapshot(schema=4,knowledgePoints=listOf(p),items=listOf(item),events=listOf(e)))
-        assertEquals(5,next.schema); assertEquals(e,next.events.single()); assertEquals(p.concept,next.knowledgePoints.first { it.id==p.id }.concept)
+        assertEquals(6, next.schema); assertEquals(e,next.events.single()); assertEquals(p.concept,next.knowledgePoints.first { it.id==p.id }.concept)
         assertEquals(KnowledgeType.CANDIDATE,MethodCatalog.resolve(next.knowledgePoints,"模糊技巧")!!.type)
         assertEquals(2,next.methodLinks.size); assertTrue(next.methodAttempts.isEmpty()); Validation.snapshot(next)
     }

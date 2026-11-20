@@ -37,6 +37,9 @@ import java.io.File
     var page by rememberSaveable { mutableStateOf("home") }
     var itemId by rememberSaveable { mutableStateOf<String?>(null) }
     var dialogueId by rememberSaveable { mutableStateOf<String?>(null) }
+    var managementItem by rememberSaveable {mutableStateOf<String?>(null)}
+    var managementRoot by rememberSaveable {mutableStateOf<String?>(null)}
+    var managementProposal by rememberSaveable {mutableStateOf<String?>(null)}
     var knowledgeId by rememberSaveable { mutableStateOf<String?>(null) }
     val openTasks by vm.openTasks.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf("home") }
@@ -82,19 +85,21 @@ import java.io.File
         when(page) {
             "crop" -> page = "capture"
             "capture" -> finish()
-            else -> page = when { page in listOf("memory", "data", "tasks") -> "settings"; page == "knowledgeDetail" -> "knowledge"; page in listOf("chat", "dialogue") && itemId != null -> "detail"; else -> tab }
+            else -> page = when { page in listOf("memory", "data", "tasks") -> "settings"; page in listOf("knowledgeDetail","knowledgeManage") -> "knowledge"; page in listOf("chat", "dialogue") && itemId != null -> "detail"; else -> tab }
         }
     }
     LaunchedEffect(openTasks) { if (openTasks) { if (page !in listOf("capture", "crop")) page = "tasks"; vm.openTasks.value = false } }
     BackHandler(page !in listOf("home", "library", "knowledge", "review")) { back() }
     LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value = null } }
     val mastery by vm.mastery.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalMastery provides mastery, LocalLibrary provides projection, LocalOpenReview provides { target, task, analysis ->
+    CompositionLocalProvider(LocalKnowledgeManager provides { material, root, proposal ->
+        managementItem=material;managementRoot=root;managementProposal=proposal;page="knowledgeManage"
+    }, LocalMastery provides mastery, LocalLibrary provides projection, LocalOpenReview provides { target, task, analysis ->
         vm.openReview(target, task, analysis) { id -> dialogueId = id; itemId = target; page = "dialogue" }
     }) { StudyTheme(snapshot.preferences) {
         val reduced = LocalReduceMotion.current
         Scaffold(containerColor = MaterialTheme.colorScheme.background,
-            topBar = { TopAppBar(title = { Text(when(page) { "home" -> "拾数"; "library" -> "我的题库"; "review" -> "此刻复习"; "knowledge" -> "知识地图"; "knowledgeDetail" -> "知识详情"; "tasks" -> "后台任务"; "detail" -> "学习资料"; "capture" -> "收录草稿"; "crop" -> "裁剪图片"; "chat" -> "学习助手"; "dialogue" -> "和AI核对"; "memory" -> "学习记忆"; "data" -> "数据与备份"; else -> "设置" }) },
+            topBar = { TopAppBar(title = { Text(when(page) { "home" -> "拾数"; "library" -> "我的题库"; "review" -> "此刻复习"; "knowledge" -> "知识地图"; "knowledgeDetail" -> "知识详情"; "knowledgeManage" -> "AI 知识整理"; "tasks" -> "后台任务"; "detail" -> "学习资料"; "capture" -> "收录草稿"; "crop" -> "裁剪图片"; "chat" -> "学习助手"; "dialogue" -> "和AI核对"; "memory" -> "学习记忆"; "data" -> "数据与备份"; else -> "设置" }) },
                 navigationIcon = { if (page !in listOf("home", "library", "knowledge", "review")) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = { IconButton({ page = "tasks" }, enabled = page !in listOf("capture", "crop")) { Icon(Icons.Outlined.CloudSync, "后台任务") }; IconButton({ page = "settings" }, enabled = page !in listOf("capture", "crop")) { Icon(Icons.Default.Settings, "设置") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
@@ -116,6 +121,7 @@ import java.io.File
                             { collection -> vm.preferences { it.copy(importCollection = collection) } }, { knowledgeId = it; page = "knowledgeDetail" })
                         "library" -> LibraryScreen(snapshot, open, { edit(null) })
                         "knowledge" -> KnowledgeScreen(vm, snapshot) { knowledgeId = it; page = "knowledgeDetail" }
+                        "knowledgeManage" -> KnowledgeManagement(vm,snapshot,managementItem,managementRoot,managementProposal,open)
                         "knowledgeDetail" -> snapshot.knowledgePoints.find { it.id == knowledgeId }?.let { KnowledgeDetail(vm, snapshot, it, open) { target -> knowledgeId = target } }
                         "tasks" -> TaskScreen(vm, snapshot, open)
                         "detail" -> snapshot.items.find { it.id == itemId }?.let { item -> DetailScreen(vm, snapshot, item, open,

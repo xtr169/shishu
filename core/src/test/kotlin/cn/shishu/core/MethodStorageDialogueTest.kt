@@ -17,7 +17,7 @@ import java.sql.DriverManager
 class MethodStorageDialogueTest {
     private val first=MethodCatalog.id("endpoint");private val second=MethodCatalog.id("homogenize");private val t=1_700_000_000_000L
     private fun fixture():Snapshot {
-        var s=Migrations.upgrade(Snapshot(schema=4,items=listOf(Item(title="合成A",text="不同条件A"),Item(title="合成B",text="不同条件B"))))
+        var s=LegacyMethodFixture.snapshot(Snapshot(items=listOf(Item(title="合成A",text="不同条件A"),Item(title="合成B",text="不同条件B"))))
         s.items.forEachIndexed { i,item->s=MethodLearning.record(s,item.id,listOf(MethodPerformance(first,MethodOutcome.SUCCESS,basis=AttemptBasis.WORK_SHOWN,evidence="使用该方法")),"使用该方法",t+i*3*Mastery.DAY) }
         return s
     }
@@ -41,7 +41,7 @@ class MethodStorageDialogueTest {
                 fun write(c:java.sql.Connection,s:Snapshot){c.prepareStatement("INSERT OR REPLACE INTO records VALUES(?,?,?,?)").use {st->RecordCodec.encode(s).forEach {r->st.setString(1,r.type);st.setString(2,r.id);st.setString(3,r.owner);st.setString(4,r.payload);st.executeUpdate()}}}
                 fun read(c:java.sql.Connection)=c.createStatement().use {st->st.executeQuery("SELECT * FROM records").use {rs->buildList {while(rs.next())add(LogicalRecord(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4)))}}}
                 DriverManager.getConnection(url).use {c->c.createStatement().use {it.execute("CREATE TABLE records(type TEXT,id TEXT,owner TEXT,payload TEXT,PRIMARY KEY(type,id))")};write(c,original)}
-                DriverManager.getConnection(url).use {c->c.autoCommit=false;val n=RecordCodec.decode(read(c));assertEquals(5,n.schema);write(c,n);c.commit()}
+                DriverManager.getConnection(url).use {c->c.autoCommit=false;val n=RecordCodec.decode(read(c));assertEquals(6, n.schema);write(c,n);c.commit()}
                 DriverManager.getConnection(url).use {c->val n=RecordCodec.decode(read(c));assertEquals(original.items.single().id,n.items.single().id);assertEquals(2,n.methodLinks.size);assertTrue(n.methodAttempts.isEmpty())}
             }
         }finally{root.deleteRecursively()}
@@ -122,6 +122,8 @@ class MethodStorageDialogueTest {
         s=TaskQueue.enqueue(s,TaskKind.ORGANIZE,item.id);val t=s.tasks.single();s=TaskQueue.claim(s,t.id,"network")
         val result=AnalysisProposal(items=listOf(OrganizedItem("整理","合成条件",methods=listOf(first,"齐次化","相似但未知的策略"))),confidence=Confidence.SUPPORTED)
         s=TaskResults.saveStage(s,t.id,"network",codec.encodeToString(result),TaskStage.APPLY);s=TaskQueue.claim(s,t.id,"apply");s=TaskResults.finish(s,t.id,"apply")
+        assertEquals(TaskStatus.NEEDS_CONFIRMATION,s.tasks.last().status)
+        s=KnowledgeActions.accept(s,s.knowledgeProposals.last().id)
         assertTrue(s.methodAttempts.isEmpty());assertTrue(s.methodLinks.any {it.itemId==item.id && it.methodId==first});assertTrue(s.methodLinks.any {it.itemId==item.id && it.methodId==second})
         assertEquals(KnowledgeType.CANDIDATE,MethodCatalog.resolve(s.knowledgePoints,"相似但未知的策略")!!.type)
         assertTrue(Mastery.all(s).values.all {it.score==null})

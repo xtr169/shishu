@@ -33,7 +33,7 @@ object TaskResults {
         OutputPolicy.requireArtifact(artifact)
         if (check) OutputPolicy.requireText(artifact)
         val t = s.tasks.first { it.id == id }
-        val saved = if (t.kind in setOf(TaskKind.ORGANIZE, TaskKind.VARIANT, TaskKind.MEMORY, TaskKind.REVIEW)) s.copy(messages = s.messages.map {
+        val saved = if (t.kind in setOf(TaskKind.ORGANIZE, TaskKind.VARIANT, TaskKind.MEMORY, TaskKind.REVIEW, TaskKind.KNOWLEDGE)) s.copy(messages = s.messages.map {
             if (it.id == t.responseId) it.copy(status = "本阶段原始回应已接收；非辅导讲解") else it
         }) else s
         return TaskQueue.update(saved, t.copy(artifact = if (check) t.artifact else artifact,
@@ -44,6 +44,7 @@ object TaskResults {
         if (!TaskQueue.owns(s, id, lease)) return s
         val t = s.tasks.first { it.id == id }
         if (t.kind == TaskKind.ORGANIZE) return AnalysisPipeline.apply(s, id, lease)
+        if (t.kind == TaskKind.KNOWLEDGE) return KnowledgeRequests.finish(s, t, lease)
         if (t.kind == TaskKind.REVIEW) return Dialogues.finish(s, t, lease)
         var next = s
         when(t.kind) {

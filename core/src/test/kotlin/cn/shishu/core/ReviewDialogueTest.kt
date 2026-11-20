@@ -25,7 +25,8 @@ class ReviewDialogueTest {
             s = TaskQueue.claim(s, id, "source-lease")
             s = TaskResults.saveStage(s, id, "source-lease", codec.encodeToString(p), TaskStage.APPLY)
             s = TaskQueue.claim(s, id, "apply-lease")
-            s = TaskResults.finish(s, id, "apply-lease")
+            // Existing evidence scenarios explicitly confirm the synthetic analysis; new low-confidence flows stay pending.
+            s = if(!low && !image && !multi) AnalysisPipeline.apply(s,id,"apply-lease",confirmed=true) else TaskResults.finish(s, id, "apply-lease")
             return if (s.analyses.isEmpty()) tx(s) { Dialogues.open(it, item.id, taskId = id) }
                 else tx(s) { Dialogues.open(it, item.id, analysisId = s.analyses.single().id) }
         }

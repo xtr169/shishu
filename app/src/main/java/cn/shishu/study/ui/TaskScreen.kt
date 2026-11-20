@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun TaskScreen(vm: StudyViewModel, s: Snapshot, openItem: (String) -> Unit) {
     val openReview = LocalOpenReview.current
+    val manage = LocalKnowledgeManager.current
     var showFinished by remember { mutableStateOf(false) }
     val tasks = backgroundValue(emptyList<StudyTask>(), s.tasks, showFinished) { s.tasks.filter { showFinished || it.status !in TaskQueue.terminal }.sortedByDescending { it.createdAt } }
     val messages = remember(s.messages) { s.messages.associateBy { it.id } }
@@ -57,7 +58,10 @@ import kotlinx.coroutines.delay
                 Text("${task.stage.label()} · 本阶段 ${task.attempts}/${task.maxAttempts} 次 · 输入 v${task.inputVersion}", style = MaterialTheme.typography.bodySmall)
                 if (task.status == TaskStatus.RUNNING) { LinearProgressIndicator(Modifier.fillMaxWidth()); TaskWaiting(task) }
                 if (task.error.isNotBlank()) Text(task.error, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (task.status == TaskStatus.NEEDS_CONFIRMATION) {
+                s.knowledgeProposals.lastOrNull {it.taskId==task.id}?.let {proposal->
+                    Button({manage(null,null,proposal.id)}){Text("预览知识结构 / 确认 / 修订")}
+                }
+                if (task.status == TaskStatus.NEEDS_CONFIRMATION && task.kind != TaskKind.KNOWLEDGE) {
                     Text("请逐项核对题干、学生作答、教师批注及错因。认可一处不会确认整份结果。", style = MaterialTheme.typography.bodySmall)
                     task.itemId?.let { itemId -> Button({ openReview(itemId, task.id, null) }) { Text("和AI核对 / 告诉AI哪里不对") } }
                 }
@@ -90,7 +94,7 @@ import kotlinx.coroutines.delay
                     if (task.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED, TaskStatus.INTERRUPTED, TaskStatus.WAITING_CONFIG))
                         TextButton({ vm.action { vm.repo.change { TaskQueue.retry(it, task.id) } } }) { Text("重试（可能计费）") }
                     if (task.status !in TaskQueue.terminal) TextButton({ vm.action { vm.scheduler.stop(task.id) } }) { Text("取消任务") }
-                    if (task.kind != TaskKind.REVIEW && task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.action { vm.repo.change { TaskQueue.enqueue(it, task.kind, task.itemId, task.request) } } }) { Text("重新发起") }
+                    if (task.kind !in setOf(TaskKind.REVIEW,TaskKind.KNOWLEDGE) && task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.action { vm.repo.change { TaskQueue.enqueue(it, task.kind, task.itemId, task.request) } } }) { Text("重新发起") }
                 }
             }
         }
