@@ -283,3 +283,10 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 最终合成性能：5000题/500方法/10000尝试，构建回放94ms，100次消息变化2ms/0重建，时间投影34ms；旧5000题索引654ms/100次消息0重建。仅宿主JVM数据，不是手机fps、真实学习模型校准或数学正确性保证。
 - README/ARCHITECTURE/BUILD/DIALOGUE_AND_SCHEMA/PROMPTS_AND_MEMORY/INSTALL/METHOD_MASTERY与ITERATION_07_REPORT反映0.5.0行为、参数与局限，交付报告填写真实产物/测试及恢复经过。dist保存摘要/签名/入口审计/完整R8报告/构建来源/安装与算法说明/本轮报告/暂停推荐标记；产物和日志不入Git。
 - 没有Android设备/ART/instrumentation、Room/Keystore覆盖升级、UI大字暗色触控/前后台恢复、手机帧率或真实高成本模型/学习校准验证。普通debug默认；optimized保留-dontoptimize/-dontobfuscate、仅诊断且暂停推荐，原设备启动故障仍未确认解决。完成文档提交后结束第二进程，等待宿主核验，不push、不安装、不继续第三阶段。
+
+## 2026-11-20 · 第八轮阶段0：基线核验
+
+- 实际执行 `git status --short`、`git branch --show-current`、`git rev-parse HEAD`；工作区干净，分支与171d6e0基线一致。已创建 `feat/ai-knowledge-hierarchy`，未改动旧分支。
+- 已阅读 AGENTS、需求/验收、上一轮报告、方法模型、进度和 ACTIVE_TASK；本轮输入优先于历史 CODEX_TASK。
+- 定位两套运行时播种及自动整理/Worker/Repository/RecordCodec/Compose路径；初步设计统一事务与持久提案，尚未声称功能完成或测试通过。
+- 下一步：去播种、schema6领域与图约束，保留旧数据与证据；再接入两个真实入口。
