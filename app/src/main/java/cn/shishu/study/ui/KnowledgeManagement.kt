@@ -99,10 +99,12 @@ private data class PreviewState(val impact:KnowledgeImpact?=null,val error:Strin
     val history=s.knowledgeHistory.lastOrNull {it.proposalId==p.id}
     val before=preview.impact?.before ?: history?.before.orEmpty();val after=preview.impact?.after ?: history?.after.orEmpty()
     val names=backgroundValue(emptyMap<String,KnowledgePoint>(),s.knowledgePoints,before,after){(s.knowledgePoints+before+after).associateBy {it.id}}
-    fun path(point:KnowledgePoint?):String {
+    val previousNames=backgroundValue(emptyMap<String,KnowledgePoint>(),s.knowledgePoints,before){(s.knowledgePoints+before).associateBy {it.id}}
+    fun path(point:KnowledgePoint?,oldVersion:Boolean=false):String {
         if(point==null)return "无"
         val values=mutableListOf(point.name);var parent=point.parentId;val seen=mutableSetOf(point.id)
-        while(parent!=null && seen.add(parent) && values.size<100){val n=names[parent] ?: break;values+=n.name;parent=n.parentId}
+        val index=if(oldVersion)previousNames else names
+        while(parent!=null && seen.add(parent) && values.size<100){val n=index[parent] ?: break;values+=n.name;parent=n.parentId}
         return values.reversed().joinToString(" › ")
     }
     LazyPage {
@@ -130,7 +132,7 @@ private data class PreviewState(val impact:KnowledgeImpact?=null,val error:Strin
         }
         items(after,key={"after:${it.id}"},contentType={"node-change"}) {n->val old=before.find {it.id==n.id}
             SheetCard("${old?.name ?: "新增"} → ${n.name}") {
-                Text("之前：${path(old)} · ${old?.type?.label() ?: "无"} · ${if(old?.archived==true) "归档" else "活动"}")
+                Text("之前：${path(old,true)} · ${old?.type?.label() ?: "无"} · ${if(old?.archived==true) "归档" else "活动"}")
                 Text("之后：${path(n)} · ${n.type.label()} · ${if(n.archived) "归档" else "活动"}")
                 Text("交叉入口：${old?.crossParents.orEmpty().map {names[it]?.name ?: it}.joinToString()} → ${n.crossParents.map {names[it]?.name ?: it}.joinToString()}")
                 if(old?.aliases!=n.aliases)Text("别名：${old?.aliases.orEmpty().joinToString()} → ${n.aliases.joinToString()}")
