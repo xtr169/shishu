@@ -20,7 +20,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class ItemKnowledgeLink(
     val itemId: String, val knowledgeId: String, val role: LinkRole = LinkRole.INVOLVED,
     val origin: EvidenceOrigin = EvidenceOrigin.AI_INFERENCE, val confidence: Confidence = Confidence.PENDING,
-    val userEdited: Boolean = false,
+    val userEdited: Boolean = false, val active: Boolean = true,
 )
 @Serializable data class TopicAssessment(
     val knowledgeId: String, val state: TopicState, val evidenceIds: List<String>, val sampleCount: Int,
@@ -30,8 +30,15 @@ import kotlinx.serialization.Serializable
 object Knowledge {
     /** Exact names/declared aliases only. No fuzzy merging of distinct concepts. */
     fun resolve(points: List<KnowledgePoint>, label: String): KnowledgePoint? {
-        val candidates = points.filter { it.active && it.type !in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE, KnowledgeType.METHOD_GROUP) }
-        return candidates.firstOrNull { it.id == label } ?: candidates.filter { p -> matches(p, label) }.singleOrNull()
+        val candidates = points.filter { it.type !in setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE, KnowledgeType.METHOD_GROUP) }
+        val named=candidates.filter {matches(it,label)}
+        var p=candidates.firstOrNull {it.id==label} ?: named.filter {it.active}.singleOrNull() ?: named.singleOrNull() ?: return null
+        val seen=mutableSetOf<String>()
+        while(p.supersededBy.isNotEmpty()) {
+            if(!seen.add(p.id) || p.supersededBy.size!=1)return null
+            p=candidates.firstOrNull {it.id==p.supersededBy.single()} ?: return null
+        }
+        return p.takeIf {it.active}
     }
     fun matches(p: KnowledgePoint, label: String) = p.id == label || (p.aliases + p.name).any { normalize(it) == normalize(label) }
     fun sync(s: Snapshot, itemId: String, origin: EvidenceOrigin = EvidenceOrigin.AI_INFERENCE): Snapshot {
@@ -58,8 +65,8 @@ object Knowledge {
             .distinctBy { it.itemId to it.knowledgeId }
         return s.copy(knowledgeLinks = s.knowledgeLinks.filter { it.role == LinkRole.INVOLVED } + links)
     }
-    fun linked(s: Snapshot, id: String): List<Item> = s.items.filter { !it.archived && s.knowledgeLinks.any { l -> l.itemId == it.id && l.knowledgeId == id } }
-    fun forItem(s: Snapshot, id: String): List<KnowledgePoint> = s.knowledgePoints.filter { p -> s.knowledgeLinks.any { it.itemId == id && it.knowledgeId == p.id } }
+    fun linked(s: Snapshot, id: String): List<Item> = s.items.filter { !it.archived && s.knowledgeLinks.any { l -> l.itemId == it.id && l.knowledgeId == id && l.active } }
+    fun forItem(s: Snapshot, id: String): List<KnowledgePoint> = s.knowledgePoints.filter { p -> s.knowledgeLinks.any { it.itemId == id && it.knowledgeId == p.id && it.active } }
     fun edit(s: Snapshot, point: KnowledgePoint): Snapshot {
         require(point.name.isNotBlank() && point.name.length <= 60) { "知识名称需为 1–60 字" }
         val names = (point.aliases + point.name).map(::normalize)
@@ -68,6 +75,7 @@ object Knowledge {
         })) { "知识名称或别名重复，请先修改关联后合并" }
         val previous = s.knowledgePoints.find { it.id == point.id }
         require(previous == null || previous.type == point.type || previous.type == KnowledgeType.CANDIDATE && point.type in setOf(KnowledgeType.METHOD, KnowledgeType.CONCEPT)) { "已有节点类型不能重写历史；候选可核对为方法或概念" }
+        if(point.type == KnowledgeType.METHOD && (previous == null || previous.type != point.type)) KnowledgeChanges.requireMethodContent(point.conditions,point.methods)
         val edited = point.copy(userEdited = true, revision = (previous?.revision ?: 0) + 1)
         val next = s.copy(knowledgePoints = s.knowledgePoints.filterNot { it.id == point.id } + edited,
             items = s.items.map { item ->
@@ -77,8 +85,9 @@ object Knowledge {
                 item.copy(knowledge = if(knowledgeLinked) rename(item.knowledge) else item.knowledge,
                     methods = if(methodLinked) rename(item.methods) else item.methods, aiMethods = if(methodLinked) rename(item.aiMethods) else item.aiMethods)
             })
-        MethodCatalog.validate(next)
-        return CatalogState.changed(s, next.copy(preferences = next.preferences.copy(contextEpoch = maxOf(now(), next.preferences.contextEpoch + 1))))
+        val typed = if(previous==null) next else KnowledgeLinks.retype(next,previous,edited)
+        MethodCatalog.validate(typed)
+        return CatalogState.changed(s, typed.copy(preferences = typed.preferences.copy(contextEpoch = maxOf(now(), typed.preferences.contextEpoch + 1))))
     }
 }
 

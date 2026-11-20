@@ -301,3 +301,16 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 保留中间失败：core-compile-1为枚举/RecordCodec注册错误；core-tests-1为测试字符串插值错误；core-tests-2为233项/19失败，修复结构独立确认及旧夹具假设；integration-1为Long指纹版本比较错误。没有隐藏或跳过suite。
 - 旧断言调整：schema6/未来版本7；旧方法测试明确使用测试专属目录夹具；别名只在夹具显式声明；根方法现在合法；未知候选须确认；既有错因历史测试显式确认合成分析，保留原去重/撤销/引用安全断言。新的纯收录不造证据断言保持。
 - 下一步：新增双协议HTTP/来源时序/清理保护/性能与SQLite回归（新写的KnowledgeSafetyTest/KnowledgeHttpTest尚未执行）；完整debug/Lint/APK守卫未运行，无设备验收。
+
+## 第八轮阶段2 · 原线程恢复、权限与持久化硬化
+
+- 用户明确恢复宿主exit143中断的同一线程；HEAD55181e6，19修改/8未跟踪文件全保留。核对无残留构建进程后新开可等待session，日志resume1-*；未覆盖preflight备份、旧日志或宿主生命周期文件。
+- 新增真实双协议MockWebServer测试，使用Worker相同KnowledgeRequests/AnalysisPipeline请求与TaskResults结果路径；包含空库→提案持久化→确认→后续修订，以及自动清晰新增和危险结构待确认。没有真实App模型/私人数据。
+- 补齐图/角色/证据、schema1..6空库/旧预置保护、备份/RecordCodec、宿主SQLite事务回滚/重开、5001节点树索引、角色转换与关联墓碑回归。父组停止评分，子方法不复制分数/H/次数；归档不能被旧核对或备份复活。
+- 当前库时序防护：清理确认排除自身提案后重查所有引用；取消/撤销授权在同一次Repository协调中失效提案；有效事件关联先更新再捕获任务revision；移动同时校验后代深度；合并冲突关联拒绝。自动整理标签须已由同批结构建立/关联，不能绕过引擎隐式造目录。
+- UI增加有界邻接索引/分页、归档历史、失败/取消任务使用当前资料重新提出要求，手动方法合并转统一影响预览；现有裁剪/草稿/后台/局部核对权限保留。
+- resume1-regression-1.log：`tools/build.sh :core:test :app:compileDebugKotlin`成功，266项/0失败/0错误/0跳过。resume1-regression-2.log：272项/1失败，为HTTP夹具缺显式LINK而被新守卫拒绝；补齐LINK、保留原安全断言。resume1-regression-3.log成功（1m18s），**272项/0失败/0错误/0跳过**；Android Kotlin已是本轮成功编译结果，Gradle标为UP-TO-DATE。
+- resume1-original-test-preservation.json确认基线225名称全部仍执行，缺失0。未删suite/skip/放宽权限断言。hierarchy-regression-4在上次中断时没有最终结果，未当通过。
+- resume1-architecture-1.log：官方SDK检查、后台/收录/核对/方法/结构五项静态守卫、源码隐私扫描、打包shell语法全部通过；静态检查不替代运行。
+- 版本/脚本改为0.6.0/code8，schema6、13提示词和新序列化器检查；打包拒绝覆盖不同字节的同版APK，debug构建来源记录不拷贝旧optimized mapping。README/需求/验收/架构/安装/方法/提示词/协议已更新，最终报告待实际产物补齐。
+- 尚未完整assembleDebug/Lint或APK/签名/负向/81历史文件最终校验，没有设备/ART/真实模型质量验收；下一阶段执行正式构建和交付。本轮不构建optimized、不改保守flags。

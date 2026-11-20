@@ -32,7 +32,7 @@ object TaskQueue {
     }
     /** Reconciliation is part of the same local transaction as each edit/import. */
     fun reconcile(before: Snapshot, candidate: Snapshot, configured: (TaskKind) -> Boolean = { true }, online: Boolean = true): Snapshot {
-        var s = CatalogState.reconcile(before, candidate)
+        var s = CatalogState.reconcile(before, Knowledge.refreshEvaluated(candidate))
         val oldItems = before.items.associateBy { it.id }
         val oldLinks = before.links.groupBy { it.itemId }
         val newLinks = s.links.groupBy { it.itemId }
@@ -73,7 +73,7 @@ object TaskQueue {
         val invalidSummaries = s.tasks.filter { it.kind == TaskKind.SUMMARY && !validInput(s, it) }.map { it.responseId }.toSet()
         s = s.copy(messages = s.messages.map { if (it.id in invalidSummaries || it.task == TaskKind.SUMMARY && it.citations.any(editedIds::contains)) it.copy(status = "来源已变更，历史总结已失效") else it })
         val inactiveResponses = s.tasks.filter { it.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE, TaskStatus.PAUSED) }.associateBy { it.responseId }
-        return Knowledge.refreshEvaluated(s.copy(messages = s.messages.map { m -> inactiveResponses[m.id]?.let { m.copy(status = "${it.status.displayName()} · 内容不完整") } ?: m }))
+        return CatalogState.reconcile(before,s.copy(messages = s.messages.map { m -> inactiveResponses[m.id]?.let { m.copy(status = "${it.status.displayName()} · 内容不完整") } ?: m }))
     }
     fun validInput(s: Snapshot, task: StudyTask): Boolean =
         ((task.itemId == null && (task.kind != TaskKind.SUMMARY || task.inputDigest == globalEvidenceDigest(s))) || task.itemId != null && s.items.any { it.id == task.itemId && !it.archived && it.inputVersion == task.inputVersion } && digest(s, task.itemId) == task.inputDigest) &&

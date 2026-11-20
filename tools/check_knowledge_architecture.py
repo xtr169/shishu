@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Wiring guard only. Behavioral, HTTP, persistence and graph checks live in :core:test."""
+from pathlib import Path
+root=Path(__file__).resolve().parent.parent
+core=root/'core/src/main/kotlin/cn/shishu/core'
+app=root/'app/src/main/java/cn/shishu/study'
+worker=(app/'background/StudyWorker.kt').read_text()
+repo=(app/'data/StudyRepository.kt').read_text()
+queue=(core/'TaskQueue.kt').read_text()
+engine=(core/'KnowledgeChanges.kt').read_text()
+analysis=(core/'AnalysisPipeline.kt').read_text()
+ui=(app/'ui/KnowledgeManagement.kt').read_text()
+for source in list(core.glob('*.kt'))+list(app.rglob('*.kt')):
+    text=source.read_text()
+    assert 'val seeds' not in text and 'id("unclassified")' not in text and 'include(seed)' not in text
+assert 'KnowledgeRequests.run(s, task, api, key, delta)' in worker
+assert 'AnalysisPipeline.request(s, task, api, key, images, delta)' in worker
+assert 'KnowledgeRequests.finish' in (core/'TaskResults.kt').read_text()
+assert 'KnowledgeChanges.receive' in analysis and 'KnowledgeChanges.apply' in analysis
+assert 'confirmed && next.preferences.memoryEnabled' in analysis
+assert 'CatalogState.reconcile' in queue and 'task.catalogRevision == s.catalogRevision' in queue
+assert 'task.knowledgeSources.all' in queue and 'TaskQueue.validInput' in (core/'KnowledgeRequests.kt').read_text()
+assert 'db.withTransaction' in repo and 'commit(transform(mutable.value))' in repo and 'MIGRATION_5_6' in repo
+assert 'KnowledgeRestoration.prepare' in repo
+assert 'KnowledgeRequests.enqueue' in ui and 'KnowledgeActions.accept' in ui and 'KnowledgeActions.reject' in ui
+assert 'KnowledgeChanges.preview' in ui and 'backgroundValue' in ui and 'items(after,key=' in ui
+assert 'ChildMethodAction' in (app/'ui/MethodUi.kt').read_text()
+assert 'KnowledgeTreeProjector' in (app/'StudyViewModel.kt').read_text()
+assert 'KnowledgeType.METHOD_GROUP' in engine and 'KnowledgeOperation.MERGE' in engine
+assert 'MAX_CHANGES = 40' in engine and 'MAX_NODES = 200' in engine and 'MAX_DEPTH = 32' in engine
+assert 'KnowledgeChanges' not in (core/'Agent.kt').read_text()
+assert 'propose_knowledge_changes' not in (core/'Agent.kt').read_text()
+for row in ['catalog_revision','knowledge_proposal','knowledge_history']:
+    assert row in (core/'RecordCodec.kt').read_text()
+assert 'knowledge.md' in (root/'tools/inspect_apk.py').read_text()
+print('PASS: empty runtime catalog, dedicated JSON task, common atomic planner, independent confirmation, current-state guards, native bounded UI and schema6 persistence; not Android runtime validation')

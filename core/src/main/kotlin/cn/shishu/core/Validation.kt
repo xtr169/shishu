@@ -23,6 +23,9 @@ object Validation {
         s.dialogues.forEach { d -> ids(d.fields.map { it.id }); Dialogues.validate(d, s) }
         require(s.reviewTurns.all { it.dialogueId in dialogues && it.role in setOf("user", "assistant") && OutputPolicy.validText(it.text) }) { "核对消息无效" }
         require(s.tasks.all { (it.kind == TaskKind.REVIEW) == (it.dialogueId != null) && (it.dialogueId == null || it.dialogueId in dialogues) }) { "核对任务绑定无效" }
+        require(s.tasks.all {t->t.catalogRevision>=0 && t.knowledgeRoots.size<=8 && t.knowledgeRoots.distinct().size==t.knowledgeRoots.size &&
+            t.knowledgeRoots.all {idPattern.matches(it)} && t.knowledgeSources.size<=8 && t.knowledgeSources.map {it.itemId}.distinct().size==t.knowledgeSources.size &&
+            t.knowledgeSources.all {it.inputVersion>=1 && idPattern.matches(it.itemId) && it.digest.matches(Regex("[a-f0-9]{64}"))}}) {"结构任务来源范围或版本非法"}
         ids(s.captures.map { it.id }); ids(s.pendingImages.map { it.id })
         require(s.captures.map { it.itemId }.distinct().size == s.captures.size && s.captures.all { it.itemId in items && it.baseVersion >= 0 && it.createdAt >= 0 }) { "收录会话无效" }
         require(s.pendingImages.all { p -> p.itemId in items && Captures.active(s, p.itemId) != null &&

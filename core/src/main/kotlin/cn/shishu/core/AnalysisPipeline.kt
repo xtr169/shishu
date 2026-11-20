@@ -84,6 +84,7 @@ object AnalysisPipeline {
             val approvedStructure = structureConfirmed || confirmed && p.knowledgeChanges == null
             if(proposal.state != ProposalState.APPLIED) {
                 val impact = KnowledgeChanges.preview(working,proposal)
+                if(p.knowledgeChanges!=null) validateStructureLabels(impact.candidate,original.id,p)
                 if((!impact.safe || requiresPreview) && !approvedStructure) return TaskQueue.update(working,t.copy(status=TaskStatus.NEEDS_CONFIRMATION,lease="",error="知识结构提案待预览；确认结构不会确认错因或学习表现"))
                 working = KnowledgeChanges.apply(working,proposal.id,userConfirmed=approvedStructure)
             }
@@ -130,6 +131,18 @@ object AnalysisPipeline {
         next = record(next, updated, p, t, confirmed)
         return TaskQueue.update(next, t.copy(status = TaskStatus.COMPLETED, stage = TaskStage.DONE, lease = "", updatedAt = now(),
             inputDigest = TaskQueue.digest(next, original.id), catalogRevision = next.catalogRevision, contextEpoch = next.preferences.contextEpoch, error = ""))
+    }
+    private fun validateStructureLabels(s:Snapshot,itemId:String,p:AnalysisProposal) {
+        p.items.forEach {part->
+            part.knowledge.forEach {label->
+                val node=Knowledge.resolve(s.knowledgePoints,label)
+                require(node!=null && s.knowledgeLinks.any {it.itemId==itemId && it.knowledgeId==node.id && it.role==LinkRole.INVOLVED && it.active}) { "知识标签未由本批结构明确建立/关联，请修订提案；整批未应用" }
+            }
+            part.methods.forEach {label->
+                val node=MethodCatalog.resolve(s.knowledgePoints,label)
+                require(node!=null && s.methodLinks.any {it.itemId==itemId && it.methodId==node.id && it.active}) { "方法标签未由本批结构明确建立/关联，请修订提案；整批未应用" }
+            }
+        }
     }
     private fun legacyStructure(s: Snapshot, item: Item, p: AnalysisProposal): KnowledgeReply? {
         val changes = mutableListOf<KnowledgeChange>()

@@ -92,9 +92,10 @@ import java.io.File
     BackHandler(page !in listOf("home", "library", "knowledge", "review")) { back() }
     LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value = null } }
     val mastery by vm.mastery.collectAsStateWithLifecycle()
+    val knowledgeTree by vm.knowledgeTree.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalKnowledgeManager provides { material, root, proposal ->
         managementItem=material;managementRoot=root;managementProposal=proposal;page="knowledgeManage"
-    }, LocalMastery provides mastery, LocalLibrary provides projection, LocalOpenReview provides { target, task, analysis ->
+    }, LocalKnowledgeTree provides knowledgeTree, LocalMastery provides mastery, LocalLibrary provides projection, LocalOpenReview provides { target, task, analysis ->
         vm.openReview(target, task, analysis) { id -> dialogueId = id; itemId = target; page = "dialogue" }
     }) { StudyTheme(snapshot.preferences) {
         val reduced = LocalReduceMotion.current

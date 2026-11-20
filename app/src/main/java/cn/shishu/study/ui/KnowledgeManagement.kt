@@ -16,22 +16,27 @@ private fun ProposalState.label() = when(this) { ProposalState.PENDING->"待确�
 private fun KnowledgeOperation.label() = when(this) { KnowledgeOperation.ADD->"新增";KnowledgeOperation.UPDATE->"更新 / 移动";KnowledgeOperation.MERGE->"合并";KnowledgeOperation.ARCHIVE->"归档";KnowledgeOperation.RESTORE->"恢复";KnowledgeOperation.LINK->"关联资料" }
 
 @Composable fun KnowledgeManagement(vm:StudyViewModel,s:Snapshot,initialItem:String?,initialRoot:String?,initialProposal:String?,openItem:(String)->Unit) {
-    var request by rememberSaveable(initialItem,initialRoot) {mutableStateOf("")}
-    var selected by rememberSaveable(initialItem) {mutableStateOf(listOfNotNull(initialItem))}
-    var roots by rememberSaveable(initialRoot) {mutableStateOf(listOfNotNull(initialRoot))}
-    var previous by rememberSaveable(initialProposal) {mutableStateOf(initialProposal)}
-    var proposalId by rememberSaveable(initialProposal) {mutableStateOf(initialProposal)}
+    val seedTask=s.tasks.find {initialProposal=="task:${it.id}"}
+    val seedProposal=initialProposal?.takeUnless {it.startsWith("task:")}
+    var request by rememberSaveable(initialItem,initialRoot,initialProposal) {mutableStateOf(seedTask?.request.orEmpty())}
+    var selected by rememberSaveable(initialItem,initialProposal) {mutableStateOf(seedTask?.knowledgeSources?.map {it.itemId}?.filter {id->s.items.any {it.id==id && !it.archived}} ?: listOfNotNull(initialItem))}
+    var roots by rememberSaveable(initialRoot,initialProposal) {mutableStateOf(seedTask?.knowledgeRoots?.filter {id->s.knowledgePoints.any {it.id==id}} ?: listOfNotNull(initialRoot))}
+    var previous by rememberSaveable(initialProposal) {mutableStateOf(seedTask?.previousKnowledgeProposal ?: seedProposal)}
+    var proposalId by rememberSaveable(initialProposal) {mutableStateOf(seedProposal)}
     var chooseMaterial by remember {mutableStateOf(false)};var chooseRoot by remember {mutableStateOf(false)}
     var historyLimit by remember {mutableIntStateOf(20)}
     val proposals=backgroundValue(emptyList<KnowledgeProposal>(),s.knowledgeProposals,historyLimit) {s.knowledgeProposals.sortedByDescending {it.createdAt}.take(historyLimit)}
-    val tasks=backgroundValue(emptyList<StudyTask>(),s.tasks) {s.tasks.filter {it.kind==TaskKind.KNOWLEDGE && it.status !in TaskQueue.terminal}.sortedByDescending {it.createdAt}.take(20)}
+    val tasks=backgroundValue(emptyList<StudyTask>(),s.tasks) {s.tasks.filter {it.kind==TaskKind.KNOWLEDGE}.sortedByDescending {it.createdAt}.take(20)}
+    fun correct(p:KnowledgeProposal) {
+        previous=p.id;request="请根据以下纠正重新提出提案："
+        selected=p.sources.map {it.itemId}.filter {id->s.items.any {it.id==id && !it.archived}}
+        roots=s.tasks.find {it.id==p.taskId}?.knowledgeRoots.orEmpty().filter {id->s.knowledgePoints.any {it.id==id}}
+        proposalId=null
+    }
     val proposal=s.knowledgeProposals.find {it.id==proposalId}
     if(proposal!=null) {
         ProposalPreview(vm,s,proposal,openItem,{proposalId=null}) {
-            previous=proposal.id
-            request="请根据以下纠正重新提出提案："
-            selected=proposal.sources.map {it.itemId}.filter {id->s.items.any {it.id==id && !it.archived}}
-            proposalId=null
+            correct(proposal)
         }
         // A separate stored field retains the thread reference when returning to the composer.
     } else {
@@ -56,13 +61,14 @@ private fun KnowledgeOperation.label() = when(this) { KnowledgeOperation.ADD->"�
                     if(task.error.isNotBlank())Text(task.error)
                     Row {if(task.status !in TaskQueue.terminal)TextButton({vm.action {vm.scheduler.stop(task.id)}}){Text("取消任务")}
                         if(task.status in setOf(TaskStatus.FAILED,TaskStatus.PAUSED,TaskStatus.INTERRUPTED,TaskStatus.WAITING_CONFIG))TextButton({vm.action {vm.repo.change {TaskQueue.retry(it,task.id)}}}){Text("重试（可能计费）")}}
+                    TextButton({request=task.request;selected=task.knowledgeSources.map {it.itemId}.filter {id->s.items.any {it.id==id && !it.archived}};roots=task.knowledgeRoots.filter {id->s.knowledgePoints.any {it.id==id}};previous=task.previousKnowledgeProposal}){Text("使用当前资料重新提出要求")}
                 }
             }
             block("history-heading") {Text("提案与历史",style=MaterialTheme.typography.titleLarge);if(proposals.isEmpty())Text("还没有提案。知识库不会自行生成默认目录。")}
             items(proposals,key={it.id},contentType={"proposal"}) {p->
                 SheetCard("${p.state.label()} · ${p.reply.changes.size}项") {
                     Text(p.request);Text(p.result,style=MaterialTheme.typography.bodySmall)
-                    Row {TextButton({proposalId=p.id}){Text("逐项预览 / 来源 / 历史")};TextButton({previous=p.id;request="请根据以下纠正重新提出提案：";selected=p.sources.map {it.itemId}.filter {id->s.items.any {it.id==id && !it.archived}}}){Text("继续告诉 AI 哪里不对")}}
+                    Row {TextButton({proposalId=p.id}){Text("逐项预览 / 来源 / 历史")};TextButton({correct(p)}){Text("继续告诉 AI 哪里不对")}}
                 }
             }
             if(proposals.size<s.knowledgeProposals.size)block("more") {TextButton({historyLimit+=20}){Text("加载更多历史")}}
@@ -87,7 +93,7 @@ private fun KnowledgeOperation.label() = when(this) { KnowledgeOperation.ADD->"�
 private data class PreviewState(val impact:KnowledgeImpact?=null,val error:String="正在校验当前库…")
 @Composable private fun ProposalPreview(vm:StudyViewModel,s:Snapshot,p:KnowledgeProposal,openItem:(String)->Unit,close:()->Unit,correct:()->Unit) {
     var confirming by remember(p.id){mutableStateOf(false)}
-    val preview=backgroundValue(PreviewState(),p,s.catalogRevision,s.preferences,s.items,s.knowledgePoints,s.knowledgeLinks,s.methodLinks,s.methodAttempts,s.tasks) {
+    val preview=backgroundValue(PreviewState(),p,s.catalogRevision,s.preferences,s.items,s.knowledgePoints,s.knowledgeLinks,s.methodLinks,s.methodAttempts,s.tasks,s.messages,s.events,s.knowledgeHistory,s.knowledgeProposals) {
         runCatching {KnowledgeChanges.preview(s,p)}.fold({PreviewState(it,"")},{PreviewState(error=it.message ?: "当前不能应用")})
     }
     val history=s.knowledgeHistory.lastOrNull {it.proposalId==p.id}

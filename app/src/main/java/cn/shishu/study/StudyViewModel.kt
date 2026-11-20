@@ -24,6 +24,9 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
     private val projector = LibraryProjector()
     val library = state.map { projector.update(it) }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibraryProjector().update(Snapshot()))
+    private val treeProjector = KnowledgeTreeProjector()
+    val knowledgeTree = state.map {treeProjector.update(it)}.distinctUntilChanged().flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),KnowledgeTreeIndex(emptyList()))
     private val masteryProjector = MasteryProjector()
     private val masteryIndex = state.map { masteryProjector.update(it) }.distinctUntilChanged().flowOn(Dispatchers.Default)
     val mastery = combine(masteryIndex, flow { while(true) { emit(now()); kotlinx.coroutines.delay(60_000) } }) { index, time -> index.at(time) }

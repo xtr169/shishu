@@ -33,10 +33,12 @@ object MethodLearning {
         performances.forEach { next = MethodCatalog.link(next, itemId, it.methodId, true) }
         return next
     }
-    fun revise(s: Snapshot, id: String, performances: List<MethodPerformance>, reason: String): Snapshot {
+    fun revise(s: Snapshot, id: String, performances: List<MethodPerformance>, reason: String, groupMerge: Boolean = false): Snapshot {
         val old = s.methodAttempts.first { it.id == id }
         require(!old.excluded && id !in s.preferences.suppressedEventIds && old.history.size < 100 && reason.length in 1..1000) { "已排除记录不能复活，或修订次数已达上限" }
         if (old.performances == performances) return s
+        val added = performances.map {it.methodId}.toSet() - old.performances.map {it.methodId}.toSet()
+        require(added.all {id->s.knowledgePoints.any {it.id==id && (it.scorable || groupMerge && it.active && it.type==KnowledgeType.METHOD_GROUP)}}) {"新归属必须是活动的具体方法；归档身份不能从旧提议复活"}
         val next = old.copy(performances = performances, revision = old.revision + 1,
             history = old.history + AttemptRevision(old.revision, now(), reason, old.performances))
         validateAttempt(s, next)

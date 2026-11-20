@@ -40,7 +40,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
     val media = inputs.media.associateBy { it.id }
     val links = inputs.links.groupBy { it.itemId }
     val points = inputs.points.associateBy { it.id }
-    private val topicLinks = inputs.knowledgeLinks.groupBy { it.itemId }
+    private val topicLinks = inputs.knowledgeLinks.filter {it.active}.groupBy { it.itemId }
     private val methodLinks = inputs.methodLinks.filter { it.active }.groupBy { it.itemId }
     private val acceptedAnalyses = inputs.analyses.filter { it.confidence != Confidence.PENDING && (it.sourceItemId == null || items[it.sourceItemId]?.inputVersion == it.sourceVersion) }.map { it.id }.toHashSet()
     val evidence = inputs.events.filter { e -> !e.excluded && e.id !in inputs.suppressed &&
@@ -57,11 +57,11 @@ class LibraryIndex(val inputs: LibraryInputs) {
     }
     val assessments = inputs.points.associate { it.id to Assessments.fromEvidence(it.id, eventsByTopic[it.id].orEmpty(), sampleKeys) }
     val rows = inputs.items.associate { item ->
-        val linked = topicLinks[item.id].orEmpty().mapNotNull { points[it.knowledgeId] }.distinctBy { it.id }
-        val linkedMethods = methodLinks[item.id].orEmpty().mapNotNull { points[it.methodId] }
+        val linked = topicLinks[item.id].orEmpty().mapNotNull { points[it.knowledgeId]?.takeIf {p->p.active} }.distinctBy { it.id }
+        val linkedMethods = methodLinks[item.id].orEmpty().mapNotNull { points[it.methodId]?.takeIf {p->p.active} }
         val ancestors = mutableSetOf<String>()
         fun parents(p: KnowledgePoint) { (listOfNotNull(p.parentId) + p.crossParents).forEach { id -> if(ancestors.size < 200 && ancestors.add(id)) points[id]?.let(::parents) } }
-        linkedMethods.forEach(::parents)
+        (linked+linkedMethods).forEach(::parents)
         val knowledge = normalize((item.knowledge + linked.flatMap { it.aliases + it.name } + linkedMethods.flatMap { it.aliases+it.name+it.id } + ancestors.flatMap { id -> points[id]?.let { it.aliases+it.name+it.id }.orEmpty() }).joinToString("\n"))
         val methods = normalize((item.methods + linkedMethods.flatMap { it.aliases+it.name+it.id }).joinToString("\n"))
         item.id to ItemRow(item, links[item.id]?.firstOrNull()?.let { media[it.effectiveMediaId ?: it.mediaId] }, linked,
@@ -69,7 +69,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
             normalize(listOf(item.title, item.text, item.work, item.annotation, item.source, item.reason, knowledge, methods).joinToString("\n")), knowledge, methods)
     }
     val sortedRows = rows.values.filter { !it.item.archived }.sortedByDescending { it.item.updatedAt }
-    val related = inputs.knowledgeLinks.groupBy { it.knowledgeId }.mapValues { (_, ls) -> ls.mapNotNull { rows[it.itemId] }.distinctBy { it.item.id }.filter { !it.item.archived } }
+    val related = inputs.knowledgeLinks.filter {it.active}.groupBy { it.knowledgeId }.mapValues { (_, ls) -> ls.mapNotNull { rows[it.itemId] }.distinctBy { it.item.id }.filter { !it.item.archived } }
     fun search(f: SearchFilter = SearchFilter()): List<ItemRow> {
         val words = normalize(f.query).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val topic = normalize(f.knowledge); val method = normalize(f.method)
@@ -82,7 +82,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
     }
     fun knowledge(query: String): Map<String, List<KnowledgePoint>> {
         val q = normalize(query)
-        return inputs.points.filter { q.isBlank() || q in normalize(it.name + it.aliases.joinToString() + it.chapter) }
+        return inputs.points.filter { it.active && (q.isBlank() || q in normalize(it.name + it.aliases.joinToString() + it.chapter)) }
             .groupBy { it.chapter }.toSortedMap()
     }
     companion object {

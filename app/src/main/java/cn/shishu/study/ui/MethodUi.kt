@@ -74,7 +74,7 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
                 val actual=s.methodAttempts.count {a->a.itemId==item.id && a.performances.any {it.methodId==p.id}}
                 val effective=estimates[p.id]?.steps?.count {it.itemId==item.id} ?: 0
                 Text("${if(available) "涉及/可用 · " else ""}实际尝试 $actual 次 · 有效机会 $effective 次",style=MaterialTheme.typography.labelSmall)
-                TextButton({openMethod(p.id)}){Text("${p.name} · ${if(p.type==KnowledgeType.CANDIDATE) "待核对" else if(!s.preferences.memoryEnabled) "记忆已关闭" else estimates[p.id]?.score?.toString() ?: "证据不足"}")}
+                TextButton({openMethod(p.id)}){Text("${p.name} · ${if(p.type==KnowledgeType.CANDIDATE) "待核对" else if(p.type==KnowledgeType.METHOD_GROUP) "方法组不评分" else if(!p.active) "已归档历史" else if(!s.preferences.memoryEnabled) "记忆已关闭" else estimates[p.id]?.score?.toString() ?: "证据不足"}")}
                 if(available) TextButton({vm.action {vm.repo.change {MethodCatalog.link(it,item.id,p.id,false)}}}) {Text("移除此可用关联（保留尝试历史）")}}
         }}
         TextButton({manage(item.id,null,null)}) {Text("让 AI 根据这份资料整理层级")}
@@ -138,13 +138,14 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
 }
 
 @Composable fun MethodStructureActions(vm:StudyViewModel,s:Snapshot,p:KnowledgePoint) {
-    var merge by remember {mutableStateOf(false)};var target by remember {mutableStateOf<KnowledgePoint?>(null)};var split by remember {mutableStateOf(false)};var names by remember {mutableStateOf("")}
+    var merge by remember {mutableStateOf(false)};var split by remember {mutableStateOf(false)};var names by remember {mutableStateOf("")}
+    val manage=LocalKnowledgeManager.current
     if(!p.active)return
     ChildMethodAction(vm,p)
     if(p.type==KnowledgeType.METHOD_GROUP)return
     Row {TextButton({merge=true}){Text("合并到同一方法")};TextButton({split=true}){Text("替换为多个独立方法（旧功能）")}}
-    if(merge)NodePicker(s,"合并目标（先核对条件相同）",setOf(KnowledgeType.METHOD),{merge=false}) {target=it;merge=false}
-    target?.let {t->Confirm("合并「${p.name}」到「${t.name}」？","尝试ID和时间保留，同次尝试去重。若表现冲突会拒绝合并，需先逐条修订。原节点与历史仍保留。",{target=null}) {vm.action {vm.repo.change {MethodCatalog.merge(it,p.id,t.id)};target=null}}}
+    if(merge)NodePicker(s,"合并目标（先核对条件相同）",setOf(KnowledgeType.METHOD),{merge=false}) {t->merge=false;vm.action {vm.repo.change {KnowledgeActions.propose(it,"合并「${p.name}」到「${t.name}」",
+        listOf(KnowledgeChange(KnowledgeOperation.MERGE,"用户选择同义方法，预览证据和关联影响",ref=p.id,expectedRevision=p.revision,target=t.id)),listOf(p.id,t.id))};manage(null,null,vm.repo.state.value.knowledgeProposals.last().id)}}
     if(split)AlertDialog(onDismissRequest={split=false},title={Text("替换方法（2–12项，不是父子层级）")},text={Column {Text("每行一个新方法名。原方法与证据保留，新方法先不评分；请再逐条核对历史尝试的真实归属，不能把一份记录复制给多个技巧。")
         Field(names,"每行一个具体方法名",{names=it},4)}},confirmButton={TextButton({vm.action {val children=names.lines().map {it.trim()}.filter {it.isNotBlank()}.map {name->p.copy(id=newId(),name=name,aliases=emptyList(),source="从${p.name}拆分；适用条件待单独核对",confidence=Confidence.PENDING)}
         vm.repo.change {MethodCatalog.split(it,p.id,children)};split=false}}){Text("确认拆分，保留证据")}},dismissButton={TextButton({split=false}){Text("取消")}})

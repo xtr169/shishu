@@ -1,4 +1,6 @@
-# 0.4.0 核对会话与 schema4
+# 核对会话与存储（当前schema6）
+
+以下0.4.0/schema4与第七轮schema5段落记录已保留的协议演进；第八轮结构管理是独立提案流，当前迁移统一升到schema6。
 
 核对会话绑定当前资料、源整理任务/已归档分析、输入版本/摘要、有效裁剪来源、候选代次和明确子题目标。ReviewField 的稳定 UUID、类型、所属子题、原值、人工判定/已应用判定、锁定与来源均由程序维护。文字、知识关联、图片片段、错因是独立项目；片段内可编辑原文、角色、作者、题号和归属依据，错因内可编辑知识、类别、原文引用、解释、引用类型与片段ID。
 
@@ -26,3 +28,10 @@ Room升级为4，新增非破坏性3→4迁移，物理records表无变化；逻
 手动记录尝试后，即使没有AI分析，也可打开由程序建立本地来源的核对会话；此操作不联网、不伪造模型分析。新尝试加入后旧会话不能遗漏它，需重开当前来源。拒绝归因将原方法表现改为UNASSESSED并保留before；原时间不变，回放同时重算数值和稳定度。排除/删除墓碑不能被旧补丁或renew复活；关闭记忆后不发送个人方法证据。
 
 Room新增4→5空物理迁移，逻辑数据新增目录类型/交叉入口、method_attempt/method_link/mastery_version，不改旧provider和KeyVault身份。备份恢复保留算法版本和原尝试，仍推进epoch、暂停旧任务/关闭自动请求。完整设计见[METHOD_MASTERY](METHOD_MASTERY.md)，第五轮条款作为历史基线继续有效。
+
+
+## 第八轮：结构提案独立于核对权限
+
+KNOWLEDGE任务读取当前实际节点与明确选择资料，保存KnowledgeProposal/KnowledgeRevision及catalogRevision。可以继续反馈生成新提案；消息发送不是用户确认，程序状态与模型说明分开。普通METHODS补丁仍只修改资料关联，不能冒充目录管理。结构确认不会顺带认可错因/作者/题号/表现。新方法尝试仍只由用户明确录入。
+
+Room5→6无删表，RecordCodec逻辑新增catalog_revision/knowledge_proposal/knowledge_history，保留所有旧核对/方法记录。新安装不播种，schema1..5只迁移真实历史；归档、结构revision与关联移除墓碑完整往返。恢复后推进epoch、暂停任务、关闭自动请求并失效待定结构提案，本机归档身份不会被旧备份悄悄复活。结构协议、共同事务和影响预览详见[AI_KNOWLEDGE_PROTOCOL](AI_KNOWLEDGE_PROTOCOL.md)。

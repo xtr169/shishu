@@ -1,23 +1,23 @@
-# 架构与存储边界（0.5.0）
+# 架构与存储边界（0.6.0）
 
 `app`：Compose UI、应用作用域、Room/媒体/Keystore、WorkManager/前台通知。`core`：类型化领域模型、中文检索、知识/证据聚合、任务状态机、协议/Agent、备份与逻辑迁移。核心可在无设备环境测试。
 
 ## 独立领域数据
 
 - Item：原文、过程、教师批注、collection 与 reason、输入版本；错题/课堂重点/笔记/收藏独立于 QUESTION/NOTE。
-- KnowledgePoint：稳定UUID、规范名、精确别名、章节/父级、概念/条件/方法/易错点、来源与核验状态。少量章节索引是词表，不是用户学习数据。
+- KnowledgePoint：稳定UUID、规范名、精确别名、章节/父级、概念/条件/方法/易错点、来源与核验状态。新安装没有预设节点；角色不限定名称和领域。
 - ItemKnowledgeLink：多对多，INVOLVED 表示涉及；EVALUATED 由有效事件导出，附来源、置信和用户修订状态。不能用识别标签代替表现证据。
 - ItemAnalysis：当前题的知识、提取过程/批注、错因候选和逐字引用、输入版本、任务ID、确认/修订状态。
 - LearningEvent：实际表现、选定知识ID、来源类型、提示依赖、分析来源与输入版本。TopicAssessment 是从有效事件实时重算的可解释视图，不存会复活旧证据的缓存画像。
 - StudyTask：稳定ID、类型、输入版本/摘要、上下文epoch、阶段、状态、尝试预算、错误、产物、响应ID、租约和手动重试代次。旧 ImportJob 保留用于兼容历史。
 
-规范化仅做 NFKC/精确名称与声明别名，例如“导数/导函数”归到“导数与导函数”，“导数与极值”独立。未知标签保留待归类。知识内容由用户按需编辑，不伪造全教材。
+规范化仅做NFKC及现有库的精确名称/显式别名；没有固定词表归并。未知实际标签可保存为根概念/候选，不自动补教材路径。归档/替代身份不被标签sync复活。
 
 ## Room 与迁移
 
-Room schema5 保留 `records(type,id,owner,payload)` 表、复合主键、type/owner索引；1→2、2→3、3→4及4→5物理迁移均不删表。`RecordCodec` 严格解析payload，旧库没有逻辑版本行时按schema1加载。`Migrations.upgrade` 迁移分类/知识及图片关联，在一次Room事务内写入schema5版本标识。提供商ID、原始媒体文件路径、历史事件/来源不改变，KeyVault别名/偏好文件也不改变。
+Room schema6 保留 `records(type,id,owner,payload)` 表、复合主键、type/owner索引；1→2、2→3、3→4、4→5及5→6物理迁移均不删表。`RecordCodec` 严格解析payload，旧库没有逻辑版本行时按schema1加载。`Migrations.upgrade` 迁移分类/知识及图片关联，在一次Room事务内写入schema6版本标识。提供商ID、原始媒体文件路径、历史事件/来源不改变，KeyVault别名/偏好文件也不改变。
 
-每次仓储更新在互斥锁中完成：变换快照 → 版本/任务校对 → 有效知识关联重算 → Validation → Room事务提交 → StateFlow发布。原图/文字即时本地保存，收录会话及待处理图片统一门控联网。只有明确结束且全部范围确认后才提交最终版本任务。UI保存和Worker写入共享同一仓储，不允许旧租约、旧输入、未完成会话或已取消任务回写。无 `fallbackToDestructiveMigration`。
+每次仓储更新在互斥锁中完成：变换快照 → 有效知识关联重算 → 目录版本/任务及提案校对 → Validation → Room事务提交 → StateFlow发布。原图/文字即时本地保存，收录会话及待处理图片统一门控联网。只有明确结束且全部范围确认后才提交最终版本任务。UI保存和Worker写入共享同一仓储，不允许旧租约、旧输入、未完成会话或已取消任务回写。无 `fallbackToDestructiveMigration`。
 
 SQLite宿主重开测试使用相同RecordCodec验证真实数据库保留；它不代替Android Room运行时/Keystore升级验收。大记录按最多24000个UTF-16字符分块为 `chunk:<type>` 行，避免单行大于Android CursorWindow；旧普通行仍可读。`RecordCodec.Encoder`复用未变化对象的序列化结果，Room事务只删除失效行/写变化行，不再清表重写。仍持有个人规模内存快照，海量库/手机峰值内存未验证。
 
@@ -42,7 +42,7 @@ TaskScheduler把任务ID/代次/阶段放进WorkManager Data，不放密钥/题�
 
 Agent只用白名单类型化工具，无SQL/shell/任意文件。资料/提示注入都是数据，模型不直接写数据库。小量相关知识评估只在记忆开启时进入辅导上下文，自动分析只发送当前题。
 
-备份采用逻辑快照和媒体引用闭包（当前原图/派生图、待裁剪原图、历史分析来源），不拷贝未checkpoint的WAL。检查版本、大小、路径、哈希、引用后才允许确认恢复；新随机附件名+事务保证失败不覆盖原资料。恢复schema1/2/3/4/5，拒绝未来版本。恢复提供商换新ID、须重配密钥；关闭自动联网并暂停任务。正常APK覆盖更新保持原ID和Keystore，不经过上述备份恢复流程。
+备份采用逻辑快照和媒体引用闭包（当前原图/派生图、待裁剪原图、历史分析来源），不拷贝未checkpoint的WAL。检查版本、大小、路径、哈希、引用后才允许确认恢复；新随机附件名+事务保证失败不覆盖原资料。恢复schema1/2/3/4/5/6，拒绝未来版本。恢复提供商换新ID、须重配密钥；关闭自动联网并暂停任务。正常APK覆盖更新保持原ID和Keystore，不经过上述备份恢复流程。
 
 ## 第三轮输出与上下文边界
 
@@ -77,7 +77,7 @@ ARM构建平台改为同一官方SDK34的公开框架与Java桩，禁止混用an
 
 ## 第七轮：层级与方法回放
 
-KnowledgePoint增加显式DOMAIN/TOPIC/CONCEPT/METHOD/CANDIDATE、crossParents和supersededBy；目录类型决定评分资格，路径不决定。旧概念正文/ID/事件原样保留，新增20个策略摘要与11个目录。方法标签经规范ID/精确别名匹配，未知变候选；不把旧知识失败机械映射成分数。
+KnowledgePoint增加显式DOMAIN/TOPIC/CONCEPT/METHOD/CANDIDATE、crossParents和supersededBy；目录类型决定评分资格，路径不决定。旧概念正文/ID/事件原样保留，第七轮曾新增20个策略摘要与11个目录；第八轮彻底移除运行时播种，已有个人知识保留。方法标签经规范ID/精确别名匹配，未知变候选；不把旧知识失败机械映射成分数。
 
 ItemMethodLink只保存涉及/可用及人工移除；MethodAttempt是独立实际尝试，保存输入版本、原时间、样本摘要、作答引用、提示/来源、确认状态和修订前值。方法表现不从普通LearningEvent档位自动转换。Mastery v1确定性回放出锚点/H/整数/证据列表，score和H不作为可由模型写入的事实保存。详情与复习只对METHOD使用数值；原粗事件仍可历史查阅。
 
@@ -86,3 +86,14 @@ MasteryProjector将目录/尝试/来源/记忆权限作为索引键，消息delt
 Room5沿用records；新增method_attempt、method_link、mastery_version逻辑行，沿用缓存编码、分块和事务。所有schema1..4经Migrations升级到5；备份保存原事件/修订/目录与算法版本，恢复重新回放。未知算法版本拒绝，避免静默重解释。无Android迁移instrumentation，宿主SQLite结果单独报告。
 
 ReviewKind增加METHODS和METHOD_ATTEMPT。补丁只指向已有字段，尝试ID/revision/原时间/来源权限程序所有；AI不许直接写score/H，受限修改仍需解锁/逐项决定/显式应用。尝试集合新增、修订、排除、关闭记忆、资料变化及恢复epoch使旧会话无效；新尝试不能遗漏在旧候选中。详细参数、迁移和边界见[METHOD_MASTERY](METHOD_MASTERY.md)。
+
+
+## 第八轮：空库与受控结构管理
+
+KnowledgeChanges是两个入口共用的纯规划器。KnowledgeRequests专门JSON任务提供有界结构与明确选择资料；AnalysisPipeline自动收录附同一协议。普通辅导Agent工具权限不变。提案快照含任务/来源版本/目录revision/epoch，Repository互斥内重新检验当前库并在Room事务提交；批内@ID由程序解析，重复应用幂等。详情见[结构协议](AI_KNOWLEDGE_PROTOCOL.md)。
+
+METHOD_GROUP组织真正子方法；改父级/含义/合并/归档/恢复、用户已编辑内容和带证据方法细分必须确认。父组不评分，新子无证据；结构API不能创建尝试/写分数。角色转换按稳定ID迁移可用关联及人工移除墓碑。合并逐条保留尝试ID/时间/前值，冲突阻止整批。
+
+KnowledgeTreeProjector/Index在Default线程构建邻接表和每页100项投影；消息delta不重建。Compose提供空态、真实树导航、资料/子树选择、提案预览/确认/拒绝/继续修订、归档查看与本地清理预览。TaskKind.KNOWLEDGE走现有Worker/前台通知/租约恢复，退出页面不取消。
+
+Room6与逻辑schema6同步；备份带catalog_revision/knowledge_proposal/knowledge_history。KnowledgeRestoration暂停恢复任务、关闭自动授权、失效旧提案；保留本机归档/合并身份及必要依赖，旧备份不悄悄复活。无引用旧预置清理使用只读指纹、前后两次保守依赖检查和用户确认。没有Android运行时迁移验收。

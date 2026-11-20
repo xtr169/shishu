@@ -84,7 +84,8 @@ object MethodCatalog {
         return next.copy(knowledgePoints = next.knowledgePoints.map { if(it.id == id) it.copy(supersededBy = children.map { c -> c.id }) else it })
     }
     fun merge(s: Snapshot, source: String, target: String): Snapshot {
-        require(source != target && listOf(source,target).all { id -> s.knowledgePoints.any { it.id == id && it.type == KnowledgeType.METHOD && it.active } })
+        require(source != target && listOf(source,target).all { id -> s.knowledgePoints.any { it.id == id && it.type in setOf(KnowledgeType.METHOD,KnowledgeType.METHOD_GROUP) && it.active } })
+        require(s.knowledgePoints.first {it.id==source}.type == s.knowledgePoints.first {it.id==target}.type)
         val original = s.knowledgePoints.first { it.id == source }
         var next = s.copy(knowledgePoints = s.knowledgePoints.map { when(it.id) {
             source -> it.copy(supersededBy = listOf(target))
@@ -96,7 +97,7 @@ object MethodCatalog {
             // Conflicting observations require a manual decision; don't turn one attempt into two samples.
             val moved = a.performances.map { if(it.methodId == source) it.copy(methodId = target) else it }
             require(moved.groupBy { it.methodId }.values.all { it.distinct().size == 1 }) { "同次尝试的两个方法表现冲突，请先逐条修订" }
-            next = MethodLearning.revise(next, a.id, moved.distinctBy { it.methodId }, "用户合并方法，保留同次尝试与原时间")
+            next = MethodLearning.revise(next, a.id, moved.distinctBy { it.methodId }, "用户合并方法，保留同次尝试与原时间",groupMerge=original.type==KnowledgeType.METHOD_GROUP)
         }
         return next
     }

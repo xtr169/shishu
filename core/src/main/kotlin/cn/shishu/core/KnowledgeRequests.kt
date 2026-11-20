@@ -16,7 +16,7 @@ object KnowledgeRequests {
         if(task.knowledgeRoots.isEmpty() && byId.size <= KnowledgeChanges.MAX_NODES) return byId.values.toList()
         val sources = sources(s, task).map { it.itemId }.toSet()
         val roots = task.knowledgeRoots.ifEmpty {
-            (s.knowledgeLinks.filter { it.itemId in sources }.map { it.knowledgeId } + s.methodLinks.filter { it.itemId in sources }.map { it.methodId }).distinct()
+            (s.knowledgeLinks.filter { it.itemId in sources && it.active }.map { it.knowledgeId } + s.methodLinks.filter { it.itemId in sources }.map { it.methodId }).distinct()
         }
         require(roots.isNotEmpty()) { "知识库超过200节点，请选择具体节点范围；未上传全库" }
         val selected = mutableSetOf<String>()

@@ -2,7 +2,7 @@
 
 面向中国高中数学学习的本地优先原生 Android 应用。中文 UI，Compose + Room，图片保存在本机；在线 AI 由用户配置提供商与密钥。
 
-当前开发版 **0.5.0（versionCode 7）**。第七轮在第六轮基线上新增分层知识目录、具体方法的动态掌握估计、原生曲线和可追溯尝试记录；Room/schema5保留旧资料与核对功能。见[第七轮报告](docs/ITERATION_07_REPORT.md)、[算法与局限](docs/METHOD_MASTERY.md)及[安装说明](docs/INSTALL.md)。
+当前开发版 **0.6.0（versionCode 8）**。新安装的知识库/方法库真正为空；AI根据实际资料或明确要求逐步建立层级，提供持久提案、影响预览、确认/拒绝与继续修订。Room/schema6无损保留旧资料、知识及方法尝试。见[第八轮报告](docs/ITERATION_08_REPORT.md)、[结构协议](docs/AI_KNOWLEDGE_PROTOCOL.md)、[方法模型](docs/METHOD_MASTERY.md)和[安装说明](docs/INSTALL.md)。
 
 普通 **debug 包是默认交付**。旧optimized启动崩溃的设备根因仍未确认；本轮新增功能不代表故障已修复。沿用官方SDK34、原签名和R8保守配置（代码/资源裁剪保留，代码优化/名称混淆停用）。optimized仅作诊断保留，继续暂停推荐；原证据见[第六轮报告](docs/ITERATION_06_REPORT.md)。
 
@@ -12,7 +12,7 @@
 2. 设置中配置自己的 HTTPS 提供商、协议、模型 ID、Key 和单一思考强度。Key 使用原有 Android Keystore 加密存储，不进入备份。`max` 原样发送，不需要手填支持档位列表。接口拒绝会明确报错，不自动降档。模型列表可搜索，手工ID仍可用。
 3. 明确开启“自动整理与分析”后，只有返回离开收录页或完成收录，且全部图片确认后，才提交一条最终版本任务。相机/相册、锁屏、旋转、回桌面和异常重开不结束草稿。手动模式结束只保存，之后可在题目中发起整理。
 4. 未配置时待配置、离线时等待网络，资料不丢失。后台任务页可查看阶段、暂停、重试、取消；低置信内容、图片中的学生过程、多题归属可进入“和AI核对”。反馈、逐项判定和提议先保存为草稿，选中具体范围并确认应用后才更新评估。
-5. 知识页按领域→专题→具体方法/概念导航，可新增、重命名、移动与设置交叉入口。20个高中方法摘要可编辑且注明条件；旧正文与历史保留，模糊方法标签为待核对候选。大类、专题、纯概念不评分，也不平均子方法。
+5. 知识页初始为空，没有默认领域或示例。收录后的清晰新增可按自动整理授权生长；也可点“让 AI 整理知识结构”，输入中文要求、选择资料/相关子树，查看逐项前后/来源/影响后确认或拒绝，继续告诉AI哪里不对。改名、移动、交叉入口、合并、归档/恢复与既有方法细分须确认。真正子方法共享父路径而独立保存；父方法改为方法组后不评分，旧尝试保留，子方法不复制证据。
 6. 在题目页“记录本次实际方法表现”只选实际用过的方法，说明结果、提示和依据。至少2次有效机会、权重达门槛才显示0–100整数“掌握估计”；无证据为“证据不足”。备选方法、OCR确认、重新分析、看懂、笔记收录不计强化。方法详情有动态曲线、原尝试和最近变化理由；这些是未校准工程估计，不是正确率。
 7. 间隔后换题无提示成功使稳定度增长、衰减放缓；提示/自述/同题重复限权。可手动或通过“和AI核对”纠正同次尝试归属，保留原时间；AI只提议，不能直接写分数/H。排除、删除、纠正后同时重算数值与稳定度。关闭记忆停止个人数值，复习按当前时间预算选题，不生成逾期任务。
 8. 提示、完整讲解、总结、变式和记忆候选都是持久任务。离开 UI 不主动取消；变式生成与复核分阶段保存，未完成文本明确标记不完整。
@@ -37,12 +37,11 @@ WorkManager 唯一任务、网络约束、单并发、阶段检查点，超过30
 标准环境：JDK17、Android SDK platform34 / build-tools34.0.0。此 ARM/proot 宿主使用项目局部兼容工具链，详见 [构建说明](docs/BUILD.md)。
 
 ```bash
-tools/build.sh :core:test --rerun :core:startupProbeJar :core:performanceFixture :app:assembleDebug :app:assembleOptimized :app:lintDebug :app:lintOptimized
+tools/build.sh :core:test --rerun :core:startupProbeJar :core:performanceFixture :app:assembleDebug :app:lintDebug
 tools/package_debug.sh --existing
-tools/package_optimized.sh --existing
 ```
 
-新版产物在 `dist/0.5.0/`：`MathStudyApp-0.5.0-debug.apk`（默认交付）与 `MathStudyApp-0.5.0-optimized-local.apk`（R8代码/资源裁剪、无代码重写/名称混淆、非debuggable、profileable，本地测试签名）。两包同包名、同签名、同版本，不能并存；optimized仅诊断保留，暂停推荐安装使用，不是正式发行。目录提供SHA256、签名比对、优化mapping及安装说明。旧版0.1.0/0.2.0/0.2.1/0.3.0/0.4.0/0.4.1所有APK和旧mapping保留。
+新版只交付 `dist/0.6.0/MathStudyApp-0.6.0-debug.apk`，目录保存SHA256、签名、精确构建来源与安装说明。本轮不构建新optimized，历史诊断包继续DO-NOT-RECOMMEND；保守R8 flags未改。所有历史产物保留并校验原81项摘要。
 
 Android 8.0/API26 起，包名仍为 `cn.shishu.study`，使用原 debug 签名。应直接覆盖更新，**不卸载、不清库**；自行安装前建议导出备份。如果签名不符，保留现有应用并核查原因。未做R8包设备冒烟；[性能验证方法](docs/PERFORMANCE.md)包含合成大库、Perfetto与gfxinfo步骤。
 
@@ -50,7 +49,9 @@ Android 8.0/API26 起，包名仍为 `cn.shishu.study`，使用原 debug 签名�
 
 ## 数据与隐私
 
-Room/schema1→2→3→4→5 显式迁移，旧题图、来源、关联、事件、提供商ID、偏好及 Keystore 文件保持。旧版图片需先裁剪或明确整图，才能再次上传。备份读取schema1/2/3/4/5，保留核对会话、待应用提议与修订历史，并完整保存目录/交叉入口/方法尝试/算法版本，包含原图、派生图、人工片段及待完成草稿，拒绝未来版本、危险路径、损坏附件或无效引用，详见[收录与schema3](docs/CAPTURE_AND_SCHEMA.md)。
+Room/schema1→2→3→4→5→6 显式迁移，旧题图、来源、关联、事件、提供商ID、偏好及 Keystore 文件保持。旧版图片需先裁剪或明确整图，才能再次上传。备份读取schema1/2/3/4/5/6，保留核对会话、待应用提议与修订历史，并完整保存目录/交叉入口/方法尝试/算法版本及结构提案/revision/归档历史，包含原图、派生图、人工片段及待完成草稿，拒绝未来版本、危险路径、损坏附件或无效引用，详见[收录与schema3](docs/CAPTURE_AND_SCHEMA.md)。
+
+旧安装不会清空；仅精确识别且无引用的旧预置可离线预览后确认归档。已编辑、已使用或来源不明的节点保留，旧ID/证据不变，旧备份不能悄悄复活本机已归档身份。
 
 备份默认不含 Key；恢复会替换当前题库，需明确确认，失败保留原资料。恢复的提供商需重新配置密钥，自动联网关闭、未完成任务暂停，不悄悄重发备份中的付费请求。直接 APK 覆盖更新保留原提供商ID和加密密钥，与备份恢复是不同路径。
 
@@ -59,6 +60,8 @@ Room/schema1→2→3→4→5 显式迁移，旧题图、来源、关联、事件
 备份压缩/解压总量最多256MiB，data.json最多64MiB。大输出分块落库，事务只写变化行；短输出约1.5秒、长输出15秒检查点，结束立即刷新。当前仍使用个人规模内存快照，5000题合成索引测试不是手机内存或帧率验收。数学规则检测、证据引用校验、模型复核都不等于严格正确性保证。
 
 ## 文档
+
+- [第八轮范围](docs/ITERATION_08.md) · [交付报告](docs/ITERATION_08_REPORT.md) · [AI结构协议](docs/AI_KNOWLEDGE_PROTOCOL.md)
 
 - [第七轮任务](docs/ITERATION_07.md) · [交付报告](docs/ITERATION_07_REPORT.md) · [方法估计算法](docs/METHOD_MASTERY.md)
 - [第六轮兼容报告及未解限制](docs/ITERATION_06_REPORT.md)

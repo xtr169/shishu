@@ -3,12 +3,16 @@ set -euo pipefail
 TASK_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$TASK_ROOT"
 if [[ "${1:-}" != "--existing" ]]; then tools/build.sh :core:test --rerun :app:assembleOptimized :app:lintOptimized; fi
-TASK_DIST=dist/0.5.0
-TASK_APK="$TASK_DIST/MathStudyApp-0.5.0-optimized-local.apk"
+TASK_DIST=dist/0.6.0
+TASK_APK="$TASK_DIST/MathStudyApp-0.6.0-optimized-local.apk"
 test -f app/build/outputs/apk/optimized/app-optimized.apk
-test -f "$TASK_DIST/MathStudyApp-0.5.0-debug.apk"
+test -f "$TASK_DIST/MathStudyApp-0.6.0-debug.apk"
 python3 tools/check_preserved_artifacts.py
 mkdir -p "$TASK_DIST"
+if [[ -f "$TASK_APK" ]] && ! cmp -s app/build/outputs/apk/optimized/app-optimized.apk "$TASK_APK"; then
+  echo 'Refusing to overwrite an existing versioned APK; preserve it and use a new version/path.' >&2
+  exit 1
+fi
 cp app/build/outputs/apk/optimized/app-optimized.apk "$TASK_APK"
 apksigner verify --verbose --print-certs "$TASK_APK" > "$TASK_DIST/signature-optimized.txt"
 zipalign -c 4 "$TASK_APK"
@@ -20,6 +24,7 @@ python3 tools/check_preserved_artifacts.py --compare-signature "$TASK_APK"
 python3 tools/check_capture_architecture.py
 python3 tools/check_dialogue_architecture.py
 python3 tools/check_mastery_architecture.py
+python3 tools/check_knowledge_architecture.py
 python3 tools/check_background_architecture.py
 python3 tools/check_privacy.py "$TASK_APK"
 python3 - <<'PY'
@@ -28,12 +33,12 @@ from pathlib import Path
 import re
 import subprocess
 
-root = Path('dist/0.5.0')
+root = Path('dist/0.6.0')
 def certificate(path):
     text = subprocess.check_output(['apksigner', 'verify', '--print-certs', str(path)], text=True)
     return re.search(r'Signer #1 certificate SHA-256 digest: ([a-f0-9]+)', text).group(1)
-debug = root / 'MathStudyApp-0.5.0-debug.apk'
-optimized = root / 'MathStudyApp-0.5.0-optimized-local.apk'
+debug = root / 'MathStudyApp-0.6.0-debug.apk'
+optimized = root / 'MathStudyApp-0.6.0-optimized-local.apk'
 assert certificate(debug) == certificate(optimized), 'Debug/optimized signatures differ'
 expected = Path(str(debug) + '.sha256').read_text().split()[0]
 assert hashlib.sha256(debug.read_bytes()).hexdigest() == expected, 'Packaged debug was changed'
@@ -42,10 +47,10 @@ assert '-dontoptimize' in config and '-dontobfuscate' in config and '-dontshrink
 assert Path('app/build/outputs/mapping/optimized/usage.txt').stat().st_size > 0, 'No shrinking report'
 assert optimized.stat().st_size < debug.stat().st_size, 'Unexpected unshrunk candidate'
 (root / 'optimized-comparison.txt').write_text(
-    '0.5.0/code7; cn.shishu.study; same certificate as packaged debug.\n'
+    '0.6.0/code8; cn.shishu.study; same certificate as packaged debug.\n'
     'CONSERVATIVE COMPATIBILITY CANDIDATE - DEBUG REMAINS THE DEFAULT.\n'
     'User reports 0.3.0 optimized crashes immediately at startup while debug works. Cause unresolved.\n'
-    '0.5.0 has NOT been device retested; build/DEX checks do NOT prove that crash is fixed.\n'
+    '0.6.0 has NOT been device retested; build/DEX checks do NOT prove that crash is fixed.\n'
     'Official SDK34 library model. R8 code/resource shrinking ON; code optimization and obfuscation OFF.\n'
     'Containment only: no device confirmation that this addresses the reported startup crash.\n'
     'Non-debuggable; profileable shell. Local testing signature, not production release.\n'
@@ -57,7 +62,7 @@ assert optimized.stat().st_size < debug.stat().st_size, 'Unexpected unshrunk can
     '没有设备复测；构建、JVM或DEX检查通过不代表手机启动崩溃已修复，请勿反复试装旧故障包。\n')
 print('Signature equality verified; optimized retained for diagnostics only, NOT recommended for use')
 PY
-(cd "$TASK_DIST" && sha256sum MathStudyApp-0.5.0-optimized-local.apk > MathStudyApp-0.5.0-optimized-local.apk.sha256)
+(cd "$TASK_DIST" && sha256sum MathStudyApp-0.6.0-optimized-local.apk > MathStudyApp-0.6.0-optimized-local.apk.sha256)
 cp docs/INSTALL.md "$TASK_DIST/INSTALL.md"
-python3 tools/record_build_info.py
+python3 tools/record_build_info.py --variant optimized
 cat "$TASK_APK.sha256"

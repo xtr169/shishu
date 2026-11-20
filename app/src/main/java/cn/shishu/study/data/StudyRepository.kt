@@ -157,7 +157,7 @@ class StudyRepository(val context: Context) {
                 media.copy(file = name)
             }
             val idMap = staged.snapshot.providers.associate { it.id to newId() }
-            val original = Captures.fromBackup(Migrations.upgrade(staged.snapshot))
+            val original = KnowledgeRestoration.prepare(Captures.fromBackup(Migrations.upgrade(staged.snapshot)),mutable.value)
             val restored = original.copy(knowledgeProposals = original.knowledgeProposals.map { if(it.state == ProposalState.PENDING) it.copy(state = ProposalState.STALE, result = "从备份恢复；旧提案需重新核对，未自动联网") else it }, media = restoredMedia, providers = original.providers.map { it.copy(id = idMap.getValue(it.id), capabilityReport = "从备份恢复；需重新填写密钥并测试") },
                 preferences = original.preferences.copy(defaultProviderId = original.preferences.defaultProviderId?.let(idMap::getValue),
                     overrides = original.preferences.overrides.mapValues { idMap.getValue(it.value) }, contextEpoch = maxOf(now(), mutable.value.preferences.contextEpoch + 1, original.preferences.contextEpoch + 1), autoAnalysis = false, autoConsent = false),

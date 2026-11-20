@@ -95,6 +95,7 @@ import kotlinx.coroutines.delay
                         TextButton({ vm.action { vm.repo.change { TaskQueue.retry(it, task.id) } } }) { Text("重试（可能计费）") }
                     if (task.status !in TaskQueue.terminal) TextButton({ vm.action { vm.scheduler.stop(task.id) } }) { Text("取消任务") }
                     if (task.kind !in setOf(TaskKind.REVIEW,TaskKind.KNOWLEDGE) && task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.action { vm.repo.change { TaskQueue.enqueue(it, task.kind, task.itemId, task.request) } } }) { Text("重新发起") }
+                    if(task.kind==TaskKind.KNOWLEDGE)TextButton({manage(null,null,"task:${task.id}")}){Text("使用当前资料重新提出要求")}
                 }
             }
         }

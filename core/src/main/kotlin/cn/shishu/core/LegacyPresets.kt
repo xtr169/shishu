@@ -83,7 +83,10 @@ object LegacyPresets {
         require(unused.isNotEmpty()) { "没有可可靠认定为未使用且未修改的旧预置；现有个人知识全部保留" }
         val roots=unused.filter {it.parentId !in ids && it.crossParents.none {parent->parent in ids}}.take(KnowledgeChanges.MAX_CHANGES)
         require(roots.isNotEmpty())
-        return KnowledgeActions.propose(s,"清理未使用的旧预置：从活动树归档，保留稳定ID与历史",
+        val next=KnowledgeActions.propose(s,"清理未使用的旧预置：从活动树归档，保留稳定ID与历史",
             roots.map {KnowledgeChange(KnowledgeOperation.ARCHIVE,"旧预置精确指纹匹配，且没有资料/事件/链接/历史/保留后代引用",ref=it.id,expectedRevision=it.revision,subtree=true)},roots.map {it.id})
+        val proposal=next.knowledgeProposals.last()
+        val affected=KnowledgeChanges.preview(next,proposal).before.map {it.id}
+        return next.copy(knowledgeProposals=next.knowledgeProposals.map {if(it.id==proposal.id)it.copy(cleanupIds=affected)else it})
     }
 }

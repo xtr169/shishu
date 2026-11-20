@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import cn.shishu.core.*
 import cn.shishu.study.StudyViewModel
 
+val LocalKnowledgeTree = compositionLocalOf { KnowledgeTreeIndex(emptyList()) }
 val LocalMastery = compositionLocalOf<Map<String, MasteryEstimate>> { emptyMap() }
 fun KnowledgeType.label() = when(this) { KnowledgeType.DOMAIN -> "领域"; KnowledgeType.TOPIC -> "专题"; KnowledgeType.CONCEPT -> "概念"; KnowledgeType.METHOD -> "具体方法"; KnowledgeType.CANDIDATE -> "待核对候选"; KnowledgeType.METHOD_GROUP -> "方法组（不评分）" }
 private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, MasteryEstimate>) =
@@ -23,40 +24,38 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
     var parent by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<KnowledgePoint?>(null) }
     var archived by rememberSaveable { mutableStateOf(false) }
-    val manage=LocalKnowledgeManager.current
-    val estimates = LocalMastery.current
-    val points = backgroundValue(emptyList<KnowledgePoint>(), s.knowledgePoints, query, parent, archived) {
-        s.knowledgePoints.filter { p -> (if(archived) !p.active else p.active) && if(query.isBlank()) archived || p.parentId == parent || parent in p.crossParents
-            else normalize(query) in normalize(p.name + p.aliases.joinToString() + p.chapter) }.sortedWith(compareBy<KnowledgePoint> { it.type.ordinal }.thenBy { it.name })
+    var offset by remember(query,parent,archived) {mutableIntStateOf(0)}
+    val manage=LocalKnowledgeManager.current; val estimates=LocalMastery.current;val tree=LocalKnowledgeTree.current
+    val page=backgroundValue(KnowledgePage(),tree,query,parent,archived,offset) {tree.page(parent,query,archived,offset)}
+    val counts=backgroundValue(emptyMap<String,Int>(),s.methodLinks,s.knowledgeLinks) {
+        (s.methodLinks.filter {it.active}.map {it.methodId to it.itemId}+s.knowledgeLinks.filter {it.active}.map {it.knowledgeId to it.itemId}).distinct().groupingBy {it.first}.eachCount()
     }
-    val counts = backgroundValue(emptyMap<String, Int>(),s.methodLinks,s.knowledgeLinks,s.items) {
-        (s.methodLinks.filter { it.active }.map { it.methodId to it.itemId } + s.knowledgeLinks.map { it.knowledgeId to it.itemId }).distinct().groupingBy { it.first }.eachCount()
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("把思路，放回合适的位置",style=MaterialTheme.typography.headlineSmall)
-        Text("领域与概念用于整理；只有具体方法显示未校准的工程掌握估计。",style=MaterialTheme.typography.bodySmall)
-        Button({manage(null,parent,null)},Modifier.fillMaxWidth()) { Text("让 AI 整理知识结构") }
-        Row { Switch(archived,{archived=it;parent=null}); Text("查看归档与合并历史",Modifier.padding(12.dp)) }
-        OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text("搜索名称或别名")},leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            if(parent!=null) TextButton({ parent=s.knowledgePoints.find { it.id==parent }?.parentId; query="" }) { Text("‹ 上一级") }
-            Text(s.knowledgePoints.find { it.id==parent }?.name ?: if(archived) "历史节点" else "根节点",Modifier.weight(1f).padding(top=12.dp))
-            TextButton({editing=KnowledgePoint(name="",parentId=parent,type=if(parent==null) KnowledgeType.DOMAIN else KnowledgeType.METHOD,source="用户建立")}) {Text("新建")}
+    LazyPage {
+        block("intro") {
+            Text("把思路，放回合适的位置",style=MaterialTheme.typography.headlineSmall)
+            Text("领域、概念与方法组用于整理；只有具体小方法显示未校准的工程估计。",style=MaterialTheme.typography.bodySmall)
+            Button({manage(null,parent,null)},Modifier.fillMaxWidth()){Text("让 AI 整理知识结构")}
+            Row {Switch(archived,{archived=it;parent=null});Text("查看归档与合并历史",Modifier.padding(12.dp))}
+            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text("搜索名称或别名")},leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                if(parent!=null)TextButton({parent=tree.byId[parent]?.parentId;query=""}){Text("‹ 上一级")}
+                Text(tree.byId[parent]?.name ?: if(archived) "历史节点" else "根节点",Modifier.weight(1f).padding(top=12.dp))
+                TextButton({editing=KnowledgePoint(name="",parentId=parent,type=if(parent==null)KnowledgeType.DOMAIN else if(tree.byId[parent]?.type==KnowledgeType.METHOD_GROUP)KnowledgeType.METHOD else KnowledgeType.CONCEPT,source="用户建立")}){Text("新建")}
+            }
         }
-        LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)) {
-            if(points.isEmpty()) item(key="empty",contentType="empty") {EmptyState("这里还没有条目","知识库从空白开始。先收录一题或笔记并授权整理，或向 AI 明确描述要建立的结构；不会加载预设领域。")}
-            items(points,key={it.id},contentType={it.type}) { p ->
-                Card(onClick={if(!archived && p.type in setOf(KnowledgeType.DOMAIN,KnowledgeType.TOPIC,KnowledgeType.METHOD_GROUP,KnowledgeType.CONCEPT)) {parent=p.id;query=""} else open(p.id)}) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text(p.name,style=MaterialTheme.typography.titleMedium)
-                        Text("${scoreLabel(s,p,estimates)} · ${counts[p.id] ?: 0} 份直接关联资料",style=MaterialTheme.typography.bodySmall)
-                        if(p.type != KnowledgeType.METHOD && p.type != KnowledgeType.CANDIDATE || archived) TextButton({open(p.id)}) {Text("目录信息 / 编辑移动")}
-                    }
+        if(page.nodes.isEmpty())block("empty"){EmptyState("这里还没有条目","知识库从空白开始。先收录一题或笔记并授权整理，或向 AI 明确描述要建立的结构；不会加载预设领域。")}
+        items(page.nodes,key={it.id},contentType={it.type}) {p->
+            Card(onClick={if(!archived && p.type !in setOf(KnowledgeType.METHOD,KnowledgeType.CANDIDATE)){parent=p.id;query=""}else open(p.id)}) {
+                Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text(p.name,style=MaterialTheme.typography.titleMedium)
+                    Text("${if(!p.active) "历史 · " else ""}${scoreLabel(s,p,estimates)} · ${counts[p.id] ?: 0}份直接关联资料",style=MaterialTheme.typography.bodySmall)
+                    if(p.type !in setOf(KnowledgeType.METHOD,KnowledgeType.CANDIDATE) || archived)TextButton({open(p.id)}){Text("内容 / 来源 / 编辑移动")}
                 }
             }
         }
+        block("pagination"){Row {if(offset>0)TextButton({offset=(offset-100).coerceAtLeast(0)}){Text("上一页")};if(offset+100<page.total)TextButton({offset+=100}){Text("下一页")};Text("共${page.total}项",Modifier.padding(top=12.dp))}}
     }
-    editing?.let { p -> KnowledgeEditor(s,p,{editing=null}) { edited -> vm.action {vm.repo.change {Knowledge.edit(it,edited)}; editing=null} } }
+    editing?.let {p->KnowledgeEditor(s,p,{editing=null}){edited->vm.action {vm.repo.change {Knowledge.edit(it,edited)};editing=null}}}
 }
 
 @Composable fun KnowledgeDetail(vm: StudyViewModel,s: Snapshot,point: KnowledgePoint,openItem:(String)->Unit,openKnowledge:(String)->Unit) {
@@ -65,7 +64,7 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
     val manage=LocalKnowledgeManager.current
     val children=backgroundValue(emptyList<KnowledgePoint>(),s.knowledgePoints,point.id) {s.knowledgePoints.filter {it.active && (it.parentId==point.id || point.id in it.crossParents)}}
     val related=backgroundValue(emptyList<Item>(),s.items,s.methodLinks,s.knowledgeLinks,s.methodAttempts,point.id) {
-        val ids=(s.methodLinks.filter {it.methodId==point.id && it.active}.map {it.itemId}+s.knowledgeLinks.filter {it.knowledgeId==point.id}.map {it.itemId}+s.methodAttempts.filter {a->a.performances.any {it.methodId==point.id}}.map {it.itemId}).toSet()
+        val ids=(s.methodLinks.filter {it.methodId==point.id && it.active}.map {it.itemId}+s.knowledgeLinks.filter {it.knowledgeId==point.id && it.active}.map {it.itemId}+s.methodAttempts.filter {a->a.performances.any {it.methodId==point.id}}.map {it.itemId}).toSet()
         s.items.filter {it.id in ids && !it.archived}
     }
     val attempts=backgroundValue(emptyList<MethodAttempt>(),s.methodAttempts,point.id) {s.methodAttempts.filter {a->a.performances.any {it.methodId==point.id}}.sortedByDescending {it.time}}
