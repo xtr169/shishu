@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KnowledgeTransactionTest {
+    @Test fun cleanupProtectsNamesInsideFreeTextAndCustomNodeDefinitions() {
+        val base=LegacyMethodFixture.snapshot();val id=MethodCatalog.id("endpoint")
+        val point=base.knowledgePoints.first {it.id==id}
+        val mention="课堂提到${point.name}，希望继续保存该方法"
+        val variants=listOf(base.copy(items=listOf(Item(title="合成笔记",text=mention))),
+            base.copy(knowledgePoints=base.knowledgePoints+KnowledgePoint(name="用户的补充说明",concept=mention)))
+        variants.forEach {s->val unused=LegacyPresets.unused(s);assertFalse(unused.any {it.id==id});assertFalse(unused.any {it.id==point.parentId});assertTrue(unused.isNotEmpty())}
+    }
     @Test fun cleanupRechecksNewReferencesEvenWhenCatalogRevisionDidNotChange() {
         val before=LegacyMethodFixture.snapshot()
         val proposed=LegacyPresets.proposeCleanup(before);val p=proposed.knowledgeProposals.last()

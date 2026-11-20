@@ -66,9 +66,10 @@ object LegacyPresets {
         MessageDigest.getInstance("SHA-256").digest(codec.encodeToString(p).toByteArray()).joinToString("") { "%02x".format(it) } in fingerprints
     fun unused(s: Snapshot): List<KnowledgePoint> {
         // Conservative: any ID or name mentioned in any persisted material, task, revision or evidence protects it.
-        val references = codec.encodeToString(s.copy(knowledgePoints=emptyList()))
+        // Exclude unchanged presets' own definitions, but include edited/custom node text as personal material.
+        val references = codec.encodeToString(s.copy(knowledgePoints=s.knowledgePoints.filterNot(::unchanged)))
         val removable = s.knowledgePoints.filter { unchanged(it) && it.id !in references &&
-            (it.aliases+it.name).none { name -> codec.encodeToString(name) in references } }.map {it.id}.toMutableSet()
+            (it.aliases+it.name).none { name -> codec.encodeToString(name).removeSurrounding("\"") in references } }.map {it.id}.toMutableSet()
         var changed=true
         while(changed) {
             changed=false
