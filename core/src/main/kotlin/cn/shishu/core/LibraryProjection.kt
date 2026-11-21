@@ -17,7 +17,7 @@ data class LibraryInputs(
 data class ItemRow(val item: Item, val thumbnail: Media?, val points: List<KnowledgePoint>,
     val state: LearningState, val analysis: ItemAnalysis?, val searchText: String, val knowledgeText: String, val methods: String)
 data class TaskBadge(val itemId: String?, val status: TaskStatus, val createdAt: Long)
-data class LibraryProjection(val index: LibraryIndex, val tasks: Map<String?, TaskBadge>, val drafts: Set<String> = emptySet())
+data class LibraryProjection(val index: LibraryIndex, val tasks: Map<String?, TaskBadge>, val drafts: Set<String> = emptySet(), val intakes: Map<String, IntakeView> = emptyMap())
 
 class LibraryProjector {
     private var inputs: LibraryInputs? = null
@@ -30,8 +30,9 @@ class LibraryProjector {
             .map { TaskBadge(it.itemId, it.status, it.createdAt) }.groupBy { it.itemId }
             .mapValues { (_, tasks) -> tasks.maxBy { it.createdAt } }
         val drafts = s.captures.filter { it.state != CaptureState.CLOSED }.map { it.itemId }.toSet() + s.pendingImages.map { it.itemId }
-        return if (projection?.drafts == drafts && projection?.index === index && projection?.tasks == badges) projection!!
-        else LibraryProjection(index, badges, drafts).also { projection = it }
+        val intakes = IntakeProjector.all(s)
+        return if (projection?.intakes == intakes && projection?.drafts == drafts && projection?.index === index && projection?.tasks == badges) projection!!
+        else LibraryProjection(index, badges, drafts, intakes).also { projection = it }
     }
 }
 
@@ -48,7 +49,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
         (e.analysisId == null || e.analysisId in acceptedAnalyses) }
     val eventsByItem = evidence.groupBy { it.itemId }
     val eventsByTopic = if (inputs.memoryEnabled) evidence.flatMap { e -> e.topicIds.map { it to e } }.groupBy({ it.first }, { it.second }) else emptyMap()
-    private val currentAnalyses = inputs.analyses.filter { it.inputVersion == items[it.itemId]?.inputVersion }.associateBy { it.itemId }
+    private val currentAnalyses = inputs.analyses.filter { it.inputVersion == items[it.itemId]?.inputVersion && (it.sourceItemId == null || items[it.sourceItemId]?.inputVersion == it.sourceVersion) }.associateBy { it.itemId }
     val sampleKeys = items.mapValues { (id, item) ->
         val hashes = links[id].orEmpty().mapNotNull { media[it.mediaId]?.sha256 }.distinct().sorted()
         when { hashes.isNotEmpty() && item.sourceIds.isEmpty() -> "images:" + hashes.joinToString()
@@ -64,12 +65,12 @@ class LibraryIndex(val inputs: LibraryInputs) {
         (linked+linkedMethods).forEach(::parents)
         val knowledge = normalize((item.knowledge + linked.flatMap { it.aliases + it.name } + linkedMethods.flatMap { it.aliases+it.name+it.id } + ancestors.flatMap { id -> points[id]?.let { it.aliases+it.name+it.id }.orEmpty() }).joinToString("\n"))
         val methods = normalize((item.methods + linkedMethods.flatMap { it.aliases+it.name+it.id }).joinToString("\n"))
-        item.id to ItemRow(item, links[item.id]?.firstOrNull()?.let { media[it.effectiveMediaId ?: it.mediaId] }, linked,
+        item.id to ItemRow(item, links[item.id]?.firstOrNull()?.let { media[it.effectiveMediaId ?: it.mediaId] }, (linked + linkedMethods).distinctBy { it.id },
             learningState(eventsByItem[item.id].orEmpty()), currentAnalyses[item.id],
             normalize(listOf(item.title, item.text, item.work, item.annotation, item.collection.label, item.source, item.reason, knowledge, methods).joinToString("\n")), knowledge, methods)
     }
     val sortedRows = rows.values.filter { !it.item.archived }.sortedByDescending { it.item.updatedAt }
-    val related = inputs.knowledgeLinks.filter {it.active}.groupBy { it.knowledgeId }.mapValues { (_, ls) -> ls.mapNotNull { rows[it.itemId] }.distinctBy { it.item.id }.filter { !it.item.archived } }
+    val related = sortedRows.flatMap { row -> row.points.map { it.id to row } }.groupBy({ it.first }, { it.second })
     fun search(f: SearchFilter = SearchFilter()): List<ItemRow> {
         val words = normalize(f.query).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val topic = normalize(f.knowledge); val method = normalize(f.method)

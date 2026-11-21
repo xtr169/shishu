@@ -100,10 +100,9 @@ object Knowledge {
 
 object Migrations {
     fun upgrade(s: Snapshot): Snapshot {
-        require(s.schema in 1..6) { "不支持的数据版本 ${s.schema}，请先升级应用" }
-        if (s.schema == 6) return s
-        if (s.schema == 5) return s.copy(schema = 6)
-        return MethodCatalog.migrate(upgradeLegacy(s))
+        require(s.schema in 1..7) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        if (s.schema == 7) return s
+        return (if (s.schema >= 5) s else MethodCatalog.migrate(upgradeLegacy(s))).copy(schema = 7)
     }
     private fun upgradeLegacy(s: Snapshot): Snapshot {
         if (s.schema >= 3) return s.copy(schema = 4)

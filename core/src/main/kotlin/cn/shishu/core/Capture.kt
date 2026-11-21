@@ -138,7 +138,7 @@ object ImageInputs {
 }
 
 fun Snapshot.referencedMedia(): Set<String> {
-    val direct = links.flatMap { listOfNotNull(it.mediaId, it.effectiveMediaId) } + pendingImages.mapNotNull { it.originalMediaId } +
+    val direct = receipts.flatMap { it.images.flatMap { source -> listOf(source.mediaId, source.effectiveMediaId) } } + links.flatMap { listOfNotNull(it.mediaId, it.effectiveMediaId) } + pendingImages.mapNotNull { it.originalMediaId } +
         analyses.flatMap { it.imageSources.flatMap { source -> listOf(source.mediaId, source.effectiveMediaId) } } +
         dialogues.flatMap { it.images.flatMap { source -> listOf(source.mediaId, source.effectiveMediaId) } + it.fields.mapNotNull { f -> f.value.segment?.mediaId } }
     val used = direct.toMutableSet(); val byId = media.associateBy { it.id }

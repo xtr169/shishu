@@ -41,7 +41,7 @@ class MethodStorageDialogueTest {
                 fun write(c:java.sql.Connection,s:Snapshot){c.prepareStatement("INSERT OR REPLACE INTO records VALUES(?,?,?,?)").use {st->RecordCodec.encode(s).forEach {r->st.setString(1,r.type);st.setString(2,r.id);st.setString(3,r.owner);st.setString(4,r.payload);st.executeUpdate()}}}
                 fun read(c:java.sql.Connection)=c.createStatement().use {st->st.executeQuery("SELECT * FROM records").use {rs->buildList {while(rs.next())add(LogicalRecord(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4)))}}}
                 DriverManager.getConnection(url).use {c->c.createStatement().use {it.execute("CREATE TABLE records(type TEXT,id TEXT,owner TEXT,payload TEXT,PRIMARY KEY(type,id))")};write(c,original)}
-                DriverManager.getConnection(url).use {c->c.autoCommit=false;val n=RecordCodec.decode(read(c));assertEquals(6, n.schema);write(c,n);c.commit()}
+                DriverManager.getConnection(url).use {c->c.autoCommit=false;val n=RecordCodec.decode(read(c));assertEquals(7, n.schema);write(c,n);c.commit()}
                 DriverManager.getConnection(url).use {c->val n=RecordCodec.decode(read(c));assertEquals(original.items.single().id,n.items.single().id);assertEquals(2,n.methodLinks.size);assertTrue(n.methodAttempts.isEmpty())}
             }
         }finally{root.deleteRecursively()}

@@ -39,7 +39,7 @@ if args.variant == 'optimized':
         (out / ('optimized-' + name + '.gz')).write_bytes(gzip.compress((mapping / name).read_bytes(), mtime=0))
 info = {
     'variant': args.variant,
-    'schema': 6,
+    'schema': 7,
     'buildToolsStatus': 'Project ARM compatibility toolchain; not an official complete ARM SDK',
     'version': VERSION, 'versionCode': CODE, 'applicationId': 'cn.shishu.study', 'minSdk': 26, 'targetSdk': 34,
     'sourceCommit': commit,

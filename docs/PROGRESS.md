@@ -371,3 +371,4 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 # 第十一轮 · 0.7.0
 
 - 切片 1：`git status --porcelain` 为空，HEAD 与交接 base 均为 `556ede8a290831a1db0750639bcfab7a6e10d449`；`sha256sum -c` 验过独立方案与 preserved-dist 清单。新分支 `refactor/study-flow`。两种打包脚本均从 inspect_apk 的版本派生目录，不改历史 APK。已定位 Compose/VM → StudyRepository → TaskQueue/StudyWorker → AnalysisPipeline/ReviewApply/KnowledgeChanges 生产入口。本步未构建。下一步是回执、恢复和共享投影。
+- 切片 2：新增 schema7 回执、原/有效图保活、校验、旧记录兼容与共享投影；Room 物理表不变。JDK17 `:core:test --tests '*IntakeReceiptTest' --offline` 两项通过（`impl-02-test.log`）。旧版没有提交时摘要，不把写回后摘要猜作收录身份，旧资料保留原 ID。下一步：正文事务。

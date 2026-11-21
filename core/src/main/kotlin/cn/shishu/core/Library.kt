@@ -85,7 +85,7 @@ fun Snapshot.deleteItem(id: String): Snapshot {
     require(items.none { id in it.sourceIds }) { "这条资料是拆分/合并的来源，请先删除引用它的条目" }
     val eventIds = events.filter { it.itemId == id }.map { it.id }.toSet()
     val attemptIds = methodAttempts.filter { it.itemId == id }.map { it.id }.toSet()
-    return copy(items = items.filterNot { it.id == id }.map { it.copy(relatedIds = it.relatedIds - id) },
+    return copy(receipts = receipts.filterNot { it.sourceId == id }, items = items.filterNot { it.id == id }.map { it.copy(relatedIds = it.relatedIds - id) },
         methodAttempts = methodAttempts.filterNot { it.itemId == id }, methodLinks = methodLinks.filterNot { it.itemId == id },
         links = links.filterNot { it.itemId == id }, events = events.filterNot { it.itemId == id },
         memories = memories.filterNot { it.itemId == id || it.eventIds.any(eventIds::contains) },

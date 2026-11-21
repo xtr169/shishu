@@ -54,7 +54,7 @@ class KnowledgeStorageTest {
     }
     @Test fun allFiveLegacySchemasPreserveUsedStableIdsAliasesAttemptsAndHistory() {
         for(version in 1..5){val current=sample();val old=current.copy(schema=version)
-            val next=Migrations.upgrade(old);assertEquals(6,next.schema)
+            val next=Migrations.upgrade(old);assertEquals(7,next.schema)
             assertEquals(current.methodAttempts,next.methodAttempts);assertEquals(current.knowledgePoints,next.knowledgePoints)
             assertEquals(current.knowledgeHistory,next.knowledgeHistory);assertEquals(current.knowledgeProposals,next.knowledgeProposals)
             assertEquals(next,Migrations.upgrade(next));Validation.snapshot(next)

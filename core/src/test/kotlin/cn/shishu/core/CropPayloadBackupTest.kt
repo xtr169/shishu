@@ -130,7 +130,7 @@ class CropPayloadBackupTest {
         val old=base.copy(schema=2,providers=listOf(provider),preferences=Preferences(defaultProviderId=provider.id),
             links=base.links.map { ItemMedia(it.itemId,it.mediaId,MediaRole.QUESTION) },media=listOf(base.media.first()))
         val upgraded=Migrations.upgrade(old)
-        assertEquals(6, upgraded.schema); assertEquals(old.providers,upgraded.providers); assertEquals(old.preferences,upgraded.preferences)
+        assertEquals(7, upgraded.schema); assertEquals(old.providers,upgraded.providers); assertEquals(old.preferences,upgraded.preferences)
         assertEquals(ImageChoice.UNCONFIRMED,upgraded.links.single().choice)
         assertThrows(IllegalArgumentException::class.java) { ImageInputs.selected(upgraded,base.items.single().id) }
         Validation.snapshot(upgraded)

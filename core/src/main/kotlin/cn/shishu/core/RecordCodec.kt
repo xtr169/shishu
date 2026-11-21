@@ -35,6 +35,7 @@ object RecordCodec {
             s.knowledgePoints.forEach { row("knowledge", it.id, null, it) { codec.encodeToString(it) } }
             s.knowledgeLinks.forEach { row("knowledge_link", "${it.itemId}/${it.knowledgeId}/${it.role}", it.itemId, it) { codec.encodeToString(it) } }
             s.analyses.forEach { row("analysis", it.id, it.itemId, it) { codec.encodeToString(it) } }
+            s.receipts.forEach { row("intake", it.id, it.sourceId, it) { codec.encodeToString(it) } }
             s.captures.forEach { row("capture", it.id, it.itemId, it) { codec.encodeToString(it) } }
             s.pendingImages.forEach { row("pending_image", it.id, it.itemId, it) { codec.encodeToString(it) } }
             s.dialogues.forEach { row("dialogue", it.id, it.itemId, it) { codec.encodeToString(it) } }
@@ -68,9 +69,9 @@ object RecordCodec {
     fun decode(stored: List<LogicalRecord>): Snapshot {
         val rows = join(stored)
         fun payloads(type: String) = rows.filter { it.type == type }.map { it.payload }
-        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences", "knowledge", "knowledge_link", "analysis", "task", "schema", "capture", "pending_image", "dialogue", "review_turn", "method_attempt", "method_link", "mastery_version", "catalog_revision", "knowledge_proposal", "knowledge_history") }) { "未知数据库记录版本" }
+        require(rows.all { it.type in setOf("item", "media", "link", "event", "memory", "message", "job", "provider", "review", "preferences", "knowledge", "knowledge_link", "analysis", "task", "schema", "capture", "pending_image", "dialogue", "review_turn", "method_attempt", "method_link", "mastery_version", "catalog_revision", "knowledge_proposal", "knowledge_history", "intake") }) { "未知数据库记录版本" }
         require(rows.map { it.type to it.id }.distinct().size == rows.size) { "重复数据库记录" }
-        val s = Snapshot(catalogRevision = payloads("catalog_revision").singleOrNull()?.toLong() ?: 0,
+        val s = Snapshot(receipts = payloads("intake").map { codec.decodeFromString(it) }, catalogRevision = payloads("catalog_revision").singleOrNull()?.toLong() ?: 0,
             knowledgeProposals = payloads("knowledge_proposal").map { codec.decodeFromString(it) },
             knowledgeHistory = payloads("knowledge_history").map { codec.decodeFromString(it) }, methodAttempts = payloads("method_attempt").map { codec.decodeFromString(it) },
             methodLinks = payloads("method_link").map { codec.decodeFromString(it) },

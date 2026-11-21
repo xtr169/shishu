@@ -16,7 +16,7 @@ class KnowledgeMigrationTest {
     private fun legacy(): Snapshot = codec.decodeFromString(javaClass.getResource("/schema1.json")!!.readText())
     @Test fun schemaOnePreservesOriginalRecordsAndNeverGuessesTopicEvidence() {
         val old = legacy(); val next = Migrations.upgrade(old); Validation.snapshot(next)
-        assertEquals(6, next.schema); assertEquals(old.media, next.media); assertEquals(old.links, next.links)
+        assertEquals(7, next.schema); assertEquals(old.media, next.media); assertEquals(old.links, next.links)
         assertEquals(old.providers, next.providers); assertEquals(old.preferences, next.preferences)
         assertEquals(old.memories, next.memories); assertEquals(old.messages, next.messages)
         assertEquals(old.jobs, next.jobs); assertEquals(old.reviews, next.reviews)

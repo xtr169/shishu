@@ -24,6 +24,7 @@ fun now(): Long = System.currentTimeMillis()
     val generated: Boolean = false, val trainingGoal: String = "", val answer: String = "",
     val verification: String = "未核验", val deferredUntil: Long = 0, val originalText: String = "", val checkReport: String = "",
     val collection: ItemCollection = ItemCollection.SAVED, val inputVersion: Long = 1,
+    val currentIntakeId: String? = null,
     val aiFilledText: Boolean = false, val aiFilledTitle: Boolean = false,
     val aiKnowledge: List<String> = emptyList(), val aiMethods: List<String> = emptyList(), val sourceProblemIndex: Int? = null,
 )
@@ -73,7 +74,7 @@ fun now(): Long = System.currentTimeMillis()
     val createdAt: Long = now(), val completedIds: List<String> = emptyList(), val skippedIds: List<String> = emptyList(),
 )
 @Serializable data class Snapshot(
-    val schema: Int = 6, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
+    val schema: Int = 7, val items: List<Item> = emptyList(), val media: List<Media> = emptyList(),
     val links: List<ItemMedia> = emptyList(), val events: List<LearningEvent> = emptyList(),
     val memories: List<Memory> = emptyList(), val messages: List<Message> = emptyList(),
     val jobs: List<ImportJob> = emptyList(), val providers: List<Provider> = emptyList(),
@@ -87,6 +88,7 @@ fun now(): Long = System.currentTimeMillis()
     val catalogRevision: Long = 0,
     val knowledgeProposals: List<KnowledgeProposal> = emptyList(),
     val knowledgeHistory: List<KnowledgeRevision> = emptyList(),
+    val receipts: List<IntakeReceipt> = emptyList(),
 )
 
 fun Snapshot.item(id: String): Item = items.firstOrNull { it.id == id } ?: error("题目不存在或已删除")

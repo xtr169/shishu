@@ -7,7 +7,7 @@ object Validation {
         return values.toSet()
     }
     fun snapshot(s: Snapshot) {
-        require(s.schema == 6) { "不支持的数据版本 ${s.schema}，请先升级应用" }
+        require(s.schema == 7) { "不支持的数据版本 ${s.schema}，请先升级应用" }
         require(s.masteryVersion == Mastery.VERSION) { "不支持的掌握算法版本" }
         ids(s.methodAttempts.map { it.id })
         val methodIds = s.knowledgePoints.filter { it.type in setOf(KnowledgeType.METHOD, KnowledgeType.METHOD_GROUP) }.map { it.id }.toSet()
@@ -16,6 +16,7 @@ object Validation {
         MethodCatalog.validate(s)
         KnowledgeChanges.validateStored(s)
         val items = ids(s.items.map { it.id }); val media = ids(s.media.map { it.id })
+        ids(s.receipts.map { it.id }); Intakes.validate(s)
         val events = ids(s.events.map { it.id }); ids(s.memories.map { it.id }); ids(s.messages.map { it.id })
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
         val topics = ids(s.knowledgePoints.map { it.id }); val analyses = ids(s.analyses.map { it.id }); ids(s.tasks.map { it.id })

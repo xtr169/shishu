@@ -19,7 +19,7 @@ import java.io.File
 import java.security.MessageDigest
 
 class StudyRepository(val context: Context) {
-    private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").addMigrations(StudyDatabase.MIGRATION_1_2, StudyDatabase.MIGRATION_2_3, StudyDatabase.MIGRATION_3_4, StudyDatabase.MIGRATION_4_5, StudyDatabase.MIGRATION_5_6).build()
+    private val db = Room.databaseBuilder(context, StudyDatabase::class.java, "shishu.db").addMigrations(StudyDatabase.MIGRATION_1_2, StudyDatabase.MIGRATION_2_3, StudyDatabase.MIGRATION_3_4, StudyDatabase.MIGRATION_4_5, StudyDatabase.MIGRATION_5_6, StudyDatabase.MIGRATION_6_7).build()
     private val mutex = Mutex()
     private val encoder = RecordCodec.Encoder()
     private var persisted = emptyMap<Pair<String, String>, StoredRecord>()

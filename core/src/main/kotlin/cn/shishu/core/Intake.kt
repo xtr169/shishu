@@ -1,0 +1,88 @@
+package cn.shishu.core
+
+import kotlinx.serialization.Serializable
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Serializable enum class BodyState { PENDING, SAVED, SKIPPED }
+@Serializable data class IntakeTarget(val itemId: String, val position: Int, val printedNumber: String? = null,
+    val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList()) {
+    val label get() = printedNumber?.let { "第${it}题" } ?: "本页第 ${position + 1} 处 · 原题号未识别"
+}
+@Serializable data class IntakeReceipt(val id: String, val sourceId: String, val version: Long, val digest: String,
+    val images: List<ImageSource>, val taskId: String? = null, val localReason: String = "", val createdAt: Long = now(),
+    val targets: List<IntakeTarget> = emptyList(), val directoryNote: String = "", val revision: Long = 1)
+
+object Intakes {
+    fun finish(s: Snapshot, session: CaptureSession): Snapshot {
+        val item = s.item(session.itemId)
+        require(session.state == CaptureState.CLOSED && !Captures.blocked(s, item.id))
+        val previous = s.receipts.find { it.id == item.currentIntakeId }
+        if (s.receipts.any { it.id == session.id } || previous != null && session.baseVersion == item.inputVersion) return s
+        val consent = s.preferences.autoAnalysis && s.preferences.autoConsent
+        val queued = if (consent) TaskQueue.enqueue(s, TaskKind.ORGANIZE, item.id, automatic = true) else s
+        val task = (queued.tasks - s.tasks.toSet()).singleOrNull()
+        require(!consent || task != null) { "相同输入已有整理记录，未重复提交" }
+        val receipt = IntakeReceipt(session.id, item.id, item.inputVersion, TaskQueue.digest(s, item.id), ImageInputs.sources(s,item.id),
+            task?.id, if (consent) "" else "本次只存本机，未授权自动整理")
+        return queued.copy(receipts = s.receipts + receipt, items = queued.items.map { if (it.id == item.id) it.copy(currentIntakeId = receipt.id) else it })
+    }
+    fun put(s: Snapshot, receipt: IntakeReceipt) = s.copy(receipts = s.receipts.map { if (it.id == receipt.id) receipt else it })
+    fun validate(s: Snapshot) {
+        val receipts = s.receipts.associateBy { it.id }; val items = s.items.associateBy { it.id }; val media = s.media.map { it.id }.toSet()
+        val tasks = s.tasks.associateBy { it.id }; val bound = s.receipts.mapNotNull { it.taskId }
+        require(bound.distinct().size == bound.size && s.items.all { it.currentIntakeId == null || receipts[it.currentIntakeId]?.sourceId == it.id }) { "回执来源绑定错误" }
+        s.receipts.forEach { receipt ->
+            require(receipt.sourceId in items && receipt.version >= 1 && receipt.digest.matches(Regex("[a-f0-9]{64}")) && receipt.revision >= 1 &&
+                receipt.localReason.length <= 300 && receipt.directoryNote.length <= 1000 && (receipt.taskId == null || tasks[receipt.taskId]?.let { it.kind == TaskKind.ORGANIZE && it.itemId == receipt.sourceId } == true)) { "收录版本或任务无效" }
+            require(receipt.images.size <= 100 && receipt.images.all { it.mediaId in media && it.effectiveMediaId in media && it.cropVersion >= 0 }) { "回执图片引用无效" }
+            require(receipt.targets.size <= 12 && receipt.targets.map { it.position } == receipt.targets.indices.toList() && receipt.targets.all { target ->
+                target.itemId == (if (receipt.targets.size == 1) receipt.sourceId else Dialogues.stable("review-child:${receipt.taskId}:${receipt.sourceId}:${target.position}")) &&
+                    (target.printedNumber == null || target.printedNumber.matches(Regex("[0-9]{1,4}"))) && target.uncertainty.length <= 3000 &&
+                    target.nodeIds.size <= 40 && target.nodeIds.all { it.matches(Regex("[a-f0-9-]{36}")) } &&
+                    (target.itemId == receipt.sourceId || items[target.itemId]?.let { receipt.sourceId in it.sourceIds } != false)
+            }) { "收录目标超出当次资料范围" }
+        }
+    }
+}
+
+enum class IntakeAction { READ, EDIT, CHECK, SETTINGS, PROGRESS }
+data class IntakeView(val summary: String, val action: IntakeAction = IntakeAction.READ, val caption: String = "查看资料",
+    val receipt: IntakeReceipt? = null, val openIds: List<String> = emptyList(), val attention: Boolean = false)
+
+object IntakeProjector {
+    fun title(item: Item, target: IntakeTarget? = null): String {
+        val summary = item.title.takeUnless { it.isBlank() || it == "待整理资料" } ?: item.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(56)
+        return listOfNotNull(target?.printedNumber?.let { "第${it}题" }, summary?.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank {
+            SimpleDateFormat("M月d日", Locale.CHINA).format(Date(item.createdAt)) + if (item.kind == ItemKind.NOTE) "的笔记" else "收录的原始页"
+        }
+    }
+    fun all(s: Snapshot): Map<String, IntakeView> {
+        val receipts = s.receipts.associateBy { it.id }; val tasks = s.tasks.associateBy { it.id }; val items = s.items.associateBy { it.id }
+        val drafts = s.captures.filter { it.state != CaptureState.CLOSED }.map { it.itemId }.toSet(); val pending = s.pendingImages.groupingBy { it.itemId }.eachCount()
+        val children = s.receipts.flatMap { receipt -> receipt.targets.filter { it.itemId != receipt.sourceId && it.body == BodyState.SAVED }.map { it.itemId to receipt } }.toMap()
+        return items.mapValues { (id, item) ->
+            val receipt = receipts[item.currentIntakeId]; val task = tasks[receipt?.taskId]; val targets = receipt?.targets.orEmpty()
+            val remaining = targets.filter { it.body == BodyState.PENDING }; val saved = targets.filter { it.body == BodyState.SAVED }; val skipped = targets.count { it.body == BodyState.SKIPPED }
+            val ids = saved.map { it.itemId }.filter { it in items }; val missing = saved.size - ids.size
+            val counts = listOfNotNull("已存 ${ids.size} 道", if (remaining.isNotEmpty()) "${remaining.size} 道待核对" else null, if (skipped > 0) "跳过 $skipped 道" else null, if (missing > 0) "已移除 $missing 道" else null).joinToString("，")
+            val local = if (item.kind == ItemKind.NOTE) "笔记已存" else if (!receipt?.images.isNullOrEmpty()) "原图已存" else "资料已存"
+            when {
+                id in drafts -> IntakeView(if (id in pending) "草稿已保留 · 还有 ${pending[id]} 张图片待处理" else "草稿已保留", IntakeAction.EDIT, "继续这份草稿", receipt, attention = true)
+                receipt == null -> IntakeView(if (id in children) "已存子题 · 可查看来源" else "本地资料 · 无本次收录回执")
+                task?.status in setOf(TaskStatus.FAILED, TaskStatus.STALE, TaskStatus.PAUSED, TaskStatus.CANCELLED) && remaining.isNotEmpty() -> IntakeView("$counts · 旧候选未继续写入", IntakeAction.PROGRESS, "查看处理详情", receipt, ids, true)
+                remaining.isNotEmpty() -> IntakeView(if (saved.isEmpty() && skipped == 0) "识别到 ${targets.size} 处，待核对正文" else counts, IntakeAction.CHECK,
+                    if (remaining.size == 1) "继续核对${remaining.single().label}" else "核对这页的题", receipt, ids, true)
+                targets.isNotEmpty() -> IntakeView(if (targets.size == 1 && saved.size == 1) (if (item.aiFilledText) "正文已整理 · AI 转录" else "正文已保存") else counts, receipt = receipt, openIds = ids)
+                task == null -> IntakeView("$local · ${receipt.localReason}", receipt = receipt)
+                task.status == TaskStatus.WAITING_CONFIG -> IntakeView("$local · 尚缺整理模型或密钥", IntakeAction.SETTINGS, "配置整理模型", receipt)
+                task.status == TaskStatus.WAITING_NETWORK -> IntakeView("$local · 等待网络", receipt = receipt)
+                task.status == TaskStatus.QUEUED && task.stage == TaskStage.REQUEST -> IntakeView("$local · 已排队", receipt = receipt)
+                task.status == TaskStatus.RUNNING && task.stage == TaskStage.REQUEST -> IntakeView("$local · 正在识别", receipt = receipt)
+                task.stage == TaskStage.APPLY && task.status in TaskQueue.runnable + TaskStatus.RUNNING -> IntakeView("已收到结果 · 正在本地整理", receipt = receipt)
+                else -> IntakeView("$local · ${task.status.displayName()}", IntakeAction.PROGRESS, "查看处理详情", receipt, attention = task.status == TaskStatus.FAILED)
+            }
+        }
+    }
+}
