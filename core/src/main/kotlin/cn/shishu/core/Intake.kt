@@ -14,7 +14,7 @@ import java.util.Locale
 @Serializable data class IntakeReceipt(val id: String, val sourceId: String, val version: Long, val digest: String,
     val images: List<ImageSource>, val taskId: String? = null, val localReason: String = "", val createdAt: Long = now(),
     val targets: List<IntakeTarget> = emptyList(), val directoryAllowed: Boolean = true, val directoryNote: String = "", val revision: Long = 1,
-    val transcriptionAllowed: Boolean = true)
+    val transcriptionAllowed: Boolean = true, val responseDigest: String = "")
 
 internal fun IntakeReceipt.dispatchStamp() = transcriptDigest("$id:$sourceId:$taskId:$version:$digest:" + images.joinToString(";") { "${it.mediaId}:${it.effectiveMediaId}:${it.cropVersion}" })
 
@@ -41,9 +41,12 @@ object Intakes {
             if(receipt.targets.isNotEmpty()) {
                 val dialogue=dialogues[receipt.taskId to receipt.sourceId]?.singleOrNull()
                 require(dialogue!=null && dialogue.images==receipt.images && dialogue.targets.map { it.itemId }==receipt.targets.map { it.itemId } &&
-                    receipt.targets.all { it.body!=BodyState.SAVED || dialogue.targets.getOrNull(it.position)?.version!=null }) { "回执与正文核对来源不一致" }
+                    receipt.targets.all { target -> (!target.transcriptChecked || target.body == BodyState.SAVED) &&
+                        (target.body != BodyState.SAVED || dialogue.targets.getOrNull(target.position)?.version != null) &&
+                        (transcriptKinds + ReviewKind.TEXT).all { kind -> dialogue.fields.count { it.problem == target.position && it.kind == kind } == 1 } }) { "回执与正文核对来源不一致" }
             }
-            require(receipt.sourceId in items && receipt.version >= 1 && receipt.digest.matches(Regex("[a-f0-9]{64}")) && receipt.revision >= 1 &&
+            require(receipt.sourceId in items && receipt.version >= 1 && receipt.digest.matches(Regex("[a-f0-9]{64}")) &&
+                (receipt.responseDigest.isEmpty() || receipt.responseDigest.matches(Regex("[a-f0-9]{64}"))) && receipt.revision >= 1 &&
                 receipt.localReason.length <= 300 && receipt.directoryNote.length <= 1000 && (receipt.taskId == null || tasks[receipt.taskId]?.let { it.kind == TaskKind.ORGANIZE && it.itemId == receipt.sourceId } == true)) { "收录版本或任务无效" }
             require(receipt.images.size <= 100 && receipt.images.all { it.mediaId in media && it.effectiveMediaId in media && it.cropVersion >= 0 }) { "回执图片引用无效" }
             require(receipt.targets.size <= 12 && receipt.targets.map { it.position } == receipt.targets.indices.toList() && receipt.targets.all { target ->

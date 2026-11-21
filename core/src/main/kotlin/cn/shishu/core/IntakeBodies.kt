@@ -8,7 +8,7 @@ object IntakeBodies {
         val waiting = TaskQueue.update(s, task.copy(status = TaskStatus.NEEDS_CONFIRMATION, stage = TaskStage.APPLY, lease = ""))
         val opened = Dialogues.open(waiting, receipt.sourceId, task.id)
         val dialogue = opened.dialogues.single { it.sourceTaskId == task.id && it.itemId == receipt.sourceId }
-        val bound = receipt.copy(targets = dialogue.targets.map { target ->
+        val bound = receipt.copy(responseDigest = transcriptDigest(task.artifact), targets = dialogue.targets.map { target ->
             val part = proposal.items[target.problem]
             IntakeTarget(target.itemId, target.problem, part.printedNumber, uncertainty = part.uncertainty)
         })
@@ -22,6 +22,18 @@ object IntakeBodies {
     fun eligible(dialogue: ReviewDialogue, field: ReviewField): Boolean = field.kind == ReviewKind.TEXT && !field.locked &&
         field.state !in setOf(ReviewState.REJECTED, ReviewState.UNSURE) && field.applied !in setOf(ReviewState.REJECTED, ReviewState.UNSURE) &&
         shown(dialogue, field).text.isNotBlank()
+
+    internal fun childImages(snapshot: Snapshot, receipt: IntakeReceipt, fields: List<ReviewField>, target: IntakeTarget, item: Item): List<ItemMedia> {
+        val attributed = transcriptKinds.mapNotNull(item::sourceOf).filter { it.receiptId == receipt.id }.flatMap { it.pieces }.map { it.image }.toSet()
+        return snapshot.links.filter { it.itemId == receipt.sourceId }.mapNotNull { link ->
+            val body = fields.filter { it.kind == ReviewKind.SEGMENT && it.state !in transcriptDenials && it.applied !in transcriptDenials }
+                .mapNotNull { it.value.segment }.filter { it.mediaId == link.mediaId && it.cropVersion == link.cropVersion && it.problemIndex == target.position &&
+                    it.attribution.isNotBlank() && it.role in setOf(MediaRole.QUESTION, MediaRole.NOTE) }
+            if (body.isEmpty() && link.role in setOf(MediaRole.WORK, MediaRole.ANNOTATION) && attributed.none { it.mediaId == link.mediaId && it.effectiveMediaId == link.effectiveMediaId && it.cropVersion == link.cropVersion }) null
+            else link.copy(itemId = target.itemId, role = body.map { it.role }.distinct().singleOrNull() ?: MediaRole.UNKNOWN,
+                userRole = false, segments = body.map { it.copy(problemIndex = 0) })
+        }
+    }
 
     private fun source(s: Snapshot, receipt: IntakeReceipt, revision: Long): ReviewDialogue {
         val item = s.item(receipt.sourceId)
@@ -39,34 +51,34 @@ object IntakeBodies {
     internal fun transcribe(s: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue): Snapshot =
         write(s, receipt.id, dialogue.revision, setOf(receipt.sourceId), Dialogues.stable("transcription:${receipt.id}"), automatic = true).snapshot
 
-    fun reuseSaved(s: Snapshot, itemId: String, expectedReceiptId: String? = null): Snapshot {
-        val item = s.items.find { it.id == itemId } ?: return s
-        val receiptId = item.currentIntakeId ?: item.sourceIds.singleOrNull()?.let { source -> s.items.find { it.id == source }?.currentIntakeId } ?: return s
-        if (expectedReceiptId != null && receiptId != expectedReceiptId) return s
-        val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return s
-        val target = receipt.targets.singleOrNull { it.itemId == itemId && it.body == BodyState.SAVED && !it.transcriptChecked } ?: return s
-        val dialogue = s.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return s
-        val batch = TranscriptBatch.verified(s, receipt, dialogue) ?: return s
-        if (!batch.current(target)) return s
+    fun reuseSaved(snapshot: Snapshot, itemId: String, expectedReceiptId: String? = null): Snapshot {
+        val item = snapshot.items.find { it.id == itemId } ?: return snapshot
+        val receiptId = item.currentIntakeId ?: item.sourceIds.singleOrNull()?.let { source -> snapshot.items.find { it.id == source }?.currentIntakeId } ?: return snapshot
+        if (expectedReceiptId != null && receiptId != expectedReceiptId) return snapshot
+        val receipt = snapshot.receipts.singleOrNull { it.id == receiptId } ?: return snapshot
+        val target = receipt.targets.singleOrNull { it.itemId == itemId && it.body == BodyState.SAVED && !it.transcriptChecked } ?: return snapshot
+        val dialogue = snapshot.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return snapshot
+        val batch = TranscriptBatch.verified(snapshot, receipt, dialogue) ?: return snapshot
+        if (!batch.current(target)) return snapshot
         val body = text(dialogue, target.position)
         if (body.value.text != item.text || body.applied in transcriptDenials || body.state in transcriptDenials ||
-            (receipt.targets.size > 1 && dialogue.applications.none { it.decisions[body.id] == ReviewState.CORRECT })) return s
+            (receipt.targets.size > 1 && dialogue.applications.none { it.decisions[body.id] == ReviewState.CORRECT })) return snapshot
         val projected = batch.project(item, target)
         val preview = batch.preview(dialogue, itemId)
-        if (projected == item && preview == dialogue) return s
-        val next = if (projected == item) s else s.copy(items = s.items.map { if (it != item) it else projected.copy(inputVersion = item.inputVersion + 1, updatedAt = now()) })
-        return finishWrite(s, next, receipt, preview, setOf(itemId))
+        if (projected == item && preview == dialogue) return snapshot
+        val next = if (projected == item) snapshot else snapshot.copy(items = snapshot.items.map { if (it != item) it else projected.copy(inputVersion = item.inputVersion + 1, updatedAt = now()) })
+        return finishWrite(snapshot, next, receipt, preview, setOf(itemId))
     }
 
-    internal fun preview(s: Snapshot, dialogue: ReviewDialogue): ReviewDialogue {
-        val receipt = s.receipts.singleOrNull { it.taskId == dialogue.sourceTaskId && it.sourceId == dialogue.itemId } ?: return dialogue
-        return TranscriptBatch.verified(s, receipt, dialogue)?.preview(dialogue) ?: dialogue
+    internal fun preview(snapshot: Snapshot, dialogue: ReviewDialogue): ReviewDialogue {
+        val receipt = snapshot.receipts.singleOrNull { it.taskId == dialogue.sourceTaskId && it.sourceId == dialogue.itemId } ?: return dialogue
+        return TranscriptBatch.verified(snapshot, receipt, dialogue)?.preview(dialogue) ?: dialogue
     }
 
-    fun refreshPreview(s: Snapshot, dialogueId: String): Snapshot {
-        val dialogue = Dialogues.get(s, dialogueId)
-        val refreshed = preview(s, dialogue)
-        return if (refreshed == dialogue) s else Dialogues.put(s, refreshed.copy(revision = dialogue.revision + 1))
+    fun refreshPreview(snapshot: Snapshot, dialogueId: String): Snapshot {
+        val dialogue = Dialogues.get(snapshot, dialogueId)
+        val refreshed = preview(snapshot, dialogue)
+        return if (refreshed == dialogue) snapshot else Dialogues.put(snapshot, refreshed.copy(revision = dialogue.revision + 1))
     }
 
     private fun write(s: Snapshot, receiptId: String, revision: Long, ids: Set<String>, operation: String, automatic: Boolean): SavedBodies {
@@ -97,11 +109,7 @@ object IntakeBodies {
             val item = projected.copy(text = value.text, title = title, aiFilledTitle = title != base.title || base.aiFilledTitle, aiFilledText = automatic && !userText,
                 inputVersion = base.inputVersion + if (prior != null && (value.text != prior.text || title != prior.title || projected != base)) 1 else 0,
                 updatedAt = now(), needsCheck = false, uncertainty = "")
-            val links = if (prior != null) next.links else next.links + s.links.filter { it.itemId == original.id }.mapNotNull { link ->
-                val pieces=dialogue.fields.mapNotNull { it.value.segment }.filter { it.mediaId==link.mediaId && it.problemIndex==target.position && it.attribution.isNotBlank() && it.role in setOf(MediaRole.QUESTION,MediaRole.NOTE) }
-                if(pieces.isEmpty() && link.role in setOf(MediaRole.WORK,MediaRole.ANNOTATION)) null else link.copy(itemId=target.itemId,
-                    role=pieces.map { it.role }.distinct().singleOrNull() ?: MediaRole.UNKNOWN,userRole=false,segments=pieces.map { it.copy(problemIndex=0) })
-            }
+            val links = if (prior != null) next.links else next.links + childImages(s, receipt, dialogue.fields, target, item)
             next = next.copy(items = next.items.filterNot { it.id == item.id } + item, links = links)
             if (!automatic) {
                 val edit = dialogue.edits.singleOrNull { it.change.fieldId == field.id }
@@ -117,14 +125,14 @@ object IntakeBodies {
         return SavedBodies(finishWrite(s, next, receipt, updated, ids), selected.map { it.itemId })
     }
 
-    private fun finishWrite(s: Snapshot, saved: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue, ids: Set<String>): Snapshot {
-        val updated = dialogue.copy(inputVersion = saved.item(receipt.sourceId).inputVersion, inputDigest = TaskQueue.digest(saved, receipt.sourceId), revision = dialogue.revision + 1,
+    private fun finishWrite(snapshot: Snapshot, saved: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue, ids: Set<String>): Snapshot {
+        val updated = dialogue.withSavedTranscripts(saved, ids).copy(inputVersion = saved.item(receipt.sourceId).inputVersion, inputDigest = TaskQueue.digest(saved, receipt.sourceId), revision = dialogue.revision + 1,
             targets = dialogue.targets.map { if (it.itemId !in ids) it else it.copy(version = saved.item(it.itemId).inputVersion, digest = TaskQueue.digest(saved, it.itemId)) })
         var next = Dialogues.put(saved, updated)
         val result = receipt.copy(revision = receipt.revision + 1, targets = receipt.targets.map { if (it.itemId in ids) it.copy(body = BodyState.SAVED, transcriptChecked = true) else it })
         next = settle(Intakes.put(next, result), result)
         next = next.copy(knowledgeProposals = next.knowledgeProposals.map { proposal ->
-            if (proposal.taskId != receipt.taskId || proposal.state != ProposalState.PENDING || !KnowledgeChanges.current(s, proposal)) proposal
+            if (proposal.taskId != receipt.taskId || proposal.state != ProposalState.PENDING || !KnowledgeChanges.current(snapshot, proposal)) proposal
             else proposal.copy(sources = proposal.sources.map { if (it.itemId == receipt.sourceId) it.copy(inputVersion = updated.inputVersion, digest = updated.inputDigest) else it })
         })
         return next

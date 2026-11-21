@@ -26,8 +26,8 @@ class I12StudentWorkTest {
                 ItemMedia(item.id, media[1].id, effectiveMediaId = media[1].id, choice = ImageChoice.WHOLE, order = 1))), item)
     }
 
-    private fun proposal(s: Snapshot, multi: Boolean = false): AnalysisProposal {
-        val media = s.media
+    private fun proposal(snapshot: Snapshot, multi: Boolean = false): AnalysisProposal {
+        val media = snapshot.media
         fun part(image: Int, role: MediaRole, author: ImageAuthor, text: String, position: Int? = 0) = ImageSegment(mediaId = media[image].id,
             role = role, author = author, text = text, problemIndex = position, attribution = "该小题的署名作答框或批改框", confidence = Confidence.SUPPORTED)
         val parts = (if (multi) listOf("甲的题干", "乙的题干") else listOf("合成题干")).map { OrganizedItem("", it, printedNumber = "6") }
@@ -35,6 +35,7 @@ class I12StudentWorkTest {
         return AnalysisProposal(parts, extractedWork = "不能使用的合并概括", confidence = Confidence.SUPPORTED, segments = listOf(
             part(1, MediaRole.WORK, ImageAuthor.STUDENT, "又写一行"), work, work.copy(id = newId()),
             part(0, MediaRole.ANNOTATION, ImageAuthor.TEACHER, "x=−2"), part(0, MediaRole.WORK, ImageAuthor.UNKNOWN, "作者不清"),
+            part(0, MediaRole.ANNOTATION, ImageAuthor.TEACHER, "不能只凭颜色").copy(attribution = "红色"),
             part(0, MediaRole.ANNOTATION, ImageAuthor.STUDENT, "不是老师"), work.copy(id = newId(), text = "题号不清", problemIndex = null),
             work.copy(id = newId(), text = "看不清", confidence = Confidence.PENDING), work.copy(id = newId(), text = "冒称人工", userEdited = true, confidence = Confidence.CONFIRMED)
         ) + if (multi) listOf(part(1, MediaRole.WORK, ImageAuthor.STUDENT, "乙题错行", 1), part(0, MediaRole.ANNOTATION, ImageAuthor.TEACHER, "乙题批注", 1)) else emptyList())
@@ -51,25 +52,25 @@ class I12StudentWorkTest {
         return TaskQueue.reconcile(local, TaskResults.finish(local, task.id, "local")).also(Validation::snapshot)
     }
 
-    private fun apply(s: Snapshot, field: ReviewField, state: ReviewState = ReviewState.CORRECT, value: ReviewValue? = null): Snapshot {
-        val id = s.dialogues.last().id
-        val unlocked = if (field.locked) Dialogues.unlock(s, id, field.id) else s
+    private fun apply(snapshot: Snapshot, field: ReviewField, state: ReviewState = ReviewState.CORRECT, value: ReviewValue? = null): Snapshot {
+        val id = snapshot.dialogues.last().id
+        val unlocked = if (field.locked) Dialogues.unlock(snapshot, id, field.id) else snapshot
         val marked = if (value != null) Dialogues.edit(unlocked, id, field.id, value) else Dialogues.decide(unlocked, id, field.id, state)
         return TaskQueue.reconcile(marked, Dialogues.apply(marked, id, newId(), Dialogues.get(marked, id).revision, setOf(field.id))).also(Validation::snapshot)
     }
 
-    private fun editedIntake(s: Snapshot, edit: (Item) -> Item): Snapshot {
-        val source = s.item(s.receipts.last().sourceId)
-        val draft = TaskQueue.reconcile(s, Captures.begin(s, source))
+    private fun editedIntake(snapshot: Snapshot, edit: (Item) -> Item): Snapshot {
+        val source = snapshot.item(snapshot.receipts.last().sourceId)
+        val draft = TaskQueue.reconcile(snapshot, Captures.begin(snapshot, source))
         val changed = TaskQueue.reconcile(draft, draft.saveItem(edit(source)))
         return TaskQueue.reconcile(changed, Captures.finish(changed, source.id))
     }
 
-    private fun backedUp(s: Snapshot, current: Snapshot = Snapshot()): Snapshot {
+    private fun backedUp(snapshot: Snapshot, current: Snapshot = Snapshot()): Snapshot {
         val dir = Files.createTempDirectory("i12-synthetic").toFile()
         try {
-            s.media.forEach { image -> dir.resolve(image.file).writeBytes(pixels.single { sha(it) == image.sha256 }) }
-            val portable = s.copy(providers = s.providers.map { it.copy(baseUrl = it.baseUrl.replaceFirst("http://", "https://")) })
+            snapshot.media.forEach { image -> dir.resolve(image.file).writeBytes(pixels.single { sha(it) == image.sha256 }) }
+            val portable = snapshot.copy(providers = snapshot.providers.map { it.copy(baseUrl = it.baseUrl.replaceFirst("http://", "https://")) })
             val output = ByteArrayOutputStream(); Backup.write(portable, dir, output)
             return Backup.inspect(output.toByteArray().inputStream(), dir).use { KnowledgeRestoration.prepare(it.snapshot, current) }
         } finally { dir.deleteRecursively() }
@@ -86,6 +87,7 @@ class I12StudentWorkTest {
         assertEquals(saved.receipts.single().id, item.annotationSource?.receiptId)
         val lane = dialogue.fields.single { it.kind == ReviewKind.WORK }
         assertEquals(item.work, lane.value.text); assertFalse(lane.locked); assertEquals(ReviewState.PENDING, lane.applied)
+        assertEquals(saved, Dialogues.edit(saved, dialogue.id, lane.id, lane.value))
         assertTrue(dialogue.fields.any { it.value.segment?.text == "作者不清" }); assertTrue(dialogue.applications.isEmpty())
         assertTrue(saved.events.isEmpty() && saved.methodAttempts.isEmpty()); assertFalse(ImageInputs.fullText(saved, item.id).contains(wrong))
         assertEquals(saved, IntakeBodies.reuseSaved(RecordCodec.decode(RecordCodec.encode(saved)), item.id))
@@ -140,6 +142,7 @@ class I12StudentWorkTest {
         val segment = saved.dialogues.single().fields.first { it.value.segment?.text == wrong }
         val moved = apply(saved, segment, value = ReviewValue(segment = segment.value.segment!!.copy(problemIndex = 1)))
         assertEquals("$wrong\n又写一行", moved.item(first.itemId).work); assertTrue(moved.items.none { it.id == second.itemId })
+        assertEquals(saved.item(first.itemId).annotationSource, moved.item(first.itemId).annotationSource)
         assertEquals("$wrong\n乙题错行", moved.dialogues.single().fields.single { it.kind == ReviewKind.WORK && it.problem == 1 }.value.text)
         val both = IntakeBodies.saveBodies(moved, receipt.id, moved.dialogues.single().revision, setOf(second.itemId), newId()).snapshot
         assertEquals("$wrong\n乙题错行", both.item(second.itemId).work); assertEquals("x=−2", both.item(first.itemId).annotation)
@@ -147,11 +150,17 @@ class I12StudentWorkTest {
         val denied = apply(both, other, ReviewState.UNSURE); assertEquals("又写一行", denied.item(first.itemId).work)
         assertEquals(both.item(second.itemId).work, denied.item(second.itemId).work); assertEquals(denied, IntakeBodies.reuseSaved(denied, first.itemId))
         assertTrue(denied.events.isEmpty() && denied.methodAttempts.isEmpty())
-        val newIntake = editedIntake(denied) { it.copy(title = "第二次收录") }; val reordered = proposal(newIntake, true).let { p -> p.copy(items = p.items.reversed(), segments = p.segments.map { seg -> seg.copy(problemIndex = seg.problemIndex?.let { 1 - it }) }) }
+        val newIntake = editedIntake(denied) { it.copy(title = "第二次收录") }; val reordered = proposal(newIntake, true).let { candidate ->
+            val crossRole = candidate.segments.first { it.text == wrong }.copy(id = newId(), role = MediaRole.ANNOTATION, author = ImageAuthor.TEACHER, problemIndex = 1)
+            candidate.copy(items = candidate.items.reversed(), segments = candidate.segments.map { seg -> seg.copy(problemIndex = seg.problemIndex?.let { 1 - it }) } + crossRole)
+        }
         val rebound = cached(newIntake, codec.encodeToString(reordered)); val latest = rebound.receipts.last(); assertNotEquals(receipt.id, latest.id)
         val reboth = IntakeBodies.saveBodies(rebound, latest.id, rebound.dialogues.last().revision, latest.targets.map { it.itemId }.toSet(), newId()).snapshot
         assertEquals("乙题错行", reboth.item(latest.targets.first().itemId).work); assertEquals("又写一行", reboth.item(latest.targets.last().itemId).work)
+        assertEquals("", reboth.item(latest.targets.last().itemId).annotation)
         assertEquals("$wrong\n乙题错行", reboth.item(second.itemId).work); assertNotEquals(first.itemId, latest.targets.first().itemId)
+        val teacher = reboth.dialogues.last().fields.single { it.value.segment?.text == "x=−2" }
+        val checked = apply(reboth, teacher); assertEquals("x=−2", checked.item(latest.targets.last().itemId).annotation)
     }
 
     @Test fun editorAndFieldVerdictsProtectEachLaneIncludingAnIntentionalBlankAndRestoreOfOlderBackup() {
@@ -186,7 +195,7 @@ class I12StudentWorkTest {
                     val legacy = when (row.type) {
                         "item" -> doc - setOf("workSource", "annotationSource", "transcriptHolds")
                         "task" -> doc - "intakeDispatchStamp"
-                        else -> doc - "transcriptionAllowed" + ("targets" to JsonArray(doc.getValue("targets").jsonArray.map { JsonObject(it.jsonObject - "transcriptChecked") }))
+                        else -> doc - setOf("transcriptionAllowed", "responseDigest") + ("targets" to JsonArray(doc.getValue("targets").jsonArray.map { JsonObject(it.jsonObject - "transcriptChecked") }))
                     }; row.copy(payload = JsonObject(legacy).toString())
                 }
             }
@@ -261,5 +270,19 @@ class I12StudentWorkTest {
         val crowded = proposal(sent).let { it.copy(segments = (1..6).map { index -> it.segments.first().copy(id = newId(), text = "$index".repeat(11_000)) }) }
         val result = finish(sent, codec.encodeToString(crowded)); assertEquals("合成题干", result.items.single().text); assertTrue(result.items.single().work.isEmpty())
         assertEquals(6, result.dialogues.single().fields.count { it.kind == ReviewKind.SEGMENT }); assertTrue(result.events.isEmpty())
+    }
+
+    @Test fun sameImageAndPrintedNumberCannotSubstituteAnotherResponseOrAnotherTargetsSourceReference() {
+        val start = start(); val proposal = proposal(start, true); val page = cached(start, codec.encodeToString(proposal)); val receipt = page.receipts.single()
+        val (first, second) = receipt.targets
+        val substituted = page.copy(tasks = page.tasks.map { it.copy(artifact = codec.encodeToString(proposal.copy(items = proposal.items.reversed()))) })
+        val saved = IntakeBodies.saveBodies(substituted, receipt.id, 1, setOf(second.itemId), newId()).snapshot
+        assertEquals("乙的题干", saved.item(second.itemId).text); assertEquals("", saved.item(second.itemId).work)
+        assertEquals("", saved.dialogues.single().fields.single { it.kind == ReviewKind.WORK && it.problem == 1 }.value.text)
+        val both = IntakeBodies.saveBodies(page, receipt.id, 1, setOf(first.itemId, second.itemId), newId()).snapshot
+        val wrongRef = both.item(first.itemId).workSource!!.pieces.last(); val victim = both.item(second.itemId)
+        val source = requireNotNull(victim.workSource); assertEquals(source.pieces.single().image, wrongRef.image)
+        val swapped = victim.copy(workSource = source.copy(pieces = listOf(wrongRef)))
+        assertThrows(IllegalArgumentException::class.java) { Validation.snapshot(both.copy(items = both.items.filterNot { it.id == victim.id } + swapped)) }
     }
 }

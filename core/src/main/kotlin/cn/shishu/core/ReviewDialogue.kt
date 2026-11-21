@@ -9,7 +9,7 @@ object Dialogues {
     fun stable(key: String): String = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
     fun get(s: Snapshot, id: String) = s.dialogues.first { it.id == id }
     internal fun put(s: Snapshot, d: ReviewDialogue) = s.copy(dialogues = s.dialogues.filterNot { it.id == d.id } + d)
-    private fun putPreview(s: Snapshot, d: ReviewDialogue) = put(s, IntakeBodies.preview(s, d))
+    private fun putPreview(snapshot: Snapshot, dialogue: ReviewDialogue) = put(snapshot, IntakeBodies.preview(snapshot, dialogue))
     internal fun images(s: Snapshot, id: String) = s.links.filter { it.itemId == id }.mapNotNull { l ->
         l.effectiveMediaId?.let { ImageSource(l.mediaId, it, l.cropVersion) }
     }
@@ -118,6 +118,7 @@ object Dialogues {
         val d = checked(s, id); val f = d.fields.first { it.id == fieldId }
         require(!f.locked || f.value == value) { "这项已人工确认，请先明确解锁" }
         validateValue(d, f, value)
+        if (f.kind in transcriptKinds && value == f.value && d.edits.none { it.change.fieldId == fieldId }) return s
         return putPreview(s, d.copy(revision = d.revision + 1, edits = d.edits.filterNot { it.change.fieldId == fieldId } +
             ReviewEdit(ReviewChange(fieldId, f.value, value, "用户提供的局部修订；数学结论仍需核验"), true),
             fields = d.fields.map { if (it.id == fieldId) it.copy(state = ReviewState.CORRECT) else it }))

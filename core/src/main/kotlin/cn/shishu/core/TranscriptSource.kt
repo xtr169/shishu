@@ -11,6 +11,13 @@ import java.security.MessageDigest
 
 internal val transcriptKinds = listOf(ReviewKind.WORK, ReviewKind.ANNOTATION)
 internal val transcriptDenials = setOf(ReviewState.REJECTED, ReviewState.UNSURE)
+private val genericAttribution = setOf("未知", "不明", "作者不明", "归属不明", "红笔", "红色", "手写", "题号相邻", "整图角色", "用户明确指定图片角色", "已人工编辑", "unknown")
+internal fun ImageSegment.hasTranscriptBasis() = attribution.isNotBlank() && attribution.trim().lowercase() !in genericAttribution
+internal fun ImageSegment.belongsTo(kind: ReviewKind) = when (kind) {
+    ReviewKind.WORK -> role == MediaRole.WORK && author == ImageAuthor.STUDENT
+    ReviewKind.ANNOTATION -> role == MediaRole.ANNOTATION && author == ImageAuthor.TEACHER
+    else -> false
+}
 internal fun transcriptDigest(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 internal fun Item.transcript(kind: ReviewKind) = if (kind == ReviewKind.WORK) work else annotation
 internal fun Item.sourceOf(kind: ReviewKind) = if (kind == ReviewKind.WORK) workSource else annotationSource
@@ -24,7 +31,7 @@ internal fun Item.autoOwns(kind: ReviewKind): Boolean = sourceOf(kind)?.let {
 } == true
 
 fun Item.transcriptLabel(kind: ReviewKind): String = when (sourceOf(kind)?.origin) {
-    TranscriptOrigin.AUTOMATIC -> if (autoOwns(kind)) "自动转录（未人工核验）" else "已有记录（来源未标注）"
+    TranscriptOrigin.AUTOMATIC -> if (!autoOwns(kind)) "已有记录（来源未标注）" else if (transcript(kind).isEmpty()) "已撤回该栏的转录片段" else "自动转录（未人工核验）"
     TranscriptOrigin.MANUAL -> "手工记录"
     TranscriptOrigin.REVIEWED -> "已逐项核对"
     TranscriptOrigin.REJECTED -> "已标为有误，不自动填入"
@@ -63,3 +70,10 @@ internal fun Item.transcriptField(kind: ReviewKind, id: String, problem: Int): R
 }
 
 internal fun Item.hasWrittenWork() = work.isNotBlank() && workSource?.origin !in setOf(TranscriptOrigin.AUTOMATIC, TranscriptOrigin.REJECTED, TranscriptOrigin.UNSURE, TranscriptOrigin.PRESERVED)
+
+internal fun ReviewDialogue.withSavedTranscripts(snapshot: Snapshot, ids: Set<String>) = copy(fields = fields.map { field ->
+    val target = field.problem?.let { targets[it].itemId }
+    if (field.kind !in transcriptKinds || target == null || target !in ids || field.locked || field.state != ReviewState.PENDING ||
+        field.applied != ReviewState.PENDING || edits.any { it.change.fieldId == field.id }) field
+    else field.copy(value = ReviewValue(text = snapshot.item(target).transcript(field.kind)))
+})

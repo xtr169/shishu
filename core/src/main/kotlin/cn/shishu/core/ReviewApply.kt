@@ -20,10 +20,12 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
             require(!f.locked || f.value == value && f.state == f.applied) { "已确认事实发生冲突；请明确解锁后重新确认" }
             validateValue(d, f, value)
             changes += ReviewChange(f.id, f.value, value, edit?.change?.reason ?: "用户逐项核对：${f.state}")
+            val userProvided = if (f.kind in transcriptKinds) edit?.userProvided == true && value != f.value || f.origin == ReviewOrigin.USER_PROVIDED && edit?.taskId == null
+                else edit?.userProvided == true || f.origin == ReviewOrigin.USER_PROVIDED
             f.copy(value = value, applied = f.state, locked = f.state == ReviewState.CORRECT,
                 legacyActive = f.legacyActive && f.state == ReviewState.CORRECT,
                 evidenceAllowed = f.kind == ReviewKind.ERROR && f.state == ReviewState.CORRECT && s.preferences.memoryEnabled,
-                origin = if (edit?.userProvided == true || f.origin == ReviewOrigin.USER_PROVIDED) ReviewOrigin.USER_PROVIDED else ReviewOrigin.USER_REVIEWED_AI)
+                origin = if (userProvided) ReviewOrigin.USER_PROVIDED else ReviewOrigin.USER_REVIEWED_AI)
         }
     }
     var next = s
@@ -88,7 +90,11 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
         if (batch != null && intakeTarget != null && (target.problem in bodyTargets || selected.any { it.kind == ReviewKind.SEGMENT }))
             item = batch.project(item, intakeTarget, fields, pendingEdits, unresolvedFields, fieldIds)
         val oldLinks = next.links.filter { it.itemId == target.itemId }
-        val baseLinks = if (prior == null) s.links.filter { it.itemId == d.itemId }.map { it.copy(itemId = target.itemId, segments = emptyList()) } else oldLinks
+        val baseLinks = when {
+            prior != null -> oldLinks
+            intake != null && intakeTarget != null -> IntakeBodies.childImages(s, intake, fields, intakeTarget, item)
+            else -> s.links.filter { it.itemId == d.itemId }.map { it.copy(itemId = target.itemId, segments = emptyList()) }
+        }
         val segmentChanges = selected.filter { it.kind == ReviewKind.SEGMENT }
         val changedSegmentIds = segmentChanges.mapNotNull { it.value.segment?.id }.toSet()
         val links = baseLinks.map { link ->
@@ -179,12 +185,7 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
         applications = d.applications + ReviewApplication(operationId, revision = revision, changes = changes,
             decisions = selected.associate { it.id to it.applied }, origins = selected.associate { it.id to it.origin }))
     val updated = (batch?.preview(applied) ?: applied).let { preview ->
-        if (intake == null) preview else preview.copy(fields = preview.fields.map { field ->
-            val target = field.problem?.let { intake.targets[it] }
-            if (field.kind !in transcriptKinds || target == null || (target.body != BodyState.SAVED && target.position !in bodyTargets) ||
-                field.locked || field.state != ReviewState.PENDING || field.applied != ReviewState.PENDING || pendingEdits.any { it.change.fieldId == field.id }) field
-            else field.copy(value = ReviewValue(text = next.item(target.itemId).transcript(field.kind)))
-        })
+        if (intake == null) preview else preview.withSavedTranscripts(next, intake.targets.filter { it.body == BodyState.SAVED || it.position in bodyTargets }.map { it.itemId }.toSet())
     }
     val receipt = intake
     next.tasks.firstOrNull { it.id == d.sourceTaskId }?.let { task ->
