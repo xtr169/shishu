@@ -70,9 +70,9 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun finishCapture(id: String, done: () -> Unit) = captureAction {
         repo.change { current ->
-            require(current.pendingImages.none { it.itemId == id }) { "请先确认每张图的范围" }; Captures.finish(current,id)
+            require(current.pendingImages.none { it.itemId == id } && current.links.none { it.itemId==id && it.choice==ImageChoice.UNCONFIRMED }) { "请先确认每张图的范围" }; Captures.finish(current,id)
         }
-        notice.value = if (Captures.blocked(repo.state.value, id)) "草稿已保存，仍有图片待确认；继续草稿后完成裁剪再整理" else "资料已保存；已按自动分析授权处理最终版本"
+        if(repo.state.value.items.none { it.id==id }) notice.value="没有题图或正文，未创建资料"
         draft.value = null; done()
     }
     init { viewModelScope.launch { try { application.initialized.await() } catch (e: Exception) { notice.value = "本地资料加载失败，请勿覆盖恢复：${e.message?.take(160)}" } finally { mutableLoading.value = false } } }

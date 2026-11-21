@@ -9,12 +9,13 @@ object KnowledgeActions {
         KnowledgeChanges.preview(s,p)
         return s.copy(knowledgeProposals=s.knowledgeProposals+p)
     }
-    fun accept(s: Snapshot, id: String): Snapshot {
+    fun accept(s: Snapshot, id: String, expectedImpact: String? = null): Snapshot {
         val p=s.knowledgeProposals.first {it.id==id}
         if(p.state==ProposalState.APPLIED) return s
+        if(expectedImpact!=null) require(KnowledgeChanges.preview(s,p).signature()==expectedImpact) { "受影响的资料或节点已有变化，请重新查看后决定" }
         val task=s.tasks.find {it.id==p.taskId}
         val next=IntakeDirectory.apply(s,p,true)
-        s.receipts.singleOrNull { it.taskId == task?.id }?.let { return IntakeDirectory.continueLocal(next,it.id) }
+        if(task?.kind==TaskKind.ORGANIZE) s.receipts.singleOrNull { it.taskId == task.id }?.let { return IntakeDirectory.continueLocal(next,it.id) }
         if(task?.kind!=TaskKind.KNOWLEDGE)return next
         return TaskQueue.update(next,task.copy(status=TaskStatus.COMPLETED,stage=TaskStage.DONE,lease="",error="用户确认后已应用结构提案",catalogRevision=next.catalogRevision))
     }

@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StudyNavTest {
+    @Test fun savedLibraryFilterAndScrollReturnWithOriginNotWithChildOrOldCallback() {
+        val filter=SearchFilter(query="原题",knowledge="函数",collection=ItemCollection.WRONG,state=LearningState.STUCK)
+        val library=StudyNavState().select(Place.LIBRARY).search(filter,7).anchor(filter,7,23,16)
+        val child=library.push(Place.ITEM,"page").push(Place.RECEIPT,"receipt").push(Place.ITEM,"six")
+        assertEquals(child,child.anchor(filter,7,0,0));val restored=codec.decodeFromString<StudyNavState>(codec.encodeToString(child))
+        assertEquals(library,restored.back().back().back());assertEquals(filter.copy(since=3*86_400_000L),restored.library.search(10*86_400_000L))
+        assertEquals(library,library.select(Place.HOME).select(Place.LIBRARY));val changed=library.search(SearchFilter(query="第7题"),0)
+        assertEquals(changed,changed.anchor(filter,7,1,3));assertEquals(0,changed.library.first)
+    }
     @Test fun drawerBackAndRootSwitchNeverStackRoots() {
         val library=StudyNavState().menu(true).select(Place.LIBRARY)
         assertEquals(library,library.menu(true).back());assertTrue(library.select(Place.KNOWLEDGE).stack.isEmpty());assertEquals(Place.HOME,library.back().root)

@@ -60,8 +60,10 @@ object IntakeBodies {
             val item = base.copy(text = value.text, title = title, aiFilledTitle = title != base.title || base.aiFilledTitle, aiFilledText = automatic && !userText,
                 inputVersion = base.inputVersion + if (prior != null && (value.text != prior.text || title != prior.title)) 1 else 0,
                 updatedAt = now(), needsCheck = false, uncertainty = "")
-            val links = if (prior != null) next.links else next.links + s.links.filter { it.itemId == original.id }.map { link ->
-                link.copy(itemId = target.itemId, segments = link.segments.filter { it.problemIndex == target.position && it.attribution.isNotBlank() }.map { it.copy(problemIndex = 0) })
+            val links = if (prior != null) next.links else next.links + s.links.filter { it.itemId == original.id }.mapNotNull { link ->
+                val pieces=dialogue.fields.mapNotNull { it.value.segment }.filter { it.mediaId==link.mediaId && it.problemIndex==target.position && it.attribution.isNotBlank() && it.role in setOf(MediaRole.QUESTION,MediaRole.NOTE) }
+                if(pieces.isEmpty() && link.role in setOf(MediaRole.WORK,MediaRole.ANNOTATION)) null else link.copy(itemId=target.itemId,
+                    role=pieces.map { it.role }.distinct().singleOrNull() ?: MediaRole.UNKNOWN,userRole=false,segments=pieces.map { it.copy(problemIndex=0) })
             }
             next = next.copy(items = next.items.filterNot { it.id == item.id } + item, links = links)
             if (!automatic) {

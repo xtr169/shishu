@@ -78,8 +78,10 @@ fun TaskKind.label() = when(this) {
         }
         SheetCard("收录后的自动处理") {
             Row { Switch(p.autoAnalysis, { enabled -> if (enabled) autoConsent = true else vm.preferences { it.copy(autoAnalysis = false) } }); Text("自动整理与分析", Modifier.padding(12.dp)) }
-            Text(if (p.autoAnalysis) "离开收录页或完成收录、全部图片确认后，才按完整最新资料排队。只发送你确认的图片范围。" else "当前手动模式，原始资料始终先保存本机。", style = MaterialTheme.typography.bodySmall)
-            TextButton(tasks) { Text("后台任务与通知设置") }
+            Text(if (p.autoAnalysis) "仅点“完成收录／保存笔记”后发送本次有效输入；返回只保留草稿，不会补传旧资料。" else "当前只存本机，原始资料始终先保存本机。", style = MaterialTheme.typography.bodySmall)
+            Text("新收录的默认类别")
+            Choices(ItemCollection.entries,p.importCollection,ItemCollection::label,vm::selectImportCollection)
+            TextButton(tasks) { Text("整理进度与通知设置") }
         }
         ExpandSection("阅读与动效", "主题 / 字号 / 减少动态效果") {
             Choices(listOf("跟随系统", "浅色", "深色"), when(p.theme) { "light" -> "浅色"; "dark" -> "深色"; else -> "跟随系统" }) { value -> vm.preferences { it.copy(theme = when(value) { "浅色" -> "light"; "深色" -> "dark"; else -> "system" }) } }
@@ -108,7 +110,7 @@ fun TaskKind.label() = when(this) {
         }
     }
     if (autoConsent) AlertDialog(onDismissRequest = { autoConsent = false }, title = { Text("开启收录后自动分析？") },
-        text = { Text("结束收录且所有图片范围确认后，题干、过程与确认的图片会发送给你配置的在线提供商，产生接口用量。资料先保存本机；相册、相机、锁屏和旋转不结束收录。纯题干不推断具体错因，低置信内容需核对。可随时关闭并取消自动任务。") },
+        text = { Text("明确点下保存且所有图片范围确认后，题干、过程与确认的图片会发送给你配置的在线提供商，产生接口用量。资料先保存本机；相册、相机、锁屏和旋转不结束收录。纯题干不推断具体错因，低置信内容需核对。可随时关闭并取消自动任务。") },
         confirmButton = { TextButton({ vm.preferences { it.copy(autoAnalysis = true, autoConsent = true) }; autoConsent = false }) { Text("开启自动模式") } },
         dismissButton = { TextButton({ autoConsent = false }) { Text("保持手动") } })
     removing?.let { provider -> Confirm("删除提供商？", "删除此配置和其加密密钥，学习资料会保留。任务覆盖将回到默认配置。", { removing = null }) {

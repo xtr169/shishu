@@ -87,7 +87,7 @@ object Dialogues {
         val d = ReviewDialogue(itemId = itemId, sourceTaskId = sourceTask, sourceAnalysisId = a?.id,
             inputVersion = item.inputVersion, inputDigest = TaskQueue.digest(s, itemId), contextEpoch = s.preferences.contextEpoch,
             images = images(s, itemId), targets = targets, fields = fields,
-            sourceNotes = p.items.mapIndexedNotNull { index, part -> part.uncertainty.takeIf { it.isNotBlank() }?.let { "第${index+1}题：$it" } } + listOfNotNull(a?.pendingReason?.takeIf { it.isNotBlank() }))
+            sourceNotes = p.items.mapIndexedNotNull { index, part -> part.uncertainty.takeIf { it.isNotBlank() }?.let { "本页第${index+1}处：$it" } } + listOfNotNull(a?.pendingReason?.takeIf { it.isNotBlank() }))
         validate(d, s)
         return put(s, d)
     }

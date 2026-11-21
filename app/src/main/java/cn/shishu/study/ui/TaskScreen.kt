@@ -36,36 +36,44 @@ import kotlinx.coroutines.delay
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun TaskScreen(vm: StudyViewModel, s: Snapshot, openItem: (String) -> Unit) {
+@Composable fun TaskScreen(vm: StudyViewModel, s: Snapshot, openItem: (String) -> Unit, focus:String?=null) {
     val openReview = LocalOpenReview.current
-    val manage = LocalKnowledgeManager.current
+    val manage=LocalOpenProposal.current;val go=LocalStudyOpen.current;val library=LocalLibrary.current
     var showFinished by remember { mutableStateOf(false) }
-    val tasks = backgroundValue(emptyList<StudyTask>(), s.tasks, showFinished) { s.tasks.filter { showFinished || it.status !in TaskQueue.terminal }.sortedByDescending { it.createdAt } }
+    val tasks = backgroundValue(emptyList<StudyTask>(), s.tasks, showFinished, focus) { s.tasks.filter { if(focus!=null) it.id==focus else showFinished || it.status !in TaskQueue.terminal }.sortedByDescending { it.createdAt } }
     val messages = remember(s.messages) { s.messages.associateBy { it.id } }
     LazyPage {
         block("instructions") {
-        Text("每一步，都有记录", style = MaterialTheme.typography.headlineSmall)
+        Text("本机整理进度", style = MaterialTheme.typography.headlineSmall)
+        ExpandSection("运行与通知设置") {
         Text("未完成的网络阶段可能重发并再次计费；已保存的阶段会复用。超过300秒或32768 token的长请求，以及任何超时，均等待手动重试；其他可重试错误最多3次。不支持逐token续传。", style = MaterialTheme.typography.bodySmall)
         Text("每次请求最多6000秒；Agent最多4轮及一次修订，独立复核使用其覆盖模型的预算。Android调度、前台服务配额、省电与服务端网关仍可能中断，100分钟真机运行未验证。", style = MaterialTheme.typography.bodySmall)
         Text("可见正文最多4 MiB UTF-8、单个SSE事件32 MiB、整次传输64 MiB；到限保留接收部分并标记不完整。它们不是token换算，不能保证524288个可见token。复核/后续输入另限80000字符，超限保留原文待人工核验，不重新生成。", style = MaterialTheme.typography.bodySmall)
         BackgroundSettings()
-        Row { Switch(showFinished, { showFinished = it }); Text("显示完成与已取消任务", Modifier.padding(12.dp)) }
+        }
+        if(focus==null) Row { Switch(showFinished, { showFinished = it }); Text("显示完成与已取消任务", Modifier.padding(12.dp)) }
         }
         if (tasks.isEmpty()) block("empty") { EmptyState("当前没有待处理任务", "可以安心离开。原始资料和已保存的进度都在本机。") }
         items(tasks, key = { it.id }, contentType = { "task" }) { task ->
-            SheetCard("${task.kind.label()} · ${task.status.label()}") {
-                task.itemId?.let { id -> TextButton({ openItem(id) }) { Text(s.items.find { it.id == id }?.title?.ifBlank { "查看原始资料" } ?: "资料已移除") } }
+            val receipt=s.receipts.find { it.taskId==task.id }; val item=library.index.items[task.itemId];val view=library.intakes[task.itemId]?.takeIf { receipt!=null && it.receipt?.id==receipt.id }
+            SheetCard(item?.let { IntakeProjector.title(it) } ?: task.kind.label()) {
+                Text(view?.summary ?: "${task.kind.label()} · ${task.status.label()}")
+                if(receipt!=null) TextButton({go(Place.RECEIPT,receipt.id)}){Text(if(view?.action==IntakeAction.CHECK) view.caption else "查看这次收录")}
+
+                if(receipt==null) task.itemId?.let { id -> TextButton({ openItem(id) }) { Text(s.items.find { it.id == id }?.title?.ifBlank { "查看原始资料" } ?: "资料已移除") } }
+                ExpandSection("处理详情") {
                 Text("${task.stage.label()} · 本阶段 ${task.attempts}/${task.maxAttempts} 次 · 输入 v${task.inputVersion}", style = MaterialTheme.typography.bodySmall)
                 if (task.status == TaskStatus.RUNNING) { LinearProgressIndicator(Modifier.fillMaxWidth()); TaskWaiting(task) }
                 if (task.error.isNotBlank()) Text(task.error, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                s.knowledgeProposals.lastOrNull {it.taskId==task.id}?.let {proposal->
-                    Button({manage(null,null,proposal.id)}){Text("预览知识结构 / 确认 / 修订")}
                 }
-                if (task.status == TaskStatus.NEEDS_CONFIRMATION && task.kind != TaskKind.KNOWLEDGE) {
+                s.knowledgeProposals.filter {it.taskId==task.id && it.needsDecision}.forEach {proposal->
+                    TextButton({manage(proposal.id)}){Text("查看目录建议")}
+                }
+                if (receipt==null && task.status == TaskStatus.NEEDS_CONFIRMATION && task.kind != TaskKind.KNOWLEDGE) {
                     Text("请逐项核对题干、学生作答、教师批注及错因。认可一处不会确认整份结果。", style = MaterialTheme.typography.bodySmall)
                     task.itemId?.let { itemId -> Button({ openReview(itemId, task.id, null) }) { Text("和AI核对 / 告诉AI哪里不对") } }
                 }
-                s.dialogues.lastOrNull { it.id == task.dialogueId || it.sourceTaskId == task.id }?.let { d ->
+                s.dialogues.firstOrNull { it.id == task.dialogueId }?.let { d ->
                     TextButton({ openReview(d.itemId, d.sourceTaskId, d.sourceAnalysisId) }) { Text("继续已保存的逐项核对") }
                 }
                 if (task.status == TaskStatus.COMPLETED && task.artifact.isNotBlank() && task.kind == TaskKind.VARIANT) {
@@ -92,10 +100,9 @@ import kotlinx.coroutines.delay
                     if (task.status in TaskQueue.runnable + setOf(TaskStatus.RUNNING, TaskStatus.WAITING_CONFIG))
                         TextButton({ vm.action { vm.scheduler.stop(task.id, true) } }) { Text("暂停") }
                     if (task.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED, TaskStatus.INTERRUPTED, TaskStatus.WAITING_CONFIG))
-                        TextButton({ vm.action { vm.repo.change { TaskQueue.retry(it, task.id) } } }) { Text("重试（可能计费）") }
+                        TextButton({ vm.action { vm.repo.change { TaskQueue.retry(it, task.id) } } }) { Text("重试，可能再次计费") }
                     if (task.status !in TaskQueue.terminal) TextButton({ vm.action { vm.scheduler.stop(task.id) } }) { Text("取消任务") }
-                    if (task.kind !in setOf(TaskKind.REVIEW,TaskKind.KNOWLEDGE) && task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.action { vm.repo.change { TaskQueue.enqueue(it, task.kind, task.itemId, task.request) } } }) { Text("重新发起") }
-                    if(task.kind==TaskKind.KNOWLEDGE)TextButton({manage(null,null,"task:${task.id}")}){Text("使用当前资料重新提出要求")}
+                    if (task.kind !in setOf(TaskKind.ORGANIZE,TaskKind.REVIEW,TaskKind.KNOWLEDGE) && task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.action { vm.repo.change { TaskQueue.enqueue(it, task.kind, task.itemId, task.request) } } }) { Text("重新发起") }
                 }
             }
         }

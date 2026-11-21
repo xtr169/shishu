@@ -5,10 +5,10 @@ data class LibraryInputs(
     val items: List<Item>, val media: List<Media>, val links: List<ItemMedia>,
     val events: List<LearningEvent>, val analyses: List<ItemAnalysis>,
     val points: List<KnowledgePoint>, val knowledgeLinks: List<ItemKnowledgeLink>,
-    val memoryEnabled: Boolean, val suppressed: Set<String>, val methodLinks: List<ItemMethodLink> = emptyList(),
+    val memoryEnabled: Boolean, val suppressed: Set<String>, val methodLinks: List<ItemMethodLink> = emptyList(), val numbers: Map<String,String> = emptyMap(),
 ) {
     constructor(s: Snapshot) : this(s.items, s.media, s.links, s.events, s.analyses, s.knowledgePoints,
-        s.knowledgeLinks, s.preferences.memoryEnabled, s.preferences.suppressedEventIds, s.methodLinks)
+        s.knowledgeLinks, s.preferences.memoryEnabled, s.preferences.suppressedEventIds, s.methodLinks, s.receipts.flatMap { it.targets }.filter { it.body == BodyState.SAVED && it.printedNumber != null }.associate { it.itemId to "第${it.printedNumber}题" })
     fun snapshot() = Snapshot(items = items, media = media, links = links, events = events, analyses = analyses,
         knowledgePoints = points, knowledgeLinks = knowledgeLinks, methodLinks = methodLinks,
         preferences = Preferences(memoryEnabled = memoryEnabled, suppressedEventIds = suppressed))
@@ -16,23 +16,22 @@ data class LibraryInputs(
 
 data class ItemRow(val item: Item, val thumbnail: Media?, val points: List<KnowledgePoint>,
     val state: LearningState, val analysis: ItemAnalysis?, val searchText: String, val knowledgeText: String, val methods: String)
-data class TaskBadge(val itemId: String?, val status: TaskStatus, val createdAt: Long)
-data class LibraryProjection(val index: LibraryIndex, val tasks: Map<String?, TaskBadge>, val drafts: Set<String> = emptySet(), val intakes: Map<String, IntakeView> = emptyMap())
+data class LibraryProjection(val index: LibraryIndex, val intakes: Map<String, IntakeView>, val recent: List<Item>, val children: Map<String,IntakeTarget>)
 
 class LibraryProjector {
     private var inputs: LibraryInputs? = null
     private var projection: LibraryProjection? = null
+    private var intakeKey: List<Any>? = null
     var builds = 0; private set
     fun update(s: Snapshot): LibraryProjection {
         val next = LibraryInputs(s)
         val index = if (next == inputs) projection!!.index else LibraryIndex(next).also { inputs = next; builds++ }
-        val badges = s.tasks.asSequence().filter { it.kind == TaskKind.ORGANIZE }
-            .map { TaskBadge(it.itemId, it.status, it.createdAt) }.groupBy { it.itemId }
-            .mapValues { (_, tasks) -> tasks.maxBy { it.createdAt } }
-        val drafts = s.captures.filter { it.state != CaptureState.CLOSED }.map { it.itemId }.toSet() + s.pendingImages.map { it.itemId }
-        val intakes = IntakeProjector.all(s)
-        return if (projection?.intakes == intakes && projection?.drafts == drafts && projection?.index === index && projection?.tasks == badges) projection!!
-        else LibraryProjection(index, badges, drafts, intakes).also { projection = it }
+        val key = listOf(s.items, s.receipts, s.captures, s.pendingImages, s.tasks.filter { it.kind == TaskKind.ORGANIZE }.map { listOf(it.id,it.status,it.stage,it.generation,it.possiblySent,it.attempts) },s.knowledgeProposals.map { Triple(it.id,it.state,it.needsDecision) })
+        if(projection?.index === index && key == intakeKey) return projection!!
+        intakeKey = key
+        val children = s.receipts.flatMap { receipt -> receipt.targets.filter { it.itemId != receipt.sourceId } }.associateBy { it.itemId }
+        val recent = s.items.filter { !it.archived && it.id !in children && it.sourceProblemIndex==null }.sortedByDescending { it.createdAt }.take(8)
+        return LibraryProjection(index,IntakeProjector.all(s),recent,children).also { projection = it }
     }
 }
 
@@ -67,7 +66,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
         val methods = normalize((item.methods + linkedMethods.flatMap { it.aliases+it.name+it.id }).joinToString("\n"))
         item.id to ItemRow(item, links[item.id]?.firstOrNull()?.let { media[it.effectiveMediaId ?: it.mediaId] }, (linked + linkedMethods).distinctBy { it.id },
             learningState(eventsByItem[item.id].orEmpty()), currentAnalyses[item.id],
-            normalize(listOf(item.title, item.text, item.work, item.annotation, item.collection.label, item.source, item.reason, knowledge, methods).joinToString("\n")), knowledge, methods)
+            normalize(listOf(inputs.numbers[item.id].orEmpty(), item.title, item.text, item.work, item.annotation, item.collection.label, item.source, item.reason, knowledge, methods).joinToString("\n")), knowledge, methods)
     }
     val sortedRows = rows.values.filter { !it.item.archived }.sortedByDescending { it.item.updatedAt }
     val related = sortedRows.flatMap { row -> row.points.map { it.id to row } }.groupBy({ it.first }, { it.second })

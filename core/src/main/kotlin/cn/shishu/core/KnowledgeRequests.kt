@@ -13,6 +13,12 @@ object KnowledgeRequests {
     /** Entire selected subtrees plus ancestors, never silently truncate or upload all materials. */
     fun nodes(s: Snapshot, task: StudyTask): List<KnowledgePoint> {
         val byId = s.knowledgePoints.associateBy { it.id }
+        task.previousKnowledgeProposal?.let { id ->
+            val previous = s.knowledgeProposals.single { it.id == id }
+            val scope = (previous.allowedNodeIds + s.knowledgeHistory.filter { it.proposalId == id }.flatMap { it.after }.map { it.id }).distinct()
+            require(scope.size <= KnowledgeChanges.MAX_NODES && task.knowledgeSources.all { selected -> previous.sources.any { it.itemId == selected.itemId } }) { "修订超出原建议作用域" }
+            return scope.mapNotNull(byId::get)
+        }
         if(task.knowledgeRoots.isEmpty() && byId.size <= KnowledgeChanges.MAX_NODES) return byId.values.toList()
         val sources = sources(s, task).map { it.itemId }.toSet()
         val roots = task.knowledgeRoots.ifEmpty {
@@ -36,6 +42,11 @@ object KnowledgeRequests {
             }
         }
         return s.knowledgePoints.filter { it.id in selected }
+    }
+    fun revise(s: Snapshot, previousId: String, request: String): Snapshot {
+        val previous = s.knowledgeProposals.single { it.id == previousId }
+        require(s.tasks.none { it.previousKnowledgeProposal == previousId && it.status in TaskQueue.runnable + setOf(TaskStatus.RUNNING,TaskStatus.WAITING_CONFIG) }) { "已有一份修订正在处理" }
+        return enqueue(s,request,previous.sources.map { it.itemId },previousId=previous.id)
     }
     fun enqueue(s: Snapshot, request: String, itemIds: List<String> = emptyList(), roots: List<String> = emptyList(), previousId: String? = null): Snapshot {
         require(request.isNotBlank() && request.length <= 6000 && itemIds.distinct().size == itemIds.size && itemIds.size <= MAX_SOURCES && roots.size <= 8 && roots.distinct().size == roots.size) { "请描述要求，最多选择8份资料和8个节点范围" }

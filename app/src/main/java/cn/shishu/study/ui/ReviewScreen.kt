@@ -95,7 +95,7 @@ private fun ReviewState.label() = when(this) {
             }
             items(rows, key = { it.field.id }, contentType = { it.field.kind }) { row ->
                 val f = row.field
-                SheetCard("${f.problemIndex()?.plus(1)?.let { "第${it}题 · " }.orEmpty()}${f.kind.label()}") {
+                SheetCard("${f.problemIndex()?.plus(1)?.let { "本页第${it}处 · " }.orEmpty()}${f.kind.label()}") {
                     Row { Checkbox(f.id in selection, { chosen -> selection = if(chosen) selection + f.id else selection - f.id }, enabled = current)
                         Text("${f.state.label()} · ${if(f.locked) "人工已确认，受保护" else "可继续核对"}", Modifier.padding(top = 12.dp)) }
                     Text("来源：${if(f.origin == ReviewOrigin.USER_PROVIDED) "用户提供" else if(f.origin == ReviewOrigin.USER_REVIEWED_AI) "用户核对的AI候选" else "AI候选，尚非人工事实"}", style = MaterialTheme.typography.labelSmall)
@@ -139,7 +139,7 @@ private fun ReviewState.label() = when(this) {
         AlertDialog(onDismissRequest = { applying = null }, title = { Text("应用选中的 ${selected.size} 项？") }, text = {
             LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Text("只回写以下项目，并撤销不再成立的AI证据、重算知识与复习。未选项不会一并认可。") }
-                items(selected, key = { it.id }) { f -> Text("${f.problemIndex()?.plus(1)?.let { "第${it}题 · " }.orEmpty()}${f.kind.label()}：${f.state.label()}") }
+                items(selected, key = { it.id }) { f -> Text("${f.problemIndex()?.plus(1)?.let { "本页第${it}处 · " }.orEmpty()}${f.kind.label()}：${f.state.label()}") }
             }
         }, confirmButton = { TextButton({
             vm.captureAction { vm.repo.change { Dialogues.apply(it, id, operation, revision, selection) }; selection = emptySet(); applying = null; vm.notice.value = "选中修订已应用，评估已按有效证据更新" }
@@ -190,7 +190,7 @@ private fun ReviewState.label() = when(this) {
                     item { Choices(QuoteSource.entries.map { it.label() }, error.source.label()) { label -> v = v.copy(error = error.copy(source = QuoteSource.entries.first { it.label() == label })) } }
                     item { ProblemChoice(d.targets.size, error.problemIndex) { v = v.copy(error = error.copy(problemIndex = it)) } }
                     items(d.fields.filter { it.kind == ReviewKind.SEGMENT }, key = { it.id }) { sf -> val seg = sf.value.segment!!
-                        Row { Checkbox(seg.id in error.segmentIds, { chosen -> v = v.copy(error = error.copy(segmentIds = if(chosen) error.segmentIds + seg.id else error.segmentIds - seg.id)) }); Text("${seg.problemIndex?.plus(1)?.let { "第${it}题" } ?: "待定"}：${seg.text.take(60)}") }
+                        Row { Checkbox(seg.id in error.segmentIds, { chosen -> v = v.copy(error = error.copy(segmentIds = if(chosen) error.segmentIds + seg.id else error.segmentIds - seg.id)) }); Text("${seg.problemIndex?.plus(1)?.let { "本页第${it}处" } ?: "待定"}：${seg.text.take(60)}") }
                     }
                 }
             }
@@ -210,7 +210,7 @@ private fun ReviewState.label() = when(this) {
     value.performances.forEach { p->Text("${s.knowledgePoints.find {it.id==p.methodId}?.name} · ${p.outcome.label()} · ${p.assistance.label()}");Text(p.evidence);Text(p.basis.label(),style=MaterialTheme.typography.bodySmall) }
 }
 @Composable private fun ProblemChoice(count: Int, selected: Int?, change: (Int?) -> Unit) {
-    val labels = listOf("归属待定") + (1..count).map { "第${it}题" }
-    Choices(labels, selected?.let { "第${it+1}题" } ?: "归属待定") { label -> change(labels.indexOf(label).takeIf { it > 0 }?.minus(1)) }
+    val labels = listOf("归属待定") + (1..count).map { "本页第${it}处" }
+    Choices(labels, selected?.let { "本页第${it+1}处" } ?: "归属待定") { label -> change(labels.indexOf(label).takeIf { it > 0 }?.minus(1)) }
 }
 private fun QuoteSource.label() = when(this) { QuoteSource.STUDENT_WORK -> "文字作答"; QuoteSource.STUDENT_REPORT -> "学生自述"; QuoteSource.TEACHER_ANNOTATION -> "教师批注"; QuoteSource.EXTRACTED_WORK -> "图片学生片段" }

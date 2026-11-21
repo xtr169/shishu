@@ -54,7 +54,8 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val go: (Place,String?) -> Unit = { place,id -> nav = nav.push(place,id) }
     val open: (String) -> Unit = { go(Place.ITEM,it) }; val topic: (String) -> Unit = { go(Place.NODE,it) }
-    val edit: (String?) -> Unit = { id -> vm.beginCapture(id) { target -> nav = nav.push(Place.CAPTURE,target) } }
+    var opening by remember { mutableStateOf(false) }
+    val edit: (String?) -> Unit = { id -> if(!opening && nav.ticket==null) { opening=true; vm.beginCapture(id) { target -> opening=false;nav = nav.push(Place.CAPTURE,target) } } }
     fun temp(ticket: ImportTicket) = File(context.filesDir,"capture/${ticket.token}.jpg")
     fun cancelImport(ticket: ImportTicket) {
         if (ticket.camera && vm.state.value.pendingImages.none { it.sourceUri == Uri.fromFile(temp(ticket)).toString() }) temp(ticket).delete()
@@ -70,7 +71,6 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12)) { uris -> nav.ticket?.takeUnless { it.camera }?.let { accept(it,uris) } }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> nav.ticket?.takeIf { it.camera }?.let { accept(it,if(ok) listOf(Uri.fromFile(temp(it))) else emptyList()) } }
-    var opening by remember { mutableStateOf(false) }
     fun launchImport(useCamera: Boolean) {
         if (opening || nav.ticket != null) return
         val from = nav.current; val fromEditor = from.place == Place.CAPTURE; opening = true
@@ -101,7 +101,7 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
         val drawer = rememberDrawerState(if(nav.drawer) DrawerValue.Open else DrawerValue.Closed) { value ->
             if(value == DrawerValue.Closed) { nav=nav.menu(false); true } else if (!nav.protected && nav.stack.isEmpty()) { nav=nav.menu(true);true } else false
         }
-        LaunchedEffect(nav.drawer) { if(nav.drawer) drawer.open() else drawer.close() }
+        LaunchedEffect(nav.drawer,reduced) { if(reduced) drawer.snapTo(if(nav.drawer) DrawerValue.Open else DrawerValue.Closed) else if(nav.drawer) drawer.open() else drawer.close() }
         ModalNavigationDrawer(drawerState=drawer,gesturesEnabled=nav.stack.isEmpty() && !nav.protected, drawerContent={
             ModalDrawerSheet(Modifier.widthIn(max=320.dp).verticalScroll(rememberScrollState())) {
                 Text("拾数",Modifier.padding(24.dp),style=MaterialTheme.typography.headlineMedium)
@@ -123,8 +123,8 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
                             holder.SaveableStateProvider("${route.place}:${route.id.orEmpty()}") {
                                 val id = route.id
                                 when(route.place) {
-                                    Place.HOME -> HomeScreen(snapshot,open,{edit(null)},pick,take,{go(Place.CHAT,null)},vm::selectImportCollection,topic)
-                                    Place.LIBRARY -> LibraryScreen(snapshot,open){edit(null)}
+                                    Place.HOME -> HomeScreen(snapshot,open,edit,pick,take,{go(Place.CHAT,null)})
+                                    Place.LIBRARY -> LibraryScreen(snapshot,nav.library,{criteria,days->nav=nav.search(criteria,days)}, {criteria,days,first,offset->nav=nav.anchor(criteria,days,first,offset)},open){edit(null)}
                                     Place.REVIEW -> ReviewScreen(vm,snapshot,open)
                                     Place.KNOWLEDGE -> KnowledgeScreen(vm,snapshot,topic)
                                     Place.NODE -> snapshot.knowledgePoints.find { it.id == id }?.let { KnowledgeDetail(vm,snapshot,it,open,topic) } ?: MissingPage(back)
@@ -160,56 +160,31 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
 @Composable private fun MissingPage(back: () -> Unit) { Page { EmptyState("这份资料已移除或已结束","没有新建资料，也没有发送请求。"); TextButton(back){Text("返回来处")} } }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun HomeScreen(s: Snapshot, open: (String) -> Unit, add: () -> Unit, pick: () -> Unit, camera: () -> Unit,
-    assistant: () -> Unit, collection: (ItemCollection) -> Unit, topic: (String) -> Unit) {
-    val index = LocalLibrary.current.index
-    val mastery = LocalMastery.current
+@Composable internal fun HomeScreen(s:Snapshot, open:(String)->Unit, edit:(String?)->Unit, pick:()->Unit, camera:()->Unit, assistant:()->Unit) {
+    val library=LocalLibrary.current; val go=LocalStudyOpen.current
+    val attention=library.intakes.filterValues { it.attention }.entries.sortedByDescending { library.index.items[it.key]?.updatedAt }
     LazyPage {
         block("capture") {
-        Text("把思路，一点点拾起来", style = MaterialTheme.typography.headlineMedium)
-        Text("今天，从一道值得再想的题开始。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Card(onClick = camera, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(28.dp)) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(Icons.Outlined.PhotoCamera, "拍照收题", Modifier.size(36.dp))
-                Text("拾起一道题", style = MaterialTheme.typography.headlineSmall)
-                Text("拍照收录  →", style = MaterialTheme.typography.titleMedium)
-                Text("先存原图，再慢慢理清思路", style = MaterialTheme.typography.bodySmall)
+            Card(onClick=camera,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primary)) {
+                Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) { Icon(Icons.Outlined.PhotoCamera,null,Modifier.size(32.dp));Text("拍题收录",style=MaterialTheme.typography.headlineMedium);Text("框出题目，先把原图收好。") }
+            }
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)) { OutlinedButton(pick){Text("从相册选")};OutlinedButton({edit(null)}){Text("手写入题／笔记")} }
+        }
+        if(attention.isNotEmpty())block("attention") { Text("需要你处理",style=MaterialTheme.typography.titleLarge) }
+        items(attention.take(5),key={"todo:${it.key}"}) { (id,view) ->
+            val item=library.index.items.getValue(id)
+            Card(onClick={when(view.action){IntakeAction.EDIT->edit(id); IntakeAction.CHECK->go(Place.RECEIPT,view.receipt?.id); IntakeAction.PROGRESS->go(Place.PROGRESS,view.receipt?.taskId); IntakeAction.DIRECTORY->go(Place.PROPOSAL,view.proposalId); else->open(id) }}) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) { Text(IntakeProjector.title(item),style=MaterialTheme.typography.titleMedium);Text(view.summary);Text(view.caption+" →",color=MaterialTheme.colorScheme.primary) }
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalButton(pick) { Icon(Icons.Outlined.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text("相册收题") }
-            OutlinedButton(add) { Icon(Icons.Outlined.EditNote, null); Spacer(Modifier.width(8.dp)); Text("文字记录") }
-            TextButton(assistant) { Text("学习助手") }
-        }
-        Column {
-            Text("本次收录到", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Choices(ItemCollection.entries, s.preferences.importCollection, ItemCollection::label, collection)
-        }
-        }
-        val weak = mastery.values.filter { it.unresolved > 0 || (it.score?.let { score -> score < 50 } == true) }.take(3)
-        if (weak.isNotEmpty()) {
-            block("weak-title") { Text("值得再巩固", style = MaterialTheme.typography.titleLarge) }
-            items(weak, key = { "topic:" + it.methodId }, contentType = { "topic" }) { a ->
-                val point = index.points.getValue(a.methodId)
-                Card(onClick = { topic(point.id) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(point.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${a.score?.let { "掌握估计 $it" } ?: "证据不足"} · ${a.unresolved} 道卡点题 · 查看来源 →", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-        if (s.captures.any { it.state != CaptureState.CLOSED }) block("drafts") {
-            Text("还有 ${s.captures.count { it.state != CaptureState.CLOSED }} 份收录草稿待完成，点开资料继续。", color = MaterialTheme.colorScheme.tertiary)
-        }
-        block("recent-title") { Text("最近学习", style = MaterialTheme.typography.titleLarge) }
-        if (s.items.none { !it.archived }) block("empty") { EmptyState("留住第一次思考", "拍下一道错题，或把课堂重点收进笔记。没有网络，也能先收好。") }
-        items(index.sortedRows.take(5), key = { it.item.id }, contentType = { "item" }) { ItemCard(it.item) { open(it.item.id) } }
+        block("recent-title") {Text("最近收录",style=MaterialTheme.typography.titleLarge)}
+        if(s.items.none { !it.archived })block("empty"){Text("拍一道题，或先记下课堂笔记。")}
+        items(library.recent,key={it.id}) {item->ItemCard(item){open(item.id)} }
+        block("assistant"){TextButton(assistant){Text("打开学习助手")}}
     }
 }
 
-// Synthetic previews only. They never enter the repository or a real user's library.
-@Preview(name = "首页 · 浅色", showBackground = true, widthDp = 390, heightDp = 900)
-@Composable private fun HomeLightPreview() { StudyTheme(Preferences(theme = "light")) { HomeScreen(Snapshot(), {}, {}, {}, {}, {}, {}, {}) } }
-@Preview(name = "首页 · 暗色大字", showBackground = true, widthDp = 360, heightDp = 900, fontScale = 1.3f)
-@Composable private fun HomeDarkPreview() { StudyTheme(Preferences(theme = "dark", motion = "reduce")) { HomeScreen(Snapshot(), {}, {}, {}, {}, {}, {}, {}) } }
+@Preview(name="首页 · 360dp",showBackground=true,widthDp=360,heightDp=780)
+@Composable private fun HomeLightPreview(){StudyTheme(Preferences(theme="light")){HomeScreen(Snapshot(),{},{},{},{},{})}}
+@Preview(name="首页 · 暗色大字",showBackground=true,widthDp=360,heightDp=780,fontScale=1.5f)
+@Composable private fun HomeDarkPreview(){StudyTheme(Preferences(theme="dark",motion="reduce")){HomeScreen(Snapshot(),{},{},{},{},{})}}

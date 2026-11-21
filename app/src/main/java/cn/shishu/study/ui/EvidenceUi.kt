@@ -49,12 +49,13 @@ import cn.shishu.study.StudyViewModel
 @Composable fun AnalysisPanel(vm: StudyViewModel, s: Snapshot, item: Item, tasks: () -> Unit) {
     val openReview = LocalOpenReview.current
     val analysis = s.analyses.lastOrNull { it.itemId == item.id && it.inputVersion == item.inputVersion && it.sourceCurrent(s) }
-    val task = s.tasks.filter { it.itemId == item.id && it.kind == TaskKind.ORGANIZE }.maxByOrNull { it.createdAt }
+    val intake=LocalLibrary.current.intakes[item.id];val go=LocalStudyOpen.current
+    val task=s.tasks.singleOrNull { it.id==intake?.receipt?.taskId }
     var correction by remember { mutableStateOf(false) }; var reason by remember { mutableStateOf("") }
     val note = item.collection == ItemCollection.NOTE
     SheetCard(if (note) "笔记整理" else "知识识别与错因") {
-        if (task != null) { Text(task.status.label(), color = MaterialTheme.colorScheme.secondary); if (task.error.isNotBlank()) Text(task.error, style = MaterialTheme.typography.bodySmall) }
-        if (analysis == null && s.analyses.any { it.itemId == item.id }) Text("资料已更新，旧分析已失效；离开收录页后按完整新输入重新分析。", color = MaterialTheme.colorScheme.tertiary)
+        if(intake!=null)Text(intake.summary)
+        if (analysis == null && s.analyses.any { it.itemId == item.id }) Text("资料已更新，旧分析已失效；重新完成收录时才按授权整理。", color = MaterialTheme.colorScheme.tertiary)
         if (analysis == null) Text(if (note) "例题和作答可一起收进笔记。整理笔记不会推断错因或记录掌握表现。"
             else if (item.work.isBlank()) "补充原始作答或卡点后，才能分析具体错因。" else "已有作答过程，可以进行有依据的分析。")
         else {
@@ -81,9 +82,8 @@ import cn.shishu.study.StudyViewModel
             if (!note || analysis.errors.isNotEmpty()) TextButton({ correction = true }) { Text("修订：这些归因不成立") }
         }
         Row {
-            if (task == null || task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.ai.analyze(item.id) }) { Text("整理 / 重新分析") }
-            if (task?.status == TaskStatus.NEEDS_CONFIRMATION) TextButton({ openReview(item.id, task.id, null) }) { Text("和AI核对待确认结果") }
-            TextButton(tasks) { Text(if (task?.status == TaskStatus.NEEDS_CONFIRMATION) "预览并确认结果" else "查看后台任务") }
+            s.dialogues.find { d -> task!=null && d.sourceTaskId==task.id }?.let { d -> TextButton({go(Place.DIALOGUE,d.id)}){Text("逐项反馈")} }
+            TextButton(tasks) { Text("整理进度") }
         }
         if (s.analyses.any { it.itemId == item.id && it.inputVersion != item.inputVersion })
             TextButton(tasks) { Text("查看历史分析（任务中的原始回应）") }

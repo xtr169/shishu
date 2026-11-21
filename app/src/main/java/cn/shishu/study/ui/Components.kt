@@ -87,8 +87,8 @@ fun ErrorCategory.label() = when(this) { ErrorCategory.CONCEPT -> "概念与条�
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(item.title.ifBlank { "未命名资料" }, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                    Text(item.text.ifBlank { "原图已保存，等待整理题干" }.take(150), maxLines = 3,
+                    Text(IntakeProjector.title(item,projection.children[item.id]), style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                    if(item.text.isNotBlank() && item.title.isNotBlank()) Text(item.text.take(150), maxLines = 3,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (media != null) AsyncImage(File(context.filesDir, "media/${media.file}"), "资料缩略图",
@@ -98,18 +98,8 @@ fun ErrorCategory.label() = when(this) { ErrorCategory.CONCEPT -> "概念与条�
                 SmallTag(item.collection.label, true)
                 row?.points.orEmpty().take(2).forEach { SmallTag(it.name) }
             }
-            val task = projection.tasks[item.id]
-            val analysis = row?.analysis
-            val status = when {
-                item.id in projection.drafts -> "资料已保存 · 待完成收录"
-                task != null && task.status != TaskStatus.COMPLETED -> task.status.label()
-                analysis?.errors?.isEmpty() == true && item.collection == ItemCollection.WRONG -> "补充过程后可分析错因"
-                analysis != null && item.collection == ItemCollection.NOTE -> "笔记已整理"
-                analysis != null -> "已整理 · 错因可核对"
-                item.generated -> "AI 生成 · ${item.verification}"
-                item.needsCheck -> "原图待核验"
-                else -> (row?.state ?: LearningState.UNASSESSED).label()
-            }
+            val status = projection.intakes[item.id]?.summary ?: "正在读取本地资料"
+            if(projection.intakes[item.id]?.receipt?.targets.orEmpty().size>1) SmallTag("原始页")
             Text("${item.source} · $status", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
         }
     }

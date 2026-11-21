@@ -38,8 +38,6 @@ class AiController(private val repo: StudyRepository, val vault: KeyVault, priva
         catch (e: Exception) { notify(safeFailure(e)) }
     }
     fun chat(task: TaskKind, itemId: String?, request: String) = submit(task, itemId, request)
-    fun organize(jobId: String) { repo.state.value.jobs.find { it.id == jobId }?.let { submit(TaskKind.ORGANIZE, it.itemId) } }
-    fun analyze(itemId: String) = submit(TaskKind.ORGANIZE, itemId)
     fun variant(itemId: String) = submit(TaskKind.VARIANT, itemId)
     fun memory(itemId: String) = submit(TaskKind.MEMORY, itemId)
     fun summary(since: Long, count: Int, until: Long = now()) = submit(TaskKind.SUMMARY, null, "$since,$count,$until")

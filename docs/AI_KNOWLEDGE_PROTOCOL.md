@@ -1,12 +1,10 @@
-# AI 知识结构协议 v1（0.6.0 / schema6）
+# AI 知识结构协议：0.7.0 / schema7
 
-## 两个真实入口
+## 收录是唯一自动入口
 
-知识页的「让 AI 整理知识结构」使用独立 KNOWLEDGE 持久任务；单题页可带入当前资料。用户输入中文要求，明确选择至多8份资料/8个节点范围。`KnowledgeRequests.enqueue/context/run/finish` → StudyWorker → Repository → 提案预览/确认/拒绝/继续修订形成闭环。离开页面不取消任务，沿用WorkManager、前台通知、租约、取消/恢复；长HTTP中断后手动重试，系统强停后不能保证自行启动。
+明确「完成收录」且本次有授权 → 稳定回执绑定唯一 `ORGANIZE` → `AnalysisPipeline.request` 校验有效输入/上下文 → `StudyWorker` 落盘原始有效响应 → `IntakeAnalysis` 验证正文，`IntakeDirectory` 用 `KnowledgeChanges.receive/preview/apply` 处理目录。两类决定不代批。正常页面没有通用 AI 整理按钮；「修订此建议」只接受具体的 `previousKnowledgeProposal`，限原资料与节点作用域，明确另发请求可能计费。人工目录操作、拒绝、查看和本地续办不联网。
 
-完成收录且已授权自动分析时，ORGANIZE 经 `AnalysisPipeline.request/apply` 调用同一 `KnowledgeChanges` 引擎。清晰单题的安全新增和资料关联可以自动提交；原有节点更新、移动、类型改变、合并、归档、恢复、方法细分或不确定内容先保存提案。结构确认与题干/错因确认分开。未配置模型/密钥不会发网请求，未授权不会自动分析。明确点击独立整理的发送按钮只授权本次请求，不接受其高影响结果。
-
-普通辅导的工具白名单没有扩张；它不能直接写目录。两个provider协议都通过现有ProviderApi发送专门JSON任务，保持6000秒/524288/max原样传递与明确失败策略；服务端是否接受这些配置没有实测保证。
+`items[i].printedNumber` 为可空的真实印刷号；`bodyConfidence` 仅限 PENDING / SUPPORTED，表示正文可否忠实转录，不能表示学习表现。多题无论信心如何先给候选；仅用户保存的目标成为资料。`items[i].knowledge/methods` 绑定本题的实际节点 ID、同批局部引用或唯一名称（类型相符）。`knowledgeChanges` 描述有来源的结构。一批有危险操作就整批待决定；含绑定未保存目标的旧 LINK 只能先同意待落地。只有作用域、版本及影响一致才能续办。完整封包中单独不合规的目录对象不阻止正文；正文/封包损坏不能假装成功。详见 [流程与取舍](ITERATION_11_FLOW.md)。
 
 ## 初始与迁移
 
@@ -45,10 +43,10 @@ schema1..5升级到6不删除旧节点、资料或尝试。`LegacyPresets`仅保
 
 只有活动具体METHOD参与掌握工程模型v1；领域/专题/概念/方法组不评分、不取子方法平均值。父方法转组保留原UUID、尝试ID/原时间与修订；子方法没有继承分数/H/样本。用户逐条重新归属使用原尝试修订，不产生新强化。改名/移动不制造证据；合并同次尝试去重，不同结果冲突拒绝。结构协议不能建立MethodAttempt或改原时间/权限。关闭记忆不构建个人掌握投影。
 
-Room6沿用records表并增加5→6无删表迁移，RecordCodec持久化revision/提案/历史/归档和关联移除墓碑；备份schema1..6兼容，未知未来版本拒绝。恢复暂停联网任务、关闭自动授权、使待定提案失效。已有本地归档/合并身份不会被旧备份悄悄复活，需明确恢复。默认备份无key；KeyVault及原签名不重置。
+Room7沿用records表，5→6、6→7均为无删表迁移，RecordCodec持久化revision/提案/历史/归档和关联移除墓碑；备份schema1..7兼容，含 `records` 的 `intake` 行 及当次媒体引用，未知未来版本拒绝。恢复暂停联网任务、关闭自动授权、使待定提案失效。已有本地归档/合并身份不会被旧备份悄悄复活，需明确恢复。默认备份无key；KeyVault及原签名不重置。
 
 ## 维护与验证
 
-核心行为在KnowledgeHierarchy/Safety/Role/Storage/Http测试；HTTP测试使用本机MockWebServer，经Worker相同的请求/结果函数覆盖Responses与Chat Completions及自动整理/独立整理。宿主SQLite覆盖实际提交/回滚/重开；这不等于Android Room运行测试。`check_knowledge_architecture.py`只检查接线，`test_knowledge_apk_guards.py`检查资源/序列化器缺失的负向拒绝。实际测试数和命令见ITERATION_08_REPORT与PROGRESS。
+核心行为在KnowledgeHierarchy/Safety/Role/Storage/Http测试；HTTP测试使用本机MockWebServer，经Worker相同的请求/结果函数覆盖Responses与Chat Completions及自动整理/独立整理。宿主SQLite覆盖实际提交/回滚/重开；这不等于Android Room运行测试。`check_knowledge_architecture.py`只检查接线，`test_knowledge_apk_guards.py`检查资源/序列化器缺失的负向拒绝。第十一轮增加了 IntakeFlow、IntakeBodies、IntakeStorage、StudyNav 等测试；本轮命令与计数见 ITERATION_11_REPORT。
 
 没有Android ART/设备/模拟器/instrumentation、真机覆盖升级/Keystore/触控/帧率验收；没有真实模型数学质量、个体学习量表校准或服务端极大输出能力验收。程序校验和模型建议都不是严格数学正确性保证。

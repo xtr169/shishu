@@ -139,7 +139,7 @@ import kotlin.math.*
         Button({ saving = true; vm.captureAction {
             try { vm.repo.confirmCrop(pending.id, spec, false); back() }
             finally { saving = false }
-        } }, Modifier.fillMaxWidth(), enabled = bitmap != null && !saving) { Text("确认裁剪并附加") }
+        } }, Modifier.fillMaxWidth(), enabled = bitmap != null && !saving) { Text("使用此范围") }
         OutlinedButton({ saving = true; vm.captureAction {
             try { vm.repo.confirmCrop(pending.id, spec, true); back() }
             finally { saving = false }

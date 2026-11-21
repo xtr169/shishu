@@ -75,7 +75,7 @@ object AnalysisPipeline {
             segment.problemIndex == 0 && segment.attribution.isNotBlank() && segment.confidence != Confidence.PENDING && error.quote in segment.text &&
             (error.segmentIds.isEmpty() || segment.id in error.segmentIds) }
     }
-    fun apply(s: Snapshot, id: String, lease: String, confirmed: Boolean = false, structureConfirmed: Boolean = false): Snapshot {
+    fun apply(s: Snapshot, id: String, lease: String, confirmed: Boolean = false): Snapshot {
         val t = s.tasks.firstOrNull { it.id == id } ?: return s
         if (!TaskQueue.owns(s, id, lease)) return s
         s.receipts.singleOrNull { it.taskId == id }?.let { return IntakeAnalysis.apply(s, it, t) }
@@ -89,7 +89,7 @@ object AnalysisPipeline {
         if(structure != null) {
             working = KnowledgeChanges.receive(working,t,if(requiresPreview) structure.copy(confidence=Confidence.PENDING) else structure)
             val proposal = working.knowledgeProposals.first { it.taskId == t.id }
-            val approvedStructure = structureConfirmed || confirmed && p.knowledgeChanges == null
+            val approvedStructure = confirmed && p.knowledgeChanges == null
             if(proposal.state != ProposalState.APPLIED) {
                 val impact = KnowledgeChanges.preview(working,proposal)
                 if(p.knowledgeChanges!=null) validateStructureLabels(impact.candidate,original.id,p)
@@ -163,15 +163,6 @@ object AnalysisPipeline {
             changes += KnowledgeChange(KnowledgeOperation.LINK,"本次资料涉及",listOf(item.id),ref=ref,itemId=item.id)
         }
         return changes.takeIf { it.isNotEmpty() }?.let { KnowledgeReply(it,confidence=p.confidence) }
-    }
-    /** Separate user decision: never promotes OCR, error attribution or learning events. */
-    fun confirmStructure(s: Snapshot, proposalId: String): Snapshot {
-        val p = s.knowledgeProposals.first { it.id == proposalId }
-        if(p.state == ProposalState.APPLIED) return s
-        val t = s.tasks.first { it.id == p.taskId }
-        require(t.kind == TaskKind.ORGANIZE && t.status == TaskStatus.NEEDS_CONFIRMATION && TaskQueue.validInput(s,t))
-        val lease = newId()
-        return apply(TaskQueue.update(s,t.copy(status=TaskStatus.RUNNING,lease=lease)),t.id,lease,structureConfirmed=true)
     }
     private fun record(s: Snapshot, original: Item, p: AnalysisProposal, t: StudyTask, confirmed: Boolean): Snapshot {
         var next = s

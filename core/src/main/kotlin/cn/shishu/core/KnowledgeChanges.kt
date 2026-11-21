@@ -23,9 +23,10 @@ import kotlinx.serialization.encodeToString
     val sources: List<KnowledgeSource>, val allowedNodeIds: List<String>, val reply: KnowledgeReply,
     val automatic: Boolean = false, val state: ProposalState = ProposalState.PENDING,
     val createdAt: Long = now(), val decidedAt: Long? = null, val result: String = "等待预览与确认", val previousId: String? = null,
-    val agreedImpact: String? = null,
+    val agreedImpact: String? = null, val awaitsBodyOnly: Boolean = false,
     val cleanupIds: List<String> = emptyList(), // Program-owned local cleanup scope, never accepted from a model reply.
 )
+val KnowledgeProposal.needsDecision get() = state == ProposalState.PENDING && agreedImpact == null && !awaitsBodyOnly
 @Serializable data class KnowledgeRevision(
     val id: String = newId(), val proposalId: String, val time: Long = now(), val revision: Long,
     val before: List<KnowledgePoint>, val after: List<KnowledgePoint>, val itemCount: Int, val attemptCount: Int,
@@ -33,6 +34,7 @@ import kotlinx.serialization.encodeToString
 )
 data class KnowledgeImpact(val before: List<KnowledgePoint>, val after: List<KnowledgePoint>, val itemIds: Set<String>,
     val attemptIds: Set<String>, val safe: Boolean, val warnings: List<String>, val candidate: Snapshot)
+fun KnowledgeImpact.signature() = Dialogues.stable(listOf(before.sortedBy { it.id }, after.sortedBy { it.id }, itemIds.sorted(), attemptIds.sorted(), safe, warnings).toString())
 
 object CatalogState {
     fun changed(before: Snapshot, candidate: Snapshot): Snapshot {

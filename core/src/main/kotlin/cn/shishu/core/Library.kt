@@ -2,8 +2,9 @@ package cn.shishu.core
 
 import java.text.Normalizer
 import java.util.Locale
+import kotlinx.serialization.Serializable
 
-data class SearchFilter(
+@Serializable data class SearchFilter(
     val query: String = "", val knowledge: String = "", val method: String = "", val source: String = "",
     val reason: String = "", val state: LearningState? = null, val since: Long = 0, val until: Long = Long.MAX_VALUE,
     val kind: ItemKind? = null, val collection: ItemCollection? = null,

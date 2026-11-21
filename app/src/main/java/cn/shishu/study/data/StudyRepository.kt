@@ -73,6 +73,13 @@ class StudyRepository(val context: Context) {
         return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
     suspend fun refreshTasks() = change { it }
+    suspend fun authorizeDispatch(id:String, lease:String, expected:Provider, credential:String) = change { current ->
+        val task=current.tasks.single { it.id==id };val provider=current.provider(task.kind)
+        require(provider==expected && configured(current,task.kind) && KeyVault(context).get(provider.id)==credential && online()) { "模型配置、网络或密钥已变化，未发送" }
+        require(ImageInputs.sources(current,requireNotNull(task.itemId)).isEmpty() || provider.vision) { "配置不支持图片" }
+        RequestPolicy.requestMillis(provider)
+        TaskQueue.markDispatch(current,id,lease)
+    }
     private suspend fun persist(s: Snapshot) {
         val next = encoder.encode(s).map { StoredRecord(it.type, it.id, it.owner, it.payload) }.associateBy { it.type to it.id }
         db.withTransaction {

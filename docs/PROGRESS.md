@@ -375,3 +375,5 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 切片 3：稳定目标正文可原子批存、跳过，保存返回真实 ID。`impl-03-test.log` 定向 23 项，新增两项通过；旧核对测试 4 项用非正文隐式建子题，被新保护正确拒绝。将其前置改为显式保存正文，保留全部证据断言，待全量复跑。后续接入同一响应的目录事务。
 - 切片 4：完成收录是唯一自动建任务事件；当次有效响应落盘，正文命令与有界目录批分别判定。合成环回 HTTP 验证两题两请求、单页一次、先收正文/先同意或拒绝目录、过期拒写、无配置/离线和送达不明。JDK17 `tools/build.sh --offline :core:test`：40 类 290 项，零失败/错误/跳过（`impl-04-flow.log`）；含上一片 4 个旧证据用例。尚未完成 UI/设备验证。
 - 切片 5：`StudyNavState` 驱动根抽屉、详情栈、通知与收录保护；系统选图回调绑定会话和持久一次性标识。后退只退草稿，空白取消不留卡。`impl-05-nav.log` 中 `:core:test --tests '*StudyNavTest'` 3 项通过（导航/导入状态机，不是真机）。下一步验收日常页面接线。
+- 切片 6：首页、题库、详情、回执、知识、进度接同一投影；题库筛选及滚动锚点纳入可序列化的实际导航。普通收录没有通用 AI 目录按钮；来源可双向查，部分结果能原路重开，手动调整/已有建议修订仍在。历史节点只读，可明确预览恢复。收录正文置信与学习判断解耦。补了 SQLite 故障注入/并发、ZIP 附件与恢复排除、目录安全等待不催批准、导航恢复。四条学生路径、点击数口径与兼容取舍见 `ITERATION_11_FLOW.md`。
+- 切片 6 验证：`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64 tools/build.sh --offline :app:compileDebugKotlin :core:test`，`impl-06-location.log` 成功；JUnit XML 实计 42 类、302 项、0 失败/错误/跳过。中间 `impl-06-body-confidence.log` 曾因一个 JUnit 测试方法返回非 void 而失败，已修正并全量复跑。五个 `check_*_architecture.py` 及源码隐私扫描通过；360dp、1.5 倍字体、浅/深/少动效预览已编译，不是渲染或手机点测。末尾移除一个编译器指出的恒真判断，待下一片完整构建复验。

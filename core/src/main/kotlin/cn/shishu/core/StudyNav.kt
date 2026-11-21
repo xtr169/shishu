@@ -10,10 +10,15 @@ import kotlinx.serialization.Serializable
 }
 @Serializable data class Address(val place: Place, val id: String? = null)
 @Serializable data class ImportTicket(val token: String, val session: String, val itemId: String, val camera: Boolean, val fromEditor: Boolean)
+@Serializable data class LibraryLocation(val criteria: SearchFilter = SearchFilter(), val days: Int = 0, val first: Int = 0, val offset: Int = 0) {
+    fun search(time: Long) = if(days==0) criteria else criteria.copy(since=time-days*86_400_000L)
+}
 @Serializable data class StudyNavState(val root: Place = Place.HOME, val stack: List<Address> = emptyList(), val drawer: Boolean = false,
-    val ticket: ImportTicket? = null, val notices: List<String> = emptyList(), val deferred: Boolean = false) {
+    val ticket: ImportTicket? = null, val notices: List<String> = emptyList(), val deferred: Boolean = false, val library: LibraryLocation = LibraryLocation()) {
     val current get() = stack.lastOrNull() ?: Address(root)
     val protected get() = current.place in setOf(Place.CAPTURE, Place.CROP) || ticket != null
+    fun search(criteria: SearchFilter, days: Int): StudyNavState = if(current.place!=Place.LIBRARY || criteria==library.criteria && days==library.days) this else copy(library=LibraryLocation(criteria,days))
+    fun anchor(criteria: SearchFilter, days: Int, first: Int, offset: Int): StudyNavState = if(current.place!=Place.LIBRARY || criteria!=library.criteria || days!=library.days) this else copy(library=library.copy(first=first,offset=offset))
     fun menu(open: Boolean) = copy(drawer = open && stack.isEmpty() && !protected)
     fun select(place: Place) = if (protected || place !in Place.roots) this else copy(root = place, stack = emptyList(), drawer = false)
     fun push(place: Place, id: String? = null): StudyNavState {

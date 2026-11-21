@@ -92,4 +92,43 @@ class IntakeFlowTest {
             assertEquals(1,server.requestCount); assertTrue(result.item(local.items.single().id).currentIntakeId!=null);assertEquals(1,result.tasks.size)
         }
     }
+
+    @Test fun onlyAnAuthorizedNeverSentReceiptStartsWhenConfigAndNetworkReturn() = runBlocking {
+        MockWebServer().use { server ->
+            val enabled=base(server); val local=completeIntake(enabled.copy(preferences=Preferences()),Item(text="只在本机的笔记",kind=ItemKind.NOTE))
+            val waiting=completeIntake(local.copy(preferences=enabled.preferences),Item(text="已授权的笔记",kind=ItemKind.NOTE,collection=ItemCollection.NOTE),false,false)
+            val task=waiting.tasks.single();assertEquals(TaskStatus.WAITING_CONFIG,task.status);assertEquals(0,server.requestCount)
+            val offline=TaskQueue.reconcile(waiting,waiting,{true},false);assertEquals(TaskStatus.WAITING_NETWORK,offline.tasks.single().status)
+            assertTrue(IntakeProjector.all(offline).getValue(requireNotNull(task.itemId)).summary.contains("尚未发送"));assertEquals(0,server.requestCount)
+            val result=receive(TaskQueue.reconcile(offline,offline),server,"""{"items":[{"title":"","text":"笔记"}],"confidence":"SUPPORTED"}""")
+            assertEquals(1,server.requestCount);assertNull(result.receipts.first().taskId);assertEquals("只在本机的笔记",result.item(local.items.single().id).text)
+            assertTrue(result.events.isEmpty() && result.methodAttempts.isEmpty());assertEquals(1,result.tasks.size)
+        }
+    }
+
+    @Test fun uncertainPerformanceDoesNotBlockClearBodyOrTurnIntoEvidence() = runBlocking {
+        MockWebServer().use { server ->
+            val raw="""{"items":[{"title":"","text":"求函数值","bodyConfidence":"SUPPORTED"}],"confidence":"PENDING","errors":[{"knowledge":"函数","category":"READING","quote":"看不清","explanation":"作答归属未知"}]}"""
+            val saved=receive(completeIntake(base(server),Item(title="合成课堂页")),server,raw)
+            assertEquals(BodyState.SAVED,saved.receipts.single().targets.single().body);assertEquals("求函数值",saved.items.single().text)
+            assertTrue(saved.events.isEmpty() && saved.methodAttempts.isEmpty())
+            assertThrows(IllegalArgumentException::class.java){IntakeAnalysis.decode(raw.replace("SUPPORTED","CONFIRMED"))}
+            assertEquals(1,server.requestCount)
+        }
+    }
+
+    @Test fun safeLegacyLinkWaitsForItsOwnBodyWithoutAskingForApproval() = runBlocking {
+        MockWebServer().use { server ->
+            val source=Item(title="合成原页");val point=KnowledgePoint(name="一次函数");val src=listOf(source.id)
+            val parts=listOf(OrganizedItem("","合成条件甲",knowledge=listOf(point.id)),OrganizedItem("","合成条件乙"))
+            val reply=KnowledgeReply(listOf(KnowledgeChange(KnowledgeOperation.LINK,"第一处题干",src,ref=point.id,itemId=source.id)),confidence=Confidence.SUPPORTED)
+            val waiting=receive(completeIntake(base(server).copy(knowledgePoints=listOf(point)),source),server,codec.encodeToString(AnalysisProposal(parts,knowledgeChanges=reply)))
+            val proposal=waiting.knowledgeProposals.single();val receipt=waiting.receipts.single();val first=receipt.targets.first()
+            assertTrue(proposal.awaitsBodyOnly);assertFalse(proposal.needsDecision);assertTrue(waiting.knowledgeLinks.isEmpty())
+            val saved=IntakeBodies.saveBodies(waiting,receipt.id,1,setOf(first.itemId),newId()).snapshot
+            assertThrows(IllegalArgumentException::class.java){KnowledgeActions.accept(saved,proposal.id,"stale-impact")}
+            val settled=IntakeDirectory.continueLocal(saved,receipt.id);Validation.snapshot(settled)
+            assertEquals(ProposalState.APPLIED,settled.knowledgeProposals.single().state);assertEquals(listOf(first.itemId),Knowledge.linked(settled,point.id).map { it.id });assertEquals(1,server.requestCount)
+        }
+    }
 }

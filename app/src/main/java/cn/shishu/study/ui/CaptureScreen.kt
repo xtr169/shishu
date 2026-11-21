@@ -28,41 +28,11 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
     var correcting by remember { mutableStateOf<ItemMedia?>(null) }
     var removing by remember { mutableStateOf<ItemMedia?>(null) }
     var dropping by remember { mutableStateOf<PendingImage?>(null) }
-    LaunchedEffect(itemId) { if (vm.draft.value?.id != itemId) vm.beginCapture(itemId) {} }
-    LazyPage {
+    Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) { LazyPage {
         block("capture-info") {
             Text("收好资料，再开始整理", style = MaterialTheme.typography.headlineSmall)
-            Text("文字和原图自动保存本机。离开收录页或点击完成后，才按你的授权整理。相机、相册、锁屏和旋转不会结束收录。", style = MaterialTheme.typography.bodySmall)
+            Text("返回保留草稿；只有点下保存，才按这次的授权整理。", style = MaterialTheme.typography.bodySmall)
             if (pending.isNotEmpty()) Text("${pending.size} 张待处理图片；全部确认后才能整理", color = MaterialTheme.colorScheme.tertiary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(camera) { Text("拍照追加") }; OutlinedButton(pick) { Text("相册追加") }
-            }
-        }
-        block("text") {
-            Choices(ItemCollection.entries, item.collection, ItemCollection::label) { collection ->
-                vm.editDraft(Captures.classify(item, collection))
-            }
-            Field(item.title, "标题", { vm.editDraft(item.copy(title = it)) })
-            Field(item.text, "题干 / 笔记正文", { vm.editDraft(item.copy(text = it)) }, 4)
-            Field(item.work, "我的原始作答过程", { vm.editDraft(item.copy(work = it)) }, 3)
-            Field(item.annotation, "批注 / 教师订正（不作为学生错误）", { vm.editDraft(item.copy(annotation = it)) }, 2)
-            ExpandSection("更多信息", "知识 / 方法 / 来源 / 人工核验") {
-                var knowledge by remember(item.id) { mutableStateOf(item.knowledge.joinToString("，")) }
-                var method by remember(item.id) { mutableStateOf(item.methods.joinToString("，")) }
-                Field(knowledge, "知识点，逗号分隔", { knowledge = it; vm.editDraft(item.copy(knowledge = tags(it))) })
-                Field(method, "方法，逗号分隔", { method = it; vm.editDraft(item.copy(methods = tags(it))) })
-                Text("资料来源")
-                Choices(Captures.sources, item.source) { vm.editDraft(item.copy(source = it)) }
-                Text("收录原因")
-                Choices(Captures.reasons, item.reason) { vm.editDraft(item.copy(reason = it)) }
-                Text("关联题目 / 笔记")
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                    items(index.sortedRows.filter { it.item.id != itemId }, key = { it.item.id }, contentType = { "related" }) { row ->
-                        Row { Checkbox(row.item.id in item.relatedIds, { checked -> vm.editDraft(item.copy(relatedIds = if (checked) (item.relatedIds + row.item.id).distinct().take(200) else item.relatedIds - row.item.id)) }); Text(row.item.title, Modifier.padding(top = 12.dp)) }
-                    }
-                }
-                Row { Checkbox(!item.needsCheck, { vm.editDraft(item.copy(needsCheck = !it)) }); Text("已对照原图核验题干", Modifier.padding(top = 12.dp)) }
-            }
         }
         items(pending, key = { "pending:${it.id}" }, contentType = { "pending-image" }) { p ->
             SheetCard(if (p.replacing) "重新裁剪 · 原图保留" else "待确认的新图片") {
@@ -81,7 +51,7 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
             SheetCard("图片 ${links.indexOf(link) + 1} · ${link.role.label()}") {
                 val displayed = link.effectiveMediaId ?: link.mediaId
                 index.media[displayed]?.let { media -> AsyncImage(File(vm.repo.mediaDir, media.file), "当前识别范围", Modifier.fillMaxWidth().height(210.dp)) }
-                Text(when(link.choice) { ImageChoice.UNCONFIRMED -> "尚未确认范围，不会联网。旧版图片也请先确认。"; ImageChoice.CROPPED -> "只发送已确认的裁剪图 · v${link.cropVersion}"; ImageChoice.WHOLE -> "你已明确选择整图 · v${link.cropVersion}" }, style = MaterialTheme.typography.bodySmall)
+                Text(when(link.choice) { ImageChoice.UNCONFIRMED -> "尚未确认范围，不会联网。旧版图片也请先确认。"; ImageChoice.CROPPED -> "只发送已确认的裁剪范围"; ImageChoice.WHOLE -> "你已明确选择整张图片" }, style = MaterialTheme.typography.bodySmall)
                 Choices(MediaRole.entries.map { it.label() }, link.role.label()) { label -> vm.captureAction {
                     vm.repo.change { Captures.correct(it, itemId, link.mediaId, MediaRole.entries.first { role -> role.label() == label }, link.segments, confirmSegments = false) }
                 } }
@@ -104,11 +74,46 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
                 }
             }
         }
-        block("finish") {
-            if (links.size > ImageInputs.MAX_IMAGES) Text("已保存${links.size}张；单次联网上限8张。请明确拆分，应用不会偷偷省略图片。", color = MaterialTheme.colorScheme.error)
-            Button(finish, Modifier.fillMaxWidth()) { Text("完成收录") }
-            Text("默认不展示答案。只有题干时不会虚构具体错因；图片角色识别仍需核对。", style = MaterialTheme.typography.bodySmall)
+        block("text") {
+            Choices(ItemCollection.entries, item.collection, ItemCollection::label) { collection ->
+                vm.editDraft(Captures.classify(item, collection))
+            }
+
+            Field(item.text, "题干 / 笔记正文", { vm.editDraft(item.copy(text = it)) }, 4)
+            ExpandSection("标题、作答与批注") {
+            Field(item.title,"标题（选填）",{vm.editDraft(item.copy(title=it))})
+            Field(item.work, "我的原始作答过程", { vm.editDraft(item.copy(work = it)) }, 3)
+            Field(item.annotation, "批注 / 教师订正（不作为学生错误）", { vm.editDraft(item.copy(annotation = it)) }, 2)
+            }
+            ExpandSection("更多信息", "知识 / 方法 / 来源 / 人工核验") {
+                var knowledge by remember(item.id) { mutableStateOf(item.knowledge.joinToString("，")) }
+                var method by remember(item.id) { mutableStateOf(item.methods.joinToString("，")) }
+                Field(knowledge, "知识点，逗号分隔", { knowledge = it; vm.editDraft(item.copy(knowledge = tags(it))) })
+                Field(method, "方法，逗号分隔", { method = it; vm.editDraft(item.copy(methods = tags(it))) })
+                Text("资料来源")
+                Choices(Captures.sources, item.source) { vm.editDraft(item.copy(source = it)) }
+                Text("收录原因")
+                Choices(Captures.reasons, item.reason) { vm.editDraft(item.copy(reason = it)) }
+                Text("关联题目 / 笔记")
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    items(index.sortedRows.filter { it.item.id != itemId }, key = { it.item.id }, contentType = { "related" }) { row ->
+                        Row { Checkbox(row.item.id in item.relatedIds, { checked -> vm.editDraft(item.copy(relatedIds = if (checked) (item.relatedIds + row.item.id).distinct().take(200) else item.relatedIds - row.item.id)) }); Text(row.item.title, Modifier.padding(top = 12.dp)) }
+                    }
+                }
+                Row { Checkbox(!item.needsCheck, { vm.editDraft(item.copy(needsCheck = !it)) }); Text("已对照原图核验题干", Modifier.padding(top = 12.dp)) }
+            }
         }
+        block("append") { OutlinedButton(pick,Modifier.fillMaxWidth()){Text("从相册追加图片")}; TextButton(camera){Text("再拍一张")} }
+    } }
+        Surface(tonalElevation=3.dp) { Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
+            if (links.size > ImageInputs.MAX_IMAGES) Text("已保存${links.size}张；单次联网上限8张。请明确拆分，应用不会偷偷省略图片。", color = MaterialTheme.colorScheme.error)
+            Text(if(s.preferences.autoAnalysis && s.preferences.autoConsent) "完成后按已有授权整理有效输入" else "本次只存本机，不联网")
+            val next=pending.firstOrNull { it.state==PendingImageState.CROP }
+            val old=links.firstOrNull { it.choice==ImageChoice.UNCONFIRMED && pending.none { p->p.originalMediaId==it.mediaId } }
+            if(next!=null) Button({crop(next.id)},Modifier.fillMaxWidth()){Text("确认剩余 ${pending.size} 张的范围")}
+            else if(old!=null) Button({vm.captureAction { vm.repo.change { Captures.recrop(it,itemId,old.mediaId) };crop(vm.state.value.pendingImages.first { it.itemId==itemId && it.originalMediaId==old.mediaId }.id) }},Modifier.fillMaxWidth()){Text("确认旧图的识别范围")}
+            else Button(finish, Modifier.fillMaxWidth(),enabled=pending.isEmpty()) { Text(if(item.kind==ItemKind.NOTE) "保存笔记" else "完成收录") }
+        } }
     }
     removing?.let { link -> Confirm("移除这张图片？", "从本题输入移除，旧分析失效；原图及历史证据仍保留，清理未引用附件另需确认。", { removing = null }) {
         vm.captureAction { vm.repo.change { it.copy(links = it.links.filterNot { l -> l.itemId == itemId && l.mediaId == link.mediaId },

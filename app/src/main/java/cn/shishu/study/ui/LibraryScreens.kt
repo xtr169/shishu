@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,48 +30,45 @@ fun dateLabel(time: Long): String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:m
 fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(20)
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun LibraryScreen(s: Snapshot, open: (String) -> Unit, add: () -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var knowledge by rememberSaveable { mutableStateOf("") }
-    var method by rememberSaveable { mutableStateOf("") }
-    var source by rememberSaveable { mutableStateOf("") }
-    var reason by rememberSaveable { mutableStateOf("") }
-    var stateLabel by rememberSaveable { mutableStateOf("全部") }
-    var days by rememberSaveable { mutableIntStateOf(0) }
-    var collection by rememberSaveable { mutableStateOf<ItemCollection?>(null) }
+@Composable fun LibraryScreen(s: Snapshot, location: LibraryLocation, search: (SearchFilter,Int)->Unit, anchor: (SearchFilter,Int,Int,Int)->Unit, open: (String) -> Unit, add: () -> Unit) {
+    val criteria=location.criteria;val days=location.days
     var filter by rememberSaveable { mutableStateOf(false) }
     val index = LocalLibrary.current.index
-    val results = backgroundValue(emptyList<ItemRow>(), index, query, knowledge, method, source, reason, stateLabel, days, collection) {
-        index.search(SearchFilter(query, knowledge, method, source, reason, LearningState.entries.find { it.label() == stateLabel },
-            since = if (days == 0) 0 else now() - days * 86_400_000L, collection = collection))
-    }
+    val results = key(index,criteria,days){backgroundValue<List<ItemRow>?>(null,index,criteria,days){index.search(location.search(now()))}}
+    val position=remember(criteria,days){LazyListState(location.first,location.offset)}
+    val saveAnchor by rememberUpdatedState(anchor)
+    LaunchedEffect(position,results) { if(!results.isNullOrEmpty()) snapshotFlow {
+        if(position.layoutInfo.totalItemsCount>0 && !position.isScrollInProgress) position.firstVisibleItemIndex to position.firstVisibleItemScrollOffset else null
+    }.collect { saved -> saved?.let { saveAnchor(criteria,days,it.first,it.second) } } }
     Column(Modifier.padding(horizontal = 20.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索题干、知识或笔记") },
+        OutlinedTextField(criteria.query, { search(criteria.copy(query=it),days) }, Modifier.fillMaxWidth(), placeholder = { Text("搜索题干、知识或笔记") },
             leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = MaterialTheme.shapes.large, singleLine = true)
-        Choices(listOf(null) + ItemCollection.entries, collection, { it?.label ?: "全部" }) { collection = it }
+        Choices(listOf(null) + ItemCollection.entries, criteria.collection, { it?.label ?: "全部" }) { search(criteria.copy(collection=it),days) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            OutlinedButton({ filter = true }) { Text("组合筛选 · ${results.size} 条") }
+            OutlinedButton({ filter = true }) { Text("组合筛选 · ${results?.size ?: "…"} 条") }
             Button(add) { Text("新建资料") }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
-            if (results.isEmpty()) item { EmptyState("暂无匹配资料", "试试更短的关键词，或清除筛选。中文可直接连续输入。") }
-            items(results, key = { it.item.id }, contentType = { "item" }) { row -> ItemCard(row.item) { open(row.item.id) } }
+        if(results==null || index.items.isEmpty() && s.items.isNotEmpty()) Text("正在读取本地索引…")
+        else LazyColumn(state=position,verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+            if(index.sortedRows.isEmpty()) item { SheetCard("题库还是空的"){Text("拍一道题，或先记下课堂笔记。");TextButton(add){Text("收录第一份资料")}} }
+            else if(results.isEmpty()) item {SheetCard("没有匹配的资料"){TextButton({search(SearchFilter(),0)}){Text("清除筛选")}}}
+            items(results.orEmpty(), key = { it.item.id }, contentType = { "item" }) { row -> ItemCard(row.item) { open(row.item.id) } }
         }
     }
     if (filter) ModalBottomSheet(onDismissRequest = { filter = false }) {
         Page {
             Text("组合筛选", style = MaterialTheme.typography.titleLarge)
-            Field(knowledge, "知识点", { knowledge = it }); Field(method, "方法", { method = it })
+            Field(criteria.knowledge, "知识点", { search(criteria.copy(knowledge=it),days) }); Field(criteria.method, "方法", { search(criteria.copy(method=it),days) })
             Text("资料来源")
-            Choices(listOf("全部") + Captures.sources, source.ifBlank { "全部" }) { source = if (it == "全部") "" else it }
+            Choices(listOf("全部") + Captures.sources, criteria.source.ifBlank { "全部" }) { search(criteria.copy(source=if(it=="全部") "" else it),days) }
             Text("收录原因")
-            Choices(listOf("全部") + Captures.reasons, reason.ifBlank { "全部" }) { reason = if (it == "全部") "" else it }
-            Choices(listOf("全部") + LearningState.entries.map { it.label() }, stateLabel) { stateLabel = it }
+            Choices(listOf("全部") + Captures.reasons, criteria.reason.ifBlank { "全部" }) { search(criteria.copy(reason=if(it=="全部") "" else it),days) }
+            Choices(listOf(null)+LearningState.entries,criteria.state,{it?.label() ?: "全部"}){search(criteria.copy(state=it),days)}
             Choices(listOf("全部日期", "近 7 天", "近 30 天"), when(days) { 7 -> "近 7 天"; 30 -> "近 30 天"; else -> "全部日期" }) {
-                days = when(it) { "近 7 天" -> 7; "近 30 天" -> 30; else -> 0 }
+                search(criteria,when(it) { "近 7 天" -> 7; "近 30 天" -> 30; else -> 0 })
             }
             Button({ filter = false }, Modifier.fillMaxWidth()) { Text("查看结果") }
-            TextButton({ query = ""; collection = null; knowledge = ""; method = ""; source = ""; reason = ""; stateLabel = "全部"; days = 0 }) { Text("清除全部筛选") }
+            TextButton({ search(SearchFilter(),0) }) { Text("清除全部筛选") }
         }
     }
 }
@@ -92,7 +90,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) { LazyPage {
             block("heading") {
-            Text(item.title.ifBlank { "学习资料" }, style = MaterialTheme.typography.headlineSmall)
+            Text(IntakeProjector.title(item,LocalLibrary.current.children[item.id]), style = MaterialTheme.typography.headlineSmall)
             Text("${item.collection.label} · 来源：${item.source} · 原因：${item.reason} · ${dateLabel(item.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             if (item.archived) Text("保留的原始来源 · 已归档", style = MaterialTheme.typography.bodySmall)
             Choices(listOf(bodyTab, "我的过程", analysisTab, "学习记录"), tab) { tab = it }
@@ -100,9 +98,9 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
             when(tab) {
                 bodyTab -> {
                     block("body") {
-                    if (item.needsCheck) SmallTag("待核验 · 请对照原图")
+                    if (item.needsCheck && item.currentIntakeId==null && item.sourceProblemIndex==null) SmallTag("待核验 · 请对照原图")
                     if (item.uncertainty.isNotBlank()) Text(item.uncertainty, style = MaterialTheme.typography.bodySmall)
-                    SheetCard(if (note || item.kind == ItemKind.NOTE) "笔记正文" else "题干") { MathText(item.text.ifBlank { "原图已保存，等待整理。" }) }
+                    if(item.text.isNotBlank()) SheetCard(if (note || item.kind == ItemKind.NOTE) "笔记正文" else "题干") { MathText(item.text) }
                     }
                     items(itemLinks, key = { it.mediaId + it.role }, contentType = { "media" }) { link ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,14 +108,19 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                             AsyncImage(index.media[link.effectiveMediaId ?: link.mediaId]?.let { java.io.File(vm.repo.mediaDir, it.file) }, "原图，点击放大", Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 320.dp))
                             Text("${link.role.label()} · 点击放大", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton(edit) { Text("编辑 / 校正角色 / 重新裁剪") }
+
                     }
                     }
-                    block("methods") { MethodPanel(vm,s,item,topic) }
+                    block("receipt") { IntakeSummary(s,item,edit,open) }
                     block("details") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(edit) { Text(if (note) "编辑笔记" else "编辑题干") }; TextButton(pick) { Text("追加图片") }; TextButton(camera) { Text("拍照追加") } }
+                    TextButton(edit) { Text(if (note) "编辑笔记" else "编辑资料") }
                     if (index.rows[item.id]?.points.orEmpty().isNotEmpty()) SheetCard("涉及的知识") {
                         index.rows[item.id]?.points.orEmpty().forEach { p -> TextButton({ topic(p.id) }) { Text("${p.name} →") } }
+                    }
+                    ExpandSection("需要辅导时", "提示、完整讲解或继续讨论") {
+                        TextButton({vm.ai.chat(TaskKind.HINT,item.id,"只给一点提示");chat()}){Text("一点提示")}
+                        TextButton({vm.ai.chat(TaskKind.EXPLAIN,item.id,"请完整讲解");chat()}){Text("完整讲解")}
+                        TextButton(chat){Text("继续讨论")}
                     }
                     if (item.generated) SheetCard("AI 生成 · ${item.verification}") {
                         Text(item.trainingGoal)
@@ -127,7 +130,8 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                         }
                         if (item.verification != "用户已核验") TextButton({ vm.action { vm.repo.change { it.saveItem(item.copy(verification = "用户已核验")) } } }) { Text("我已核验，可加入复习") }
                     }
-                    ExpandSection("资料关系与管理", "来源 / 关联 / 拆并 / 删除") {
+                    ExpandSection("资料关系与管理", "追加图片 / 来源 / 拆并 / 删除") {
+                        TextButton(pick) { Text("从相册追加图片") };TextButton(camera) { Text("拍照追加") }
                         if (item.originalText.isNotBlank() && item.originalText != item.text) MathText("原始输入：\n${item.originalText}")
                         item.sourceIds.forEach { id -> TextButton({ open(id) }) { Text("原始来源：${s.item(id).title}") } }
                         (item.relatedIds + s.items.filter { item.id in it.relatedIds }.map { it.id }).distinct().forEach { id -> TextButton({ open(id) }) { Text("关联：${s.item(id).title}") } }
@@ -151,13 +155,6 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                 }
             }
         } }
-        Surface(tonalElevation = 2.dp) {
-            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton({ vm.ai.chat(TaskKind.HINT, item.id, "只给一点提示"); chat() }) { Text("一点提示") }
-                TextButton({ vm.ai.chat(TaskKind.EXPLAIN, item.id, "请完整讲解"); chat() }) { Text("完整讲解") }
-                TextButton(chat) { Text("继续讨论 →") }
-            }
-        }
     }
     if (deleting) Confirm("删除资料？", "将删除此条目和相关讨论、学习事件及记忆。拆并来源若仍被引用会受到保护。", { deleting = false }) {
         vm.action { vm.repo.change { it.deleteItem(item.id) }; deleting = false; deleted() }

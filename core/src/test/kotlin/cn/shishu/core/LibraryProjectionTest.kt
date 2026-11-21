@@ -30,9 +30,9 @@ class LibraryProjectionTest {
         assertEquals(1, projector.builds)
     }
     @Test fun taskStatusUpdatesBadgeWithoutRebuildingLibrary() {
-        val s = library(2); val p = LibraryProjector(); val first = p.update(s)
-        val second = p.update(s.copy(tasks = listOf(StudyTask(itemId = s.items[0].id, kind = TaskKind.ORGANIZE, status = TaskStatus.RUNNING))))
-        assertSame(first.index, second.index); assertEquals(TaskStatus.RUNNING, second.tasks[s.items[0].id]?.status)
+        val s = completeIntake(Snapshot(preferences=Preferences(autoAnalysis=true,autoConsent=true)),Item(text="当前资料")); val p = LibraryProjector(); val first = p.update(s)
+        val second = p.update(TaskQueue.claim(s,s.tasks.single().id,"worker"))
+        assertSame(first.index, second.index); assertTrue(second.intakes.getValue(s.items.single().id).summary.contains("正在识别"))
         assertEquals(1, p.builds)
     }
     @Test fun editsDeletionsAndKnowledgeRenamesInvalidate() {

@@ -15,15 +15,17 @@ object IntakeAnalysis {
     }
 
     fun apply(s: Snapshot, receipt: IntakeReceipt, task: StudyTask): Snapshot {
+        if(receipt.targets.isNotEmpty()) return IntakeBodies.settle(s,receipt)
         val (parsed, issue) = decode(task.artifact); val proposal = AnalysisPipeline.sourced(s, receipt.sourceId, parsed)
         var next = IntakeBodies.bind(s, receipt, proposal)
         val bound = next.receipts.single { it.id == receipt.id }
         val single = proposal.items.singleOrNull()
-        if (single != null && single.uncertainty.isBlank() && proposal.confidence == Confidence.SUPPORTED &&
+        if (single != null && single.uncertainty.isBlank() && (single.bodyConfidence ?: proposal.confidence) == Confidence.SUPPORTED &&
             proposal.segments.none { it.role in setOf(MediaRole.QUESTION, MediaRole.NOTE, MediaRole.UNKNOWN) && (it.role == MediaRole.UNKNOWN || it.confidence == Confidence.PENDING) }) {
             next = IntakeBodies.transcribe(next, bound, next.dialogues.single { it.sourceTaskId == task.id })
         }
         fun note(message: String) = Intakes.put(next, next.receipts.single { it.id == receipt.id }.copy(directoryNote = message))
+        if (!receipt.directoryAllowed) return note("恢复的资料只读回原结果，不自动写入目录")
         if (issue.isNotEmpty()) return note(issue)
         if (task.catalogRevision != s.catalogRevision || task.contextEpoch != s.preferences.contextEpoch) return note("目录或授权上下文已改变，旧建议未写入")
         return try { IntakeDirectory.prepare(next, receipt.id, proposal) } catch (failure: IllegalArgumentException) {
@@ -73,7 +75,7 @@ object IntakeDirectory {
                 }
             }
         }
-        if (targets.size == 1 && targets.single().body == BodyState.SAVED) targets.single().nodeIds.forEach { id ->
+        if (targets.size == 1 && (targets.single().body == BodyState.SAVED || s.knowledgeLinks.any { it.itemId==receipt.sourceId && !it.active && it.userEdited } || s.methodLinks.any { it.itemId==receipt.sourceId && !it.active && it.userEdited })) targets.single().nodeIds.forEach { id ->
             val ref = nodes.single { it.id == id }.ref
             if (changes.none { it.operation == KnowledgeOperation.LINK && it.ref == ref && it.itemId == receipt.sourceId })
                 changes += KnowledgeChange(KnowledgeOperation.LINK, "该题明确涉及", sources, ref = ref, itemId = receipt.sourceId)
@@ -83,20 +85,23 @@ object IntakeDirectory {
             val reply = declared?.copy(changes = changes) ?: KnowledgeReply(changes, confidence = analysis.confidence)
             next = KnowledgeChanges.receive(next, task, reply)
             val proposal = next.knowledgeProposals.single { it.id == primary }
-            if (KnowledgeChanges.preview(next, proposal).safe && !waiting(next, proposal)) next = apply(next, proposal, false)
+            if (KnowledgeChanges.preview(next, proposal).safe) {
+                next = if (waiting(next, proposal)) next.copy(knowledgeProposals=next.knowledgeProposals.map { if(it.id==proposal.id) it.copy(awaitsBodyOnly=true,result="相应题保存后自动关联，不需批准") else it }) else apply(next, proposal, false)
+            }
         }
         return continueLocal(next, receipt.id)
     }
 
     fun waiting(s: Snapshot, proposal: KnowledgeProposal): Boolean {
-        val receipt = s.receipts.singleOrNull { it.taskId == proposal.taskId } ?: return false
+        val receipt = s.receipts.singleOrNull { proposal.taskId != null && it.taskId == proposal.taskId } ?: return false
         return proposal.reply.changes.filter { it.operation == KnowledgeOperation.LINK }.any { change ->
             receipt.targets.any { it.itemId == change.itemId && it.body != BodyState.SAVED }
         }
     }
 
     internal fun apply(s: Snapshot, proposal: KnowledgeProposal, confirmed: Boolean): Snapshot {
-        val receipt = s.receipts.singleOrNull { it.taskId == proposal.taskId } ?: return KnowledgeChanges.apply(s, proposal.id, confirmed)
+        val receipt = s.receipts.singleOrNull { proposal.taskId != null && it.taskId == proposal.taskId } ?: return KnowledgeChanges.apply(s, proposal.id, confirmed)
+        require(proposal.state==ProposalState.PENDING && receipt.directoryAllowed) { "旧目录决定不可再应用" }
         val impact = KnowledgeChanges.preview(s, proposal)
         if (waiting(s, proposal)) {
             require(confirmed)
@@ -104,8 +109,6 @@ object IntakeDirectory {
         }
         return rebind(s, KnowledgeChanges.apply(s, proposal.id, confirmed), receipt)
     }
-
-    private fun KnowledgeImpact.signature() = Dialogues.stable(listOf(before.sortedBy { it.id }, after.sortedBy { it.id }, itemIds.sorted(), attemptIds.sorted(), warnings).toString())
 
     private fun rebind(before: Snapshot, after: Snapshot, receipt: IntakeReceipt): Snapshot {
         val dialogue = before.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return after
@@ -119,24 +122,26 @@ object IntakeDirectory {
 
     fun continueLocal(s: Snapshot, receiptId: String): Snapshot {
         val receipt = s.receipts.single { it.id == receiptId }; var next = s
-        if (!s.preferences.autoAnalysis || !s.preferences.autoConsent || s.item(receipt.sourceId).currentIntakeId != receipt.id) return s
+        if (!receipt.directoryAllowed || !s.preferences.autoAnalysis || !s.preferences.autoConsent || s.item(receipt.sourceId).currentIntakeId != receipt.id) return s
         val primary = s.knowledgeProposals.find { it.id == Dialogues.stable("knowledge-proposal:${receipt.taskId}") }
         if (primary != null && primary.state != ProposalState.APPLIED) {
             if (primary.state != ProposalState.PENDING || !KnowledgeChanges.current(s, primary) || waiting(s, primary)) return s
             val preview = KnowledgeChanges.preview(s, primary)
             if (primary.agreedImpact != null && primary.agreedImpact != preview.signature()) return s.copy(knowledgeProposals = s.knowledgeProposals.map {
                 if (it == primary) it.copy(agreedImpact = null, result = "影响范围已变，请重新决定") else it })
-            if (!preview.safe && primary.agreedImpact == null) return s
+            if (!preview.safe && primary.agreedImpact == null) return if(primary.awaitsBodyOnly) s.copy(knowledgeProposals=s.knowledgeProposals.map { if(it==primary) it.copy(awaitsBodyOnly=false,result="关联影响已变，请预览后决定") else it }) else s
             next = apply(s, primary, primary.agreedImpact != null)
         }
-        for (target in receipt.targets.filter { it.body == BodyState.SAVED && it.nodeIds.isNotEmpty() }) {
+        val finished = mutableSetOf<String>()
+        for (target in receipt.targets.filter { !it.linksSettled && it.body == BodyState.SAVED && it.nodeIds.isNotEmpty() }) {
             val item = next.items.find { it.id == target.itemId && !it.archived } ?: continue
             val id = Dialogues.stable("intake-link:${receipt.id}:${item.id}")
             if (next.knowledgeProposals.any { it.id == id }) continue
-            val bound = next.dialogues.single { it.sourceTaskId == receipt.taskId }.targets[target.position]
+            val bound = next.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }.targets[target.position]
             if (bound.version != item.inputVersion || bound.digest != TaskQueue.digest(next, item.id) || Captures.blocked(next, item.id)) continue
             val missing = target.nodeIds.filter { nodeId -> next.knowledgePoints.any { it.id == nodeId && it.active && it.revision == target.nodeVersions[nodeId] } &&
                 next.knowledgeLinks.none { it.itemId == item.id && it.knowledgeId == nodeId && it.role == LinkRole.INVOLVED && it.active } && next.methodLinks.none { it.itemId == item.id && it.methodId == nodeId && it.active } }
+            finished += target.itemId
             if (missing.isEmpty()) continue
             val reply = KnowledgeReply(missing.map { KnowledgeChange(KnowledgeOperation.LINK,"这道已存题的明确归属",listOf(item.id),ref = it,itemId = item.id) }, confidence = Confidence.SUPPORTED)
             val proposal = KnowledgeProposal(id, receipt.taskId, "关联已保存的正文", next.catalogRevision, next.preferences.contextEpoch,
@@ -145,6 +150,6 @@ object IntakeDirectory {
             next = next.copy(knowledgeProposals = next.knowledgeProposals + proposal)
             if (impact.safe) next = apply(next, proposal, false)
         }
-        return next
+        return if(finished.isEmpty()) next else Intakes.put(next,receipt.copy(targets=receipt.targets.map { if(it.itemId in finished) it.copy(linksSettled=true) else it }))
     }
 }

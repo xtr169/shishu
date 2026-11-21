@@ -102,7 +102,11 @@ object Migrations {
     fun upgrade(s: Snapshot): Snapshot {
         require(s.schema in 1..7) { "不支持的数据版本 ${s.schema}，请先升级应用" }
         if (s.schema == 7) return s
-        return (if (s.schema >= 5) s else MethodCatalog.migrate(upgradeLegacy(s))).copy(schema = 7)
+        val old = if (s.schema >= 5) s else MethodCatalog.migrate(upgradeLegacy(s))
+        return old.copy(schema = 7, tasks = old.tasks.map { task ->
+            if (task.automatic && task.kind == TaskKind.ORGANIZE && task.stage == TaskStage.REQUEST && task.status in TaskQueue.runnable + setOf(TaskStatus.RUNNING,TaskStatus.WAITING_CONFIG,TaskStatus.WAITING_CAPTURE))
+                task.copy(status=TaskStatus.PAUSED,lease="",captureResumeStatus=null,error="旧版没有当次提交回执；未补发。明确重试可能产生用量") else task
+        })
     }
     private fun upgradeLegacy(s: Snapshot): Snapshot {
         if (s.schema >= 3) return s.copy(schema = 4)

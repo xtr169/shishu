@@ -4,7 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 
 @Serializable data class OrganizedItem(val title: String, val text: String, val kind: ItemKind = ItemKind.QUESTION,
-    val knowledge: List<String> = emptyList(), val methods: List<String> = emptyList(), val uncertainty: String = "", val printedNumber: String? = null)
+    val knowledge: List<String> = emptyList(), val methods: List<String> = emptyList(), val uncertainty: String = "", val printedNumber: String? = null,
+    val bodyConfidence: Confidence? = null)
 @Serializable data class Organization(val items: List<OrganizedItem>)
 @Serializable data class Variant(val title: String, val text: String, val trainingGoal: String, val answer: String)
 @Serializable data class MemoryProposal(val itemId: String, val text: String, val eventIds: List<String>)
@@ -22,7 +23,7 @@ object StructuredOutput {
     }
     fun organization(text: String): Organization = codec.decodeFromString<Organization>(unwrap(text)).also { result ->
         require(result.items.size in 1..12 && result.items.all { it.title.length <= 300 && it.text.isNotBlank() && it.text.length <= 60_000 &&
-            (it.printedNumber == null || it.printedNumber.matches(Regex("[0-9]{1,4}"))) && it.knowledge.size <= 20 && it.methods.size <= 20 && (it.knowledge + it.methods).all { label -> label.length in 1..60 && label.isNotBlank() } && it.uncertainty.length <= 3000 }) { "整理结果缺少正文或超过条目限制，请重试或手动整理" }
+            it.bodyConfidence != Confidence.CONFIRMED && (it.printedNumber == null || it.printedNumber.matches(Regex("[0-9]{1,4}"))) && it.knowledge.size <= 20 && it.methods.size <= 20 && (it.knowledge + it.methods).all { label -> label.length in 1..60 && label.isNotBlank() } && it.uncertainty.length <= 3000 }) { "整理结果缺少正文、超出范围或包含不允许的确认" }
     }
     fun variant(text: String): Variant = codec.decodeFromString<Variant>(unwrap(text)).also {
         require(it.title.isNotBlank() && it.title.length <= 300 && it.text.isNotBlank() && it.text.length <= 60_000 &&

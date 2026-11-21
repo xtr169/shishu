@@ -15,7 +15,7 @@ object TaskQueue {
     private fun globalEvidenceDigest(s: Snapshot): String = MessageDigest.getInstance("SHA-256")
         .digest(codec.encodeToString(s.evidenceEvents()).toByteArray()).joinToString("") { "%02x".format(it) }
     fun enqueue(s: Snapshot, kind: TaskKind, itemId: String? = null, request: String = "", automatic: Boolean = false): Snapshot {
-        require(!Captures.blocked(s, itemId)) { "资料已保存；请离开收录页或完成收录后再整理" }
+        require(!Captures.blocked(s, itemId)) { "请先确认图片范围并完成收录" }
         require(kind !in setOf(TaskKind.REVIEW, TaskKind.KNOWLEDGE)) { "请从绑定分析的核对会话发送" }
         val item = itemId?.let(s::item)
         require(item?.archived != true) { "来源已归档，请在新条目发起任务" }
@@ -45,7 +45,7 @@ object TaskQueue {
             if (old != null && item.inputVersion == old.inputVersion && oldLinks[item.id].orEmpty() != newLinks[item.id].orEmpty())
                 item.copy(inputVersion = old.inputVersion + 1) else item
         })
-        s.items.filter { item -> !item.archived && (item.id !in oldItems || oldItems[item.id]?.knowledge != item.knowledge) }
+        if (candidate.knowledgeHistory == before.knowledgeHistory) s.items.filter { item -> !item.archived && (item.id !in oldItems || oldItems[item.id]?.knowledge != item.knowledge) }
             .forEach { s = Knowledge.sync(s, it.id) }
         s = CatalogState.reconcile(before, s)
         s = Captures.settle(s)

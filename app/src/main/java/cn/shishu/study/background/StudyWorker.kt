@@ -55,6 +55,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                 if (e is TimeoutCancellationException) Result.failure() else throw e
             } catch (e: Exception) {
                 val message = when(e) {
+                    is kotlinx.serialization.SerializationException -> "模型响应格式不完整或不符合约定；原始资料已保留"
                     is ProviderFailure, is IllegalArgumentException, is IllegalStateException -> e.message?.take(240) ?: "任务失败"
                     else -> "处理失败，原始资料与已完成阶段已保留"
                 }
@@ -78,7 +79,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                     val item = s.item(requireNotNull(task.itemId))
                     val images = withContext(Dispatchers.IO) { TaskImages.imageData(repo, s, item.id) }
                     AnalysisPipeline.request(s, task, api, key, images, delta) {
-                        repo.change { TaskQueue.markDispatch(it, task.id, lease) }
+                        repo.authorizeDispatch(task.id, lease, p, key)
                     }
                 }
                 TaskKind.VARIANT -> {

@@ -9,8 +9,8 @@ private fun ErrorCategory.reviewLabel() = when(this) { ErrorCategory.CONCEPT -> 
 private fun QuoteSource.reviewLabel() = when(this) { QuoteSource.STUDENT_WORK -> "文字作答"; QuoteSource.STUDENT_REPORT -> "学生自述"; QuoteSource.TEACHER_ANNOTATION -> "教师批注"; QuoteSource.EXTRACTED_WORK -> "图片学生片段" }
 fun ReviewValue.readable(): String = when {
     performances.isNotEmpty() -> performances.joinToString("\n") { "方法ID：${it.methodId} · ${it.outcome} · ${it.assistance}\n依据：${it.evidence}\n来源：${it.basis}（原尝试时间不变）" }
-    segment != null -> "${segment.role.reviewLabel()} · ${segment.author.reviewLabel()} · ${segment.problemIndex?.plus(1)?.let { "第${it}题" } ?: "归属待定"}\n${segment.text}\n归属依据：${segment.attribution}"
-    error != null -> "${error.knowledge} · ${error.category.reviewLabel()} · ${error.problemIndex?.plus(1)?.let { "第${it}题" } ?: "归属待定"}\n引用：${error.quote}\n解释：${error.explanation}\n引用类型：${error.source.reviewLabel()} · ${error.segmentIds.size}个片段"
+    segment != null -> "${segment.role.reviewLabel()} · ${segment.author.reviewLabel()} · ${segment.problemIndex?.plus(1)?.let { "本页第${it}处" } ?: "归属待定"}\n${segment.text}\n归属依据：${segment.attribution}"
+    error != null -> "${error.knowledge} · ${error.category.reviewLabel()} · ${error.problemIndex?.plus(1)?.let { "本页第${it}处" } ?: "归属待定"}\n引用：${error.quote}\n解释：${error.explanation}\n引用类型：${error.source.reviewLabel()} · ${error.segmentIds.size}个片段"
     labels.isNotEmpty() -> labels.joinToString("、")
     else -> text.ifEmpty { "（空）" }
 }

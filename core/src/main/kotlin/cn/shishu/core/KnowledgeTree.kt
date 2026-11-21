@@ -50,10 +50,18 @@ object KnowledgeRestoration {
         val ids=tombstones.map {it.id}.toSet()
         val history=current.knowledgeHistory.filter {h->h.after.any {it.id in ids}}
         val proposals=current.knowledgeProposals.filter {p->p.state==ProposalState.APPLIED && history.any {it.proposalId==p.id}}
-        val s=incoming.copy(knowledgePoints=byId.values.toList(),
+        val itemIds=incoming.items.map { it.id }.toSet()
+        val removedKnowledge=current.knowledgeLinks.filter { it.itemId in itemIds && it.knowledgeId in byId && it.userEdited && !it.active }
+        val removedMethods=current.methodLinks.filter { it.itemId in itemIds && it.methodId in byId && it.userEdited && !it.active }
+        val suppressed=incoming.preferences.suppressedEventIds + current.preferences.suppressedEventIds
+        val s=incoming.copy(knowledgePoints=byId.values.toList(),receipts=incoming.receipts.map { it.copy(directoryAllowed=false) },
+            knowledgeLinks=(removedKnowledge+incoming.knowledgeLinks).distinctBy { Triple(it.itemId,it.knowledgeId,it.role) },
+            methodLinks=(removedMethods+incoming.methodLinks).distinctBy { it.itemId to it.methodId },
+            events=incoming.events.map { if(it.id in suppressed) it.copy(excluded=true) else it },
+            memories=incoming.memories.filterNot { it.eventIds.any(suppressed::contains) },
             knowledgeHistory=(incoming.knowledgeHistory+history).distinctBy {it.id},
             knowledgeProposals=(incoming.knowledgeProposals+proposals).distinctBy {it.id}.map {if(it.state==ProposalState.PENDING)it.copy(state=ProposalState.STALE,result="从备份恢复；请重新提出要求，未自动联网")else it},
-            preferences=incoming.preferences.copy(contextEpoch=maxOf(time,current.preferences.contextEpoch+1,incoming.preferences.contextEpoch+1),autoAnalysis=false,autoConsent=false),
+            preferences=incoming.preferences.copy(suppressedEventIds=suppressed,contextEpoch=maxOf(time,current.preferences.contextEpoch+1,incoming.preferences.contextEpoch+1),autoAnalysis=false,autoConsent=false),
             tasks=incoming.tasks.map {if(it.status !in TaskQueue.terminal)it.copy(status=TaskStatus.PAUSED,lease="",error="从备份恢复；需明确重新发起，不自动联网")else it})
         return CatalogState.changed(incoming,s).also(Validation::snapshot)
     }
