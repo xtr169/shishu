@@ -1,0 +1,16 @@
+gradle.projectsEvaluated {
+    def core = gradle.rootProject.project(':core')
+    core.sourceSets.test.kotlin.srcDir(new File(gradle.rootProject.projectDir, 'docs/verification'))
+    core.tasks.register('intakeVerification', Test) {
+        dependsOn(core.tasks.named('testClasses'))
+        testClassesDirs = core.sourceSets.test.output.classesDirs
+        classpath = core.sourceSets.test.runtimeClasspath
+        filter { includeTestsMatching('cn.shishu.core.DeliveryIntakeTest') }
+        maxHeapSize = '512m'
+        def temp = core.layout.buildDirectory.dir('tmp/delivery-intake').get().asFile
+        doFirst { temp.mkdirs() }
+        systemProperty('java.io.tmpdir', temp.absolutePath)
+        systemProperty('java.awt.headless', 'true')
+        testLogging.showStandardStreams = true
+    }
+}
