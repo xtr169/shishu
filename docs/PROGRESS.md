@@ -348,3 +348,13 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - build-info在最终源码HEAD处生成，保留精确源码commit/hash、SDK摘要与ARM兼容工具说明；最终文档commit另写delivery-commit.txt。新目录附摘要/签名/审计/Lint/安装/协议/方法说明/报告，全部历史产物保留。本轮未构建optimized、不改保守flags，不宣称原设备闪退已解决。
 - README/需求/验收/架构/构建/安装/进度/方法/提示词/核对/ITERATION_08/协议与最终报告已更新。没有Android ART/设备/模拟器/instrumentation、Room/Keystore覆盖升级/触控/帧率、真实模型质量/学习校准或服务端6000秒/524288能力验收。
 - 没有push、递归Codex、子代理、其他项目改动、私有资料/密钥复制、自动安装或发布。交付文档提交后结束本轮，工作区只保留说明过的忽略产物/工具链/日志。
+
+## 2026-11-21 · 单独授权：0.6.0 保守优化候选1
+
+- 从clean `0e5b981b5fbfb55e5c05a4a98d96db4e7781d0f1` 创建本地 `build/0.6.0-optimized-candidate1`，没有业务/版本/schema/构建脚本或守卫变更。191个版本化构建输入聚合SHA256仍为 `3b6a241d977f394d25bd23dcbcff1ec35fea0cd2357ba84914c429803d3b1b13`，与普通包源码b7a11f7相同。官方SDK34摘要、原签名和保守flags保持。
+- 实跑 `tools/build.sh :core:test --rerun :core:startupProbeJar :app:assembleOptimized :app:lintOptimized`，`.orchestration/i09/candidate1-build.log`：5m40s成功，minify/shrink/package实际执行；35 suites/275 tests/0 failures/errors/skips；Lint0错误、1条profileable shell从API29生效的提示。不是原0.5.0/code7缓存。
+- 新APK3,604,998bytes，SHA256 `d46a2b44cb366a67c57abfad2330bb0bb61c6d81fc62121fb1355c1d327eb736`，比普通包20,068,525bytes减少82.04%。APK版本0.6.0/code8、Git revision0e5b981、min26/target34、Room6、非debuggable/profileable通过；与本次构建输出字节相同。
+- aapt/inspect、zipalign、双包独立apksigner比较、14启动入口、25/35/9负向守卫、13提示词/离线资源逐字节比较、原保留/5项架构/隐私检查全部通过。有效R8配置、seeds/usage/resources及DEX marker与mapping ID6436a29匹配；五份报告gzip归档。证书仍为 `d195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae`。
+- 实跑 `python3 tools/test_optimized_core.py --output .orchestration/i09/optimized-core-probe`：官方库模型full/compat × 有/无ClassValue四组，每组3项合成空库/迁移/恢复场景全部通过。仅当前core的R8/JVM回归，不是Android设备或真实Room/Keystore验证。
+- 唯一新交付 `dist/0.6.0-optimized-candidate1/`，附安装/普通版回退说明、摘要/签名/版本/源码/build-info/测试/完整R8审计。没有运行会覆写旧目录的打包器；原97个文件SHA256最终全部通过，第八轮“未构建optimized”历史与原普通debug交付未改动。交付报告 `docs/OPTIMIZED_0_6_0_CANDIDATE_1.md`，文档提交另记候选目录delivery-commit.txt。
+- 无业务开发、真机/ART/模拟器/真实模型/私有库操作；此前loader/R8模型缺陷修正不等于原闪退根因已定位。本候选只供先本地完整备份后的自愿同版覆盖冷启动/原库与知识页复测；拒绝覆盖时不卸载、不清数据。完成归档、Git文档提交与末尾复核后结束本次打包；不启动功能或设备调查阶段。
