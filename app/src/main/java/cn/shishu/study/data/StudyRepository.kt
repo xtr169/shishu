@@ -82,13 +82,11 @@ class StudyRepository(val context: Context) {
         }
         persisted = next
     }
-    suspend fun addImages(uris: List<Uri>, itemId: String? = null): String = withContext(Dispatchers.IO) { mutex.withLock {
+    suspend fun addImages(uris: List<Uri>, ticket: ImportTicket): String = withContext(Dispatchers.IO) { mutex.withLock {
         check(ready) { "资料正在加载" }
-        val id = itemId ?: newId()
-        val item = mutable.value.items.find { it.id == id } ?: newCaptureItem(id)
-        commit(Captures.begin(mutable.value, item))
+        val id = ticket.itemId
         val beforeIds = mutable.value.pendingImages.map { it.id }.toSet()
-        commit(Captures.reserve(mutable.value, id, uris.map { it.toString() }))
+        commit(Captures.reserveImport(mutable.value, ticket, uris.map { it.toString() }))
         val pending = mutable.value.pendingImages.filter { it.id !in beforeIds }
         pending.forEach { p -> copyPending(p) }
         id

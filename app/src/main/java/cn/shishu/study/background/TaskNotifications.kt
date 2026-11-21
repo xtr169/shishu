@@ -23,7 +23,7 @@ object TaskNotifications {
         })
         val notificationId = task.id.hashCode().and(0x7fffffff)
         val open = PendingIntent.getActivity(context, notificationId,
-            Intent(context, MainActivity::class.java).putExtra("openTasks", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(context, MainActivity::class.java).putExtra("localTaskId", task.id).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val cancel = PendingIntent.getBroadcast(context, notificationId,
             Intent(context, CancelTaskReceiver::class.java).setAction(CancelTaskReceiver.ACTION).putExtra("taskId", task.id),

@@ -28,7 +28,7 @@ object Validation {
             t.knowledgeRoots.all {idPattern.matches(it)} && t.knowledgeSources.size<=8 && t.knowledgeSources.map {it.itemId}.distinct().size==t.knowledgeSources.size &&
             t.knowledgeSources.all {it.inputVersion>=1 && idPattern.matches(it.itemId) && it.digest.matches(Regex("[a-f0-9]{64}"))}}) {"结构任务来源范围或版本非法"}
         ids(s.captures.map { it.id }); ids(s.pendingImages.map { it.id })
-        require(s.captures.map { it.itemId }.distinct().size == s.captures.size && s.captures.all { it.itemId in items && it.baseVersion >= 0 && it.createdAt >= 0 }) { "收录会话无效" }
+        require(s.captures.map { it.itemId }.distinct().size == s.captures.size && s.captures.all { it.itemId in items && it.baseVersion >= 0 && it.importTokens.size <= 100 && it.importTokens.all(idPattern::matches) && it.createdAt >= 0 }) { "收录会话无效" }
         require(s.pendingImages.all { p -> p.itemId in items && Captures.active(s, p.itemId) != null &&
             (p.originalMediaId == null || p.originalMediaId in media) && (p.state != PendingImageState.CROP || p.originalMediaId != null) &&
             p.order >= 0 && p.sourceUri.length <= 4096 && p.error.length <= 2000 }) { "待处理图片无效" }

@@ -18,7 +18,7 @@ import kotlinx.serialization.encodeToString
 @Serializable data class ImageSource(val mediaId: String, val effectiveMediaId: String, val cropVersion: Long)
 @Serializable data class CaptureSession(
     val id: String = newId(), val itemId: String, val state: CaptureState = CaptureState.OPEN,
-    val baseVersion: Long = 0, val createdAt: Long = now(), val finishedAt: Long = 0,
+    val baseVersion: Long = 0, val importTokens: List<String> = emptyList(), val createdAt: Long = now(), val finishedAt: Long = 0,
 )
 @Serializable data class PendingImage(
     val id: String = newId(), val itemId: String, val originalMediaId: String? = null,
@@ -43,6 +43,15 @@ object Captures {
         val existing = s.items.find { it.id == item.id }
         return s.copy(items = if (existing == null) s.items + item else s.items,
             captures = s.captures.filterNot { it.itemId == item.id } + CaptureSession(itemId = item.id, baseVersion = existing?.inputVersion ?: 0))
+    }
+    fun leave(s: Snapshot, itemId: String): Snapshot {
+        val session = active(s,itemId) ?: return s
+        val item = s.item(itemId)
+        if (s.pendingImages.any { it.itemId == itemId }) return s
+        if (session.baseVersion == 0L && listOf(item.title,item.text,item.work,item.annotation).all { it.isBlank() } && item.knowledge.isEmpty() && item.methods.isEmpty() && s.links.none { it.itemId == itemId }) {
+            return s.copy(items = s.items.filterNot { it.id == itemId }, captures = s.captures.filterNot { it.id == session.id })
+        }
+        return if (session.baseVersion == item.inputVersion) s.copy(captures = s.captures.filterNot { it.id == session.id }) else s
     }
     fun finish(s: Snapshot, itemId: String): Snapshot {
         val session = active(s, itemId) ?: return s
@@ -69,6 +78,13 @@ object Captures {
         require(uris.size in 1..12) { "每次选择1–12张图片" }
         val nextOrder = ((s.links.filter { it.itemId == itemId }.map { it.order } + s.pendingImages.filter { it.itemId == itemId }.map { it.order }).maxOrNull() ?: -1) + 1
         return s.copy(pendingImages = s.pendingImages + uris.mapIndexed { n, uri -> PendingImage(itemId = itemId, sourceUri = uri, order = nextOrder + n) })
+    }
+    fun reserveImport(s: Snapshot, ticket: ImportTicket, uris: List<String>): Snapshot {
+        val session = active(s,ticket.itemId)
+        require(session != null && session.id == ticket.session && session.state == CaptureState.OPEN) { "原收录会话已结束，没有写入其他资料" }
+        if (ticket.token in session.importTokens) return s
+        require(session.importTokens.size < 100 && ticket.token.matches(Regex("[a-f0-9-]{36}"))) { "本次草稿导入次数已达上限" }
+        return reserve(s,ticket.itemId,uris).copy(captures = s.captures.map { if (it == session) it.copy(importTokens = it.importTokens + ticket.token) else it })
     }
     fun copied(s: Snapshot, pendingId: String, media: Media): Snapshot {
         require(s.pendingImages.any { it.id == pendingId })

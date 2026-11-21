@@ -19,7 +19,7 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
     private val application = app as StudyApplication
     val repo = application.repository
     val scheduler = application.scheduler
-    val openTasks = application.openTasks
+    val notificationIds = application.notificationIds
     val state = repo.state
     private val projector = LibraryProjector()
     val library = state.map { projector.update(it) }.flowOn(Dispatchers.Default)
@@ -69,7 +69,9 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
         } }
     }
     fun finishCapture(id: String, done: () -> Unit) = captureAction {
-        repo.change { current -> Captures.finish(draft.value?.takeIf { it.id == id }?.let { current.saveItem(it) } ?: current, id) }
+        repo.change { current ->
+            require(current.pendingImages.none { it.itemId == id }) { "请先确认每张图的范围" }; Captures.finish(current,id)
+        }
         notice.value = if (Captures.blocked(repo.state.value, id)) "草稿已保存，仍有图片待确认；继续草稿后完成裁剪再整理" else "资料已保存；已按自动分析授权处理最终版本"
         draft.value = null; done()
     }
@@ -79,10 +81,13 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { notice.value = e.message?.take(250) ?: "操作失败，请重试" }
     }
 
-    fun images(uris: List<Uri>, itemId: String? = null, done: (String) -> Unit) = captureAction {
+    fun leaveCapture(id: String, done: () -> Unit) = captureAction {
+        repo.change { Captures.leave(it,id) }; draft.value = null; done()
+    }
+    fun images(uris: List<Uri>, ticket: ImportTicket, failed: () -> Unit, done: (String) -> Unit) = captureAction {
         busy.value = true
-        try { val id = repo.addImages(uris, itemId); if (draft.value?.id != id) draft.value = state.value.item(id); done(id); notice.value = "原图已保存，请逐张确认识别范围；收录结束前不会联网" }
-        finally { busy.value = false }
+        try { val id = repo.addImages(uris, ticket); if (draft.value?.id != id) draft.value = state.value.item(id); done(id); notice.value = "原图已保存，请逐张确认识别范围；收录结束前不会联网" }
+        catch (failure: Exception) { failed(); throw failure } finally { busy.value = false }
     }
     fun preferences(transform: (Preferences) -> Preferences) = action { repo.change { it.copy(preferences = transform(it.preferences)) } }
 }

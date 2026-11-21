@@ -2,6 +2,7 @@ package cn.shishu.study
 
 import android.app.Application
 import android.os.Bundle
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,7 +14,7 @@ class StudyApplication : Application() {
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     val repository by lazy { StudyRepository(this) }
     val vault by lazy { cn.shishu.study.data.KeyVault(this) }
-    val openTasks = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val notificationIds = kotlinx.coroutines.flow.MutableStateFlow(emptyList<String>())
     val notices = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val scheduler by lazy { cn.shishu.study.background.TaskScheduler(this, repository, scope) }
     val ai by lazy { AiController(repository, vault, scope, scheduler) { notices.value = it } }
@@ -27,12 +28,17 @@ class StudyApplication : Application() {
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra("openTasks", false)) (application as StudyApplication).openTasks.value = true
+        setIntent(intent); route(intent)
+    }
+    private fun route(intent: android.content.Intent) {
+        val id = intent.getStringExtra("localTaskId") ?: return
+        if (id.matches(Regex("[a-f0-9-]{36}"))) (application as StudyApplication).notificationIds.update { (it + id).distinct() }
+        intent.removeExtra("localTaskId")
     }
     private val model: StudyViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent.getBooleanExtra("openTasks", false)) (application as StudyApplication).openTasks.value = true
+        route(intent)
         setContent { StudyApp(model) }
     }
 }
