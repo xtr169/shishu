@@ -51,10 +51,12 @@ import cn.shishu.study.StudyViewModel
     val analysis = s.analyses.lastOrNull { it.itemId == item.id && it.inputVersion == item.inputVersion && it.sourceCurrent(s) }
     val task = s.tasks.filter { it.itemId == item.id && it.kind == TaskKind.ORGANIZE }.maxByOrNull { it.createdAt }
     var correction by remember { mutableStateOf(false) }; var reason by remember { mutableStateOf("") }
-    SheetCard("知识识别与错因") {
+    val note = item.collection == ItemCollection.NOTE
+    SheetCard(if (note) "笔记整理" else "知识识别与错因") {
         if (task != null) { Text(task.status.label(), color = MaterialTheme.colorScheme.secondary); if (task.error.isNotBlank()) Text(task.error, style = MaterialTheme.typography.bodySmall) }
         if (analysis == null && s.analyses.any { it.itemId == item.id }) Text("资料已更新，旧分析已失效；离开收录页后按完整新输入重新分析。", color = MaterialTheme.colorScheme.tertiary)
-        if (analysis == null) Text(if (item.work.isBlank()) "补充原始作答或卡点后，才能分析具体错因。" else "已有作答过程，可以进行有依据的分析。")
+        if (analysis == null) Text(if (note) "例题和作答可一起收进笔记。整理笔记不会推断错因或记录掌握表现。"
+            else if (item.work.isBlank()) "补充原始作答或卡点后，才能分析具体错因。" else "已有作答过程，可以进行有依据的分析。")
         else {
             Text(analysis.pendingReason, style = MaterialTheme.typography.bodySmall)
             analysis.errors.forEach { error ->
@@ -76,7 +78,7 @@ import cn.shishu.study.StudyViewModel
             if (analysis.extractedWork.isNotBlank()) ExpandSection("提取的学生过程", "请对照原图核验") { MathText(analysis.extractedWork) }
             if (analysis.extractedAnnotation.isNotBlank()) ExpandSection("提取的批注", "不作为学生原始错误") { MathText(analysis.extractedAnnotation) }
             Button({ openReview(item.id, null, analysis.id) }) { Text("和AI核对 / 局部修订") }
-            TextButton({ correction = true }) { Text("修订：这些归因不成立") }
+            if (!note || analysis.errors.isNotEmpty()) TextButton({ correction = true }) { Text("修订：这些归因不成立") }
         }
         Row {
             if (task == null || task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.ai.analyze(item.id) }) { Text("整理 / 重新分析") }

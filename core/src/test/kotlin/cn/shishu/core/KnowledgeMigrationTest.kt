@@ -23,7 +23,7 @@ class KnowledgeMigrationTest {
         assertEquals(old.items.map { it.sourceIds to it.relatedIds }, next.items.map { it.sourceIds to it.relatedIds })
         assertEquals(old.events.single().detail, next.events.single().detail)
         assertTrue(next.events.single().topicIds.isEmpty()); assertTrue(next.knowledgeLinks.all { it.role == LinkRole.INVOLVED })
-        assertEquals(listOf(ItemCollection.WRONG, ItemCollection.NOTE, ItemCollection.CLASSROOM), next.items.map { it.collection })
+        assertEquals(listOf(ItemCollection.WRONG, ItemCollection.NOTE, ItemCollection.NOTE), next.items.map { it.collection })
         assertEquals(next, Migrations.upgrade(next))
     }
     @Test fun exactAliasesShareStableIdWithoutMergingSubtopics() {
@@ -39,8 +39,7 @@ class KnowledgeMigrationTest {
     @Test fun collectionsAreIndependentFromQuestionKind() {
         val s = Migrations.upgrade(legacy())
         assertEquals(1, s.search(SearchFilter(collection = ItemCollection.WRONG)).size)
-        assertEquals(1, s.search(SearchFilter(collection = ItemCollection.CLASSROOM)).size)
-        assertEquals(ItemKind.NOTE, s.search(SearchFilter(collection = ItemCollection.NOTE)).single().kind)
+        assertEquals(listOf(ItemKind.NOTE, ItemKind.QUESTION), s.search(SearchFilter(collection = ItemCollection.NOTE)).map { it.kind }.sortedBy { it.name })
         assertEquals(ItemCollection.SAVED, Item(title = "普通题").collection)
     }
     @Test fun renameKeepsStableRelationshipsAndRejectsAliasCollision() {

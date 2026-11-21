@@ -1,5 +1,11 @@
 # 开发进度
 
+## 第十轮 · 0.6.1（仅笔记归类和任务模型显示）
+
+- 从干净 `f773997` 建立 `fix/notes-model-ids`，`sha256sum -c .orchestration/i10/preserved-dist.sha256` 初检 163/163 通过。
+- 一级类别为错题、笔记、收藏；笔记来源与原因分别可选，收录、搜索索引、详情、备份和 AI 核对共用同一 NOTE。旧 CLASSROOM 只作 JSON 解码别名，没有新增迁移、清库或回填。收录不增加表现事件。
+- JDK17 `tools/build.sh --offline :core:test` 按 NoteCollection、AnalysisAssessment、CropPayloadBackup、KnowledgeMigration 四个测试类运行，33 项通过、零跳过（`notes-tests.log`）。下一阶段处理任务覆盖；尚未构建 APK 或做设备验证。本轮详细日志在 `.orchestration/i10/`。
+
 ## 当前状态（第二轮0.2.0已构建）
 - 原生UI四入口、独立知识、授权后的自动分析、证据聚合/复习、可恢复WorkManager学习任务与通知已实现。低置信/多题/图片过程需确认，画像有证据边界；详见 ITERATION_02_REPORT.md。
 - 最终79项核心测试（旧31+新增48）通过；assembleDebug/lintDebug成功，Lint为0错误、9条依赖可升级提示。无真机/模拟器/原生运行截图或真实模型第二轮行为验收。

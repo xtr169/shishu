@@ -47,7 +47,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     Column(Modifier.padding(horizontal = 20.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索题干、知识或笔记") },
             leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = MaterialTheme.shapes.large, singleLine = true)
-        Choices(listOf("全部") + ItemCollection.entries.map { it.label() }, collection?.label() ?: "全部") { label -> collection = ItemCollection.entries.find { it.label() == label } }
+        Choices(listOf(null) + ItemCollection.entries, collection, { it?.label ?: "全部" }) { collection = it }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             OutlinedButton({ filter = true }) { Text("组合筛选 · ${results.size} 条") }
             Button(add) { Text("新建资料") }
@@ -61,14 +61,16 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
         Page {
             Text("组合筛选", style = MaterialTheme.typography.titleLarge)
             Field(knowledge, "知识点", { knowledge = it }); Field(method, "方法", { method = it })
-            Choices(listOf("全部", "课堂重点", "作业", "考试", "补充"), source.ifBlank { "全部" }) { source = if (it == "全部") "" else it }
-            Choices(listOf("全部", "不会", "典型", "课堂重点", "收藏"), reason.ifBlank { "全部" }) { reason = if (it == "全部") "" else it }
+            Text("资料来源")
+            Choices(listOf("全部") + Captures.sources, source.ifBlank { "全部" }) { source = if (it == "全部") "" else it }
+            Text("收录原因")
+            Choices(listOf("全部") + Captures.reasons, reason.ifBlank { "全部" }) { reason = if (it == "全部") "" else it }
             Choices(listOf("全部") + LearningState.entries.map { it.label() }, stateLabel) { stateLabel = it }
             Choices(listOf("全部日期", "近 7 天", "近 30 天"), when(days) { 7 -> "近 7 天"; 30 -> "近 30 天"; else -> "全部日期" }) {
                 days = when(it) { "近 7 天" -> 7; "近 30 天" -> 30; else -> 0 }
             }
             Button({ filter = false }, Modifier.fillMaxWidth()) { Text("查看结果") }
-            TextButton({ query = ""; knowledge = ""; method = ""; source = ""; reason = ""; stateLabel = "全部"; days = 0 }) { Text("清除全部筛选") }
+            TextButton({ query = ""; collection = null; knowledge = ""; method = ""; source = ""; reason = ""; stateLabel = "全部"; days = 0 }) { Text("清除全部筛选") }
         }
     }
 }
@@ -80,7 +82,10 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     var deleting by remember { mutableStateOf(false) }; var operation by remember { mutableStateOf("") }
     var splitText by remember { mutableStateOf("") }; var mergeIds by remember { mutableStateOf(listOf(item.id)) }
     var preview by remember { mutableStateOf(false) }; var zoom by remember { mutableStateOf<String?>(null) }
-    var answer by rememberSaveable(item.id) { mutableStateOf(false) }; var tab by rememberSaveable(item.id) { mutableStateOf("题目") }
+    val note = item.collection == ItemCollection.NOTE
+    val bodyTab = if (note) "笔记" else "题目"
+    val analysisTab = if (note) "整理结果" else "错因分析"
+    var answer by rememberSaveable(item.id) { mutableStateOf(false) }; var tab by rememberSaveable(item.id, bodyTab) { mutableStateOf(bodyTab) }
     val index = LocalLibrary.current.index
     val itemLinks = index.links[item.id].orEmpty()
     val events = remember(s.events, item.id) { s.events.filter { it.itemId == item.id }.sortedByDescending { it.time } }
@@ -88,16 +93,16 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
         Box(Modifier.weight(1f)) { LazyPage {
             block("heading") {
             Text(item.title.ifBlank { "学习资料" }, style = MaterialTheme.typography.headlineSmall)
-            Text("${item.collection.label()} · ${item.source} · ${dateLabel(item.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            Text("${item.collection.label} · 来源：${item.source} · 原因：${item.reason} · ${dateLabel(item.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             if (item.archived) Text("保留的原始来源 · 已归档", style = MaterialTheme.typography.bodySmall)
-            Choices(listOf("题目", "我的过程", "错因分析", "学习记录"), tab) { tab = it }
+            Choices(listOf(bodyTab, "我的过程", analysisTab, "学习记录"), tab) { tab = it }
             }
             when(tab) {
-                "题目" -> {
+                bodyTab -> {
                     block("body") {
                     if (item.needsCheck) SmallTag("待核验 · 请对照原图")
                     if (item.uncertainty.isNotBlank()) Text(item.uncertainty, style = MaterialTheme.typography.bodySmall)
-                    SheetCard(if (item.kind == ItemKind.NOTE) "笔记正文" else "题干") { MathText(item.text.ifBlank { "原图已保存，等待整理。" }) }
+                    SheetCard(if (note || item.kind == ItemKind.NOTE) "笔记正文" else "题干") { MathText(item.text.ifBlank { "原图已保存，等待整理。" }) }
                     }
                     items(itemLinks, key = { it.mediaId + it.role }, contentType = { "media" }) { link ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,7 +115,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     }
                     block("methods") { MethodPanel(vm,s,item,topic) }
                     block("details") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(edit) { Text("编辑题干") }; TextButton(pick) { Text("追加图片") }; TextButton(camera) { Text("拍照追加") } }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(edit) { Text(if (note) "编辑笔记" else "编辑题干") }; TextButton(pick) { Text("追加图片") }; TextButton(camera) { Text("拍照追加") } }
                     if (index.rows[item.id]?.points.orEmpty().isNotEmpty()) SheetCard("涉及的知识") {
                         index.rows[item.id]?.points.orEmpty().forEach { p -> TextButton({ topic(p.id) }) { Text("${p.name} →") } }
                     }
@@ -135,7 +140,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     SheetCard("学生原始作答") { MathText(item.work.ifBlank { "还没有作答过程。记录原始尝试或卡在哪一步，有助于区分错因。" }); TextButton(edit) { Text("补充 / 修正过程") } }
                     if (item.annotation.isNotBlank()) SheetCard("教师批注 / 更正") { MathText(item.annotation) }
                 }
-                "错因分析" -> block("analysis") { AnalysisPanel(vm, s, item, tasks) }
+                analysisTab -> block("analysis") { AnalysisPanel(vm, s, item, tasks) }
                 else -> {
                     block("method-actions") { MethodPanel(vm,s,item,topic) }
                     items(s.methodAttempts.filter { it.itemId == item.id }.sortedByDescending { it.time }, key = { "attempt:${it.id}" }, contentType = { "method-attempt" }) { a -> MethodAttemptCard(vm,s,a,open) }

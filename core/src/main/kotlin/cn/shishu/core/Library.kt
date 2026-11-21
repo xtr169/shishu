@@ -17,7 +17,7 @@ fun Snapshot.matchesKnowledge(item: Item, query: String): Boolean {
 }
 fun Snapshot.search(filter: SearchFilter = SearchFilter()): List<Item> = items.asSequence().filter { !it.archived }.filter { item ->
     val methodPoints = methodLinks.filter { it.itemId == item.id && it.active }.mapNotNull { l -> knowledgePoints.find { it.id == l.methodId } }
-    val hay = normalize(listOf(item.title, item.text, item.work, item.annotation, item.source, item.reason,
+    val hay = normalize(listOf(item.title, item.text, item.work, item.annotation, item.collection.label, item.source, item.reason,
         (item.knowledge + Knowledge.forItem(this, item.id).flatMap { it.aliases + it.name } + methodPoints.flatMap { it.aliases + it.name }).joinToString(" "), item.methods.joinToString(" ")).joinToString("\n"))
     normalize(filter.query).split(Regex("\\s+")).filter { it.isNotEmpty() }.all { it in hay } &&
         matchesKnowledge(item, filter.knowledge) &&

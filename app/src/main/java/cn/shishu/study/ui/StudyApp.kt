@@ -175,7 +175,7 @@ import java.io.File
         }
         Column {
             Text("本次收录到", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Choices(ItemCollection.entries.map { it.label() }, s.preferences.importCollection.label()) { label -> collection(ItemCollection.entries.first { it.label() == label }) }
+            Choices(ItemCollection.entries, s.preferences.importCollection, ItemCollection::label, collection)
         }
         }
         val weak = mastery.values.filter { it.unresolved > 0 || (it.score?.let { score -> score < 50 } == true) }.take(3)
@@ -195,7 +195,7 @@ import java.io.File
             Text("还有 ${s.captures.count { it.state != CaptureState.CLOSED }} 份收录草稿待完成，点开资料继续。", color = MaterialTheme.colorScheme.tertiary)
         }
         block("recent-title") { Text("最近学习", style = MaterialTheme.typography.titleLarge) }
-        if (s.items.none { !it.archived }) block("empty") { EmptyState("留住第一次思考", "拍下一道错题、一份课堂重点或笔记。没有网络，也能先收好。") }
+        if (s.items.none { !it.archived }) block("empty") { EmptyState("留住第一次思考", "拍下一道错题，或把课堂重点收进笔记。没有网络，也能先收好。") }
         items(index.sortedRows.take(5), key = { it.item.id }, contentType = { "item" }) { ItemCard(it.item) { open(it.item.id) } }
     }
 }

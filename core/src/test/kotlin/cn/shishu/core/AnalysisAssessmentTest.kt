@@ -35,8 +35,26 @@ class AnalysisAssessmentTest {
         Validation.snapshot(s)
     }
     @Test fun classroomNeverAddsNegativeEvidenceEvenWithStudentWork() {
-        val s = apply(initial(ItemCollection.CLASSROOM, "x² 的导数是 x"), proposal(listOf(error())))
+        val base = initial(ItemCollection.NOTE, "x² 的导数是 x")
+        val note = base.items.single().copy(source = "课堂", reason = "课堂重点")
+        val s = apply(base.saveItem(note), proposal(listOf(error())), confirm = true)
         assertTrue(s.events.isEmpty()); assertTrue(s.analyses.single().errors.isEmpty())
+        assertEquals(ItemCollection.NOTE, s.item(note.id).collection)
+        assertTrue(s.methodAttempts.isEmpty()); assertEquals(LearningState.UNASSESSED, s.learningState(note.id))
+    }
+    @Test fun noteExamplesStayNotesAndInventedPageErrorsAreNotOfferedForReview() {
+        val note = Captures.newItem(Preferences(importCollection = ItemCollection.NOTE)).copy(title = "课堂例题", reason = "课堂重点")
+        val pending = apply(Snapshot().saveItem(note), proposal(listOf(error())).copy(items = listOf(
+            OrganizedItem("例一", "比较大小"), OrganizedItem("例二", "化简式子"))))
+        val task = pending.tasks.single()
+        assertEquals(TaskStatus.NEEDS_CONFIRMATION, task.status); assertEquals(listOf(note.id), pending.items.map { it.id })
+        val dialogue = Dialogues.open(pending, note.id, taskId = task.id).dialogues.single()
+        assertEquals(2, dialogue.targets.size); assertFalse(dialogue.fields.any { it.kind == ReviewKind.ERROR })
+        val confirmed = AnalysisPipeline.confirm(pending, task.id)
+        assertTrue(confirmed.item(note.id).archived)
+        val children = confirmed.search(SearchFilter(collection = ItemCollection.NOTE))
+        assertEquals(2, children.size); assertTrue(children.all { it.kind == ItemKind.NOTE && it.reason == "课堂重点" && it.sourceIds == listOf(note.id) })
+        assertTrue(confirmed.analyses.all { it.errors.isEmpty() }); assertTrue(confirmed.events.isEmpty()); assertTrue(confirmed.methodAttempts.isEmpty())
     }
     @Test fun teacherCorrectionCannotBeStudentOriginalError() {
         var s = initial().let { it.copy(items = it.items.map { i -> i.copy(annotation = "x² 的导数是 x") }) }

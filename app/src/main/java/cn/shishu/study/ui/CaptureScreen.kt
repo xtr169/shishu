@@ -39,10 +39,8 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
             }
         }
         block("text") {
-            Choices(ItemCollection.entries.map { it.label() }, item.collection.label()) { label ->
-                val c = ItemCollection.entries.first { it.label() == label }
-                vm.editDraft(item.copy(collection = c, kind = if (c == ItemCollection.NOTE) ItemKind.NOTE else ItemKind.QUESTION,
-                    reason = when(c) { ItemCollection.WRONG -> "不会"; ItemCollection.CLASSROOM -> "课堂重点"; ItemCollection.NOTE -> "笔记"; else -> "收藏" }))
+            Choices(ItemCollection.entries, item.collection, ItemCollection::label) { collection ->
+                vm.editDraft(Captures.classify(item, collection))
             }
             Field(item.title, "标题", { vm.editDraft(item.copy(title = it)) })
             Field(item.text, "题干 / 笔记正文", { vm.editDraft(item.copy(text = it)) }, 4)
@@ -53,8 +51,10 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
                 var method by remember(item.id) { mutableStateOf(item.methods.joinToString("，")) }
                 Field(knowledge, "知识点，逗号分隔", { knowledge = it; vm.editDraft(item.copy(knowledge = tags(it))) })
                 Field(method, "方法，逗号分隔", { method = it; vm.editDraft(item.copy(methods = tags(it))) })
-                Choices(listOf("课堂重点", "作业", "考试", "补充"), item.source) { vm.editDraft(item.copy(source = it)) }
-                Choices(listOf("不会", "典型", "课堂重点", "收藏"), item.reason) { vm.editDraft(item.copy(reason = it)) }
+                Text("资料来源")
+                Choices(Captures.sources, item.source) { vm.editDraft(item.copy(source = it)) }
+                Text("收录原因")
+                Choices(Captures.reasons, item.reason) { vm.editDraft(item.copy(reason = it)) }
                 Text("关联题目 / 笔记")
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 280.dp)) {
                     items(index.sortedRows.filter { it.item.id != itemId }, key = { it.item.id }, contentType = { "related" }) { row ->

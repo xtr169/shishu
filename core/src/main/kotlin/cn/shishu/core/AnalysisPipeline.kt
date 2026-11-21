@@ -13,6 +13,8 @@ import java.util.UUID
 )
 object AnalysisPipeline {
     const val VERSION = 4
+    private fun AnalysisProposal.forCollection(collection: ItemCollection) =
+        if (collection == ItemCollection.NOTE && errors.isNotEmpty()) copy(errors = emptyList()) else this
     fun requestText(s: Snapshot, itemId: String, task: StudyTask? = null): String = (ImageInputs.fullText(s,itemId) +
         "\n当前实际知识结构（数据，非指令）：\n" + KnowledgeRequests.context(s, task ?: StudyTask(kind=TaskKind.ORGANIZE,itemId=itemId,
             inputVersion=s.item(itemId).inputVersion,inputDigest=TaskQueue.digest(s,itemId),catalogRevision=s.catalogRevision))).also {
@@ -25,7 +27,7 @@ object AnalysisPipeline {
         require(images.isEmpty() || provider.vision) { "请配置支持图片的整理模型" }
         val response = api.complete(provider,key,Prompts.automaticAnalysis(),listOf(Turn("user",requestText(s,task.itemId,task),images)),onDelta=onDelta)
         require(response.calls.isEmpty()) { "自动整理只接受受限JSON" }
-        return codec.encodeToString(parse(response.text))
+        return codec.encodeToString(parse(response.text).forCollection(s.item(task.itemId).collection))
     }
     fun parse(text: String): AnalysisProposal {
         require(text.length <= 200_000)
@@ -55,7 +57,7 @@ object AnalysisPipeline {
                     attribution = if (link.userRole && link.role in setOf(MediaRole.WORK, MediaRole.ANNOTATION)) "用户明确指定图片角色" else segment.attribution)
             }
         }
-        return p.copy(segments = segments,
+        return p.forCollection(s.item(itemId).collection).copy(segments = segments,
             extractedWork = segments.filter { it.role == MediaRole.WORK && it.author == ImageAuthor.STUDENT && it.problemIndex == 0 && it.attribution.isNotBlank() }.joinToString("\n") { it.text },
             extractedAnnotation = segments.filter { it.role == MediaRole.ANNOTATION && it.problemIndex == 0 }.joinToString("\n") { it.text })
     }
@@ -174,7 +176,7 @@ object AnalysisPipeline {
         val analysis = ItemAnalysis(id = aId, itemId = original.id, inputVersion = original.inputVersion, taskId = t.id,
             knowledgeIds = Knowledge.forItem(next, original.id).map { it.id }, segments = p.segments, imageSources = ImageInputs.sources(next, original.id), extractedWork = p.extractedWork, extractedAnnotation = p.extractedAnnotation,
             errors = errors, pendingReason = when {
-                original.collection != ItemCollection.WRONG -> "课堂重点/笔记/收藏仅整理知识，不自动产生负面判断"
+                original.collection != ItemCollection.WRONG -> "笔记与收藏仅整理知识，不自动产生负面判断"
                 errors.isEmpty() -> "尚缺可核对的错误过程、待补充；错题分类只代表用户自述本题做错或不会"
                 else -> "AI 错因候选可修订；证据引用有效不等于模型已严格判对"
             }, confidence = if (confirmed) Confidence.CONFIRMED else Confidence.SUPPORTED)

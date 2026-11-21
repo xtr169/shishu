@@ -1,8 +1,13 @@
 package cn.shishu.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.JsonNames
 
-@Serializable enum class ItemCollection { WRONG, CLASSROOM, NOTE, SAVED }
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable enum class ItemCollection(val label: String, val defaultReason: String) {
+    WRONG("错题", "不会"), @JsonNames("CLASSROOM") NOTE("笔记", "笔记"), SAVED("收藏", "收藏")
+}
 @Serializable enum class EvidenceOrigin { SELF_REPORT, AI_INFERENCE, OBSERVED, USER_CORRECTION, LEGACY }
 @Serializable enum class Confidence { PENDING, SUPPORTED, CONFIRMED }
 @Serializable enum class LinkRole { INVOLVED, EVALUATED }
@@ -113,7 +118,7 @@ object Migrations {
         var next = s.copy(schema = 4, items = s.items.map { item -> item.copy(collection = when {
             item.kind == ItemKind.NOTE -> ItemCollection.NOTE
             item.reason == "不会" -> ItemCollection.WRONG
-            item.reason == "课堂重点" || item.source == "课堂重点" -> ItemCollection.CLASSROOM
+            item.reason == "课堂重点" || item.source == "课堂重点" -> ItemCollection.NOTE
             else -> ItemCollection.SAVED
         }) }, events = s.events.map { it.copy(origin = EvidenceOrigin.LEGACY) })
         next.items.forEach { next = Knowledge.sync(next, it.id, EvidenceOrigin.LEGACY) }

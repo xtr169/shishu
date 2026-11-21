@@ -4,7 +4,7 @@
 
 ## 独立领域数据
 
-- Item：原文、过程、教师批注、collection 与 reason、输入版本；错题/课堂重点/笔记/收藏独立于 QUESTION/NOTE。
+- Item：原文、过程、教师批注、collection 与 reason、输入版本；一级类别仅错题/笔记/收藏，独立于 QUESTION/NOTE。课堂重点与一般笔记同用 NOTE；CLASSROOM 仅作 JSON 读取别名，保存不会产生第四类。
 - KnowledgePoint：稳定UUID、规范名、精确别名、章节/父级、概念/条件/方法/易错点、来源与核验状态。新安装没有预设节点；角色不限定名称和领域。
 - ItemKnowledgeLink：多对多，INVOLVED 表示涉及；EVALUATED 由有效事件导出，附来源、置信和用户修订状态。不能用识别标签代替表现证据。
 - ItemAnalysis：当前题的知识、提取过程/批注、错因候选和逐字引用、输入版本、任务ID、确认/修订状态。

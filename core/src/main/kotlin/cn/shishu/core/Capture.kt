@@ -28,6 +28,13 @@ import kotlinx.serialization.encodeToString
 
 /** Business transitions only. Activity pause/disposal/recreation must never call finish. */
 object Captures {
+    val sources = listOf("课堂", "作业", "考试", "补充")
+    val reasons = listOf("不会", "典型", "笔记", "课堂重点", "收藏")
+    fun newItem(preferences: Preferences, id: String = newId()) = classify(Item(id = id, needsCheck = true), preferences.importCollection)
+    fun classify(item: Item, collection: ItemCollection) = if (item.collection == collection) item else item.copy(
+        collection = collection, kind = if (collection == ItemCollection.NOTE) ItemKind.NOTE else ItemKind.QUESTION,
+        reason = collection.defaultReason)
+
     fun active(s: Snapshot, itemId: String) = s.captures.lastOrNull { it.itemId == itemId && it.state != CaptureState.CLOSED }
     fun blocked(s: Snapshot, itemId: String?) = itemId != null && (active(s, itemId) != null || s.pendingImages.any { it.itemId == itemId })
     fun begin(s: Snapshot, item: Item): Snapshot {

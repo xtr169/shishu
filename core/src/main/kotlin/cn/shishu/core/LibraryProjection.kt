@@ -66,7 +66,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
         val methods = normalize((item.methods + linkedMethods.flatMap { it.aliases+it.name+it.id }).joinToString("\n"))
         item.id to ItemRow(item, links[item.id]?.firstOrNull()?.let { media[it.effectiveMediaId ?: it.mediaId] }, linked,
             learningState(eventsByItem[item.id].orEmpty()), currentAnalyses[item.id],
-            normalize(listOf(item.title, item.text, item.work, item.annotation, item.source, item.reason, knowledge, methods).joinToString("\n")), knowledge, methods)
+            normalize(listOf(item.title, item.text, item.work, item.annotation, item.collection.label, item.source, item.reason, knowledge, methods).joinToString("\n")), knowledge, methods)
     }
     val sortedRows = rows.values.filter { !it.item.archived }.sortedByDescending { it.item.updatedAt }
     val related = inputs.knowledgeLinks.filter {it.active}.groupBy { it.knowledgeId }.mapValues { (_, ls) -> ls.mapNotNull { rows[it.itemId] }.distinctBy { it.item.id }.filter { !it.item.archived } }

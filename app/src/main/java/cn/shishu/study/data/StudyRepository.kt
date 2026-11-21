@@ -77,11 +77,7 @@ class StudyRepository(val context: Context) {
         pending.forEach { p -> copyPending(p) }
         id
     } }
-    fun newCaptureItem(id: String = newId()): Item {
-        val c = mutable.value.preferences.importCollection
-        return Item(id = id, needsCheck = true, collection = c, kind = if (c == ItemCollection.NOTE) ItemKind.NOTE else ItemKind.QUESTION,
-            reason = when(c) { ItemCollection.WRONG -> "不会"; ItemCollection.CLASSROOM -> "课堂重点"; ItemCollection.NOTE -> "笔记"; else -> "收藏" })
-    }
+    fun newCaptureItem(id: String = newId()) = Captures.newItem(mutable.value.preferences, id)
     private suspend fun copyPending(p: PendingImage) {
         var created: Media? = null
         try {

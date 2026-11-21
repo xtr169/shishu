@@ -101,6 +101,23 @@ class CropPayloadBackupTest {
         }
         assertEquals(s.media.map { it.id }.toSet(),s.referencedMedia())
     }
+    @Test fun classroomNoteEditAndBackupKeepFormulaImageCropWorkAndAnnotationSeparate() = fixture { root, base ->
+        val preferences = Preferences(importCollection = ItemCollection.NOTE)
+        val note = Captures.newItem(preferences, base.items.single().id).copy(title = "课堂例题", text = "\\(x^2+1\\)",
+            source = "课堂", reason = "课堂重点", work = "我的代入过程", annotation = "老师圈出的条件")
+        val editing = Captures.begin(base.copy(preferences = preferences), base.items.single()).saveItem(note)
+        val saved = Captures.finish(editing.saveItem(editing.item(note.id).copy(text = "例：\\(x^2+2\\)")), note.id)
+        val archive = ByteArrayOutputStream().also { Backup.write(saved, root, it) }
+        Backup.inspect(archive.toByteArray().inputStream(), root).use { staged ->
+            val restored = RecordCodec.decode(RecordCodec.encode(staged.snapshot))
+            val found = restored.search(SearchFilter(collection = ItemCollection.NOTE, reason = "课堂重点")).single()
+            assertEquals(saved.item(note.id), found); assertEquals("例：\\(x^2+2\\)", found.text)
+            assertEquals(note.work, found.work); assertEquals(note.annotation, found.annotation); assertEquals(preferences, restored.preferences)
+            assertEquals(base.links, restored.links); assertEquals(base.media, restored.media)
+            restored.media.forEach { assertEquals(it.sha256, Backup.sha(File(staged.directory, "media/${it.file}"))) }
+            assertEquals(base.links.single().effectiveMediaId, ImageInputs.selected(restored, note.id).single().second.id)
+        }
+    }
     @Test fun historicalAnalysisDerivativeIsRetainedByGarbageCollectionReferences() = fixture { _,base ->
         val id = base.items.single().id; val link=base.links.single()
         val historical = ItemAnalysis(itemId=id,inputVersion=1,taskId=newId(),imageSources=listOf(ImageSource(link.mediaId,link.effectiveMediaId!!,1)))
