@@ -33,6 +33,8 @@ object TaskQueue {
     /** Reconciliation is part of the same local transaction as each edit/import. */
     fun reconcile(before: Snapshot, candidate: Snapshot, configured: (TaskKind) -> Boolean = { true }, online: Boolean = true): Snapshot {
         var s = CatalogState.reconcile(before, Knowledge.refreshEvaluated(candidate))
+        if (before.preferences.autoAnalysis && before.preferences.autoConsent && (!s.preferences.autoAnalysis || !s.preferences.autoConsent))
+            s = s.copy(receipts = s.receipts.map { it.copy(transcriptionAllowed = false) })
         val oldItems = before.items.associateBy { it.id }
         val oldLinks = before.links.groupBy { it.itemId }
         val newLinks = s.links.groupBy { it.itemId }
@@ -86,6 +88,10 @@ object TaskQueue {
         require(owns(s, id, lease)) { "资料、授权或处理阶段已变化，未发送" }
         val task = s.tasks.single { it.id == id }
         require(task.stage == TaskStage.REQUEST && !task.possiblySent && task.artifact.isBlank()) { "这次请求可能已发出；请明确重试" }
+        s.receipts.singleOrNull { it.taskId == id }?.let { receipt ->
+            require(receipt.sourceId == task.itemId && receipt.id == s.item(receipt.sourceId).currentIntakeId && receipt.version == task.inputVersion &&
+                receipt.digest == task.inputDigest && receipt.images == ImageInputs.sources(s, receipt.sourceId)) { "本次授权的题目或图片顺序已变，未发送" }
+        }
         return update(s, task.copy(possiblySent = true))
     }
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&

@@ -144,7 +144,10 @@ object ImageInputs {
     fun fullText(s: Snapshot, itemId: String): String {
         val item = s.item(itemId)
         val raw = item.copy(text = if (item.aiFilledText) "" else item.text, title = if (item.aiFilledTitle) "" else item.title,
-            knowledge = item.knowledge - item.aiKnowledge.toSet(), methods = item.methods - item.aiMethods.toSet(), answer = "", checkReport = "", uncertainty = "", originalText = "", aiKnowledge = emptyList(), aiMethods = emptyList())
+            knowledge = item.knowledge - item.aiKnowledge.toSet(), methods = item.methods - item.aiMethods.toSet(), answer = "", checkReport = "", uncertainty = "", originalText = "", aiKnowledge = emptyList(), aiMethods = emptyList(),
+            work = if (item.workSource?.origin in setOf(TranscriptOrigin.AUTOMATIC, TranscriptOrigin.REJECTED, TranscriptOrigin.UNSURE)) "" else item.work,
+            annotation = if (item.annotationSource?.origin in setOf(TranscriptOrigin.AUTOMATIC, TranscriptOrigin.REJECTED, TranscriptOrigin.UNSURE)) "" else item.annotation,
+            workSource = null, annotationSource = null, transcriptHolds = emptyList())
         val links = selected(s, itemId).map { (l, _) -> l.copy(segments = l.segments.filter { it.cropVersion == l.cropVersion }) }
         val text = "完整当前原始输入（旧AI结论不是原资料）：\n" + codec.encodeToString(raw) +
             "\n按以下顺序联合理解图片。mediaId为来源ID；人工指定优先；不得凭颜色推断作者：\n" + codec.encodeToString(links)

@@ -38,7 +38,12 @@ fun Snapshot.saveItem(item: Item): Snapshot {
     val changed = old != null && listOf(old.title, old.text, old.work, old.annotation, old.collection, old.knowledge, old.methods, old.kind, old.source, old.reason) !=
         listOf(item.title, item.text, item.work, item.annotation, item.collection, item.knowledge, item.methods, item.kind, item.source, item.reason)
     if (old == item) return this
-    return Knowledge.sync(copy(items = items.filterNot { it.id == item.id } + item.copy(updatedAt = now(),
+    var edited = item.copy(transcriptHolds = old?.transcriptHolds.orEmpty())
+    for (kind in transcriptKinds) {
+        val source = if (item.transcript(kind) != old?.transcript(kind).orEmpty()) TranscriptSource(TranscriptOrigin.MANUAL) else old?.sourceOf(kind)
+        edited = edited.withTranscript(kind, item.transcript(kind), source)
+    }
+    return Knowledge.sync(copy(items = items.filterNot { it.id == item.id } + edited.copy(updatedAt = now(),
         aiFilledText = item.aiFilledText && old?.text == item.text, aiFilledTitle = item.aiFilledTitle && old?.title == item.title,
         aiKnowledge = if (old?.knowledge == item.knowledge) item.aiKnowledge else emptyList(),
         aiMethods = if (old?.methods == item.methods) item.aiMethods else emptyList(),
@@ -52,7 +57,8 @@ fun Snapshot.split(id: String, parts: List<Pair<String, String>>): Snapshot {
     val original = item(id)
     val children = parts.map { (title, text) -> original.copy(id = newId(), title = title, text = text,
         sourceIds = listOf(id), relatedIds = emptyList(), answer = "", generated = false, verification = "未核验",
-        createdAt = now(), updatedAt = now(), archived = false) }
+        createdAt = now(), updatedAt = now(), archived = false, currentIntakeId = null, workSource = null, annotationSource = null,
+        work = if (original.autoOwns(ReviewKind.WORK)) "" else original.work, annotation = if (original.autoOwns(ReviewKind.ANNOTATION)) "" else original.annotation) }
     return copy(items = items.map { if (it.id == id) it.copy(archived = true) else it } + children,
         links = links + children.flatMap { child -> links.filter { it.itemId == id }.map { it.copy(itemId = child.id) } })
 }

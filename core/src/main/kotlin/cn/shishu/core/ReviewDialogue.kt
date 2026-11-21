@@ -46,7 +46,8 @@ object Dialogues {
             a.extractedWork, a.extractedAnnotation, a.errors, a.confidence, a.segments)
         else {
             require(task != null && task.kind == TaskKind.ORGANIZE && task.status == TaskStatus.NEEDS_CONFIRMATION && TaskQueue.validInput(s, task)) { "没有当前可核对的分析候选" }
-            AnalysisPipeline.sourced(s, itemId, if (s.receipts.any { it.taskId == task.id }) IntakeAnalysis.decode(task.artifact).first else AnalysisPipeline.parse(task.artifact))
+            val intake = s.receipts.any { it.taskId == task.id }
+            AnalysisPipeline.sourced(s, itemId, if (intake) IntakeAnalysis.decode(task.artifact).first else AnalysisPipeline.parse(task.artifact), intake)
         }
         val sourceTask = requireNotNull(task?.id ?: a?.taskId)
         val targets = p.items.indices.map { i ->
@@ -65,8 +66,10 @@ object Dialogues {
                 val single = p.items.size == 1
                 field(ReviewKind.TITLE, i, "$i:title", ReviewValue(text = if (single && !item.aiFilledTitle && item.title.isNotBlank()) item.title else part.title), single && !item.aiFilledTitle && item.title.isNotBlank() && item.title != "待整理资料")
                 field(ReviewKind.TEXT, i, "$i:text", ReviewValue(text = if (single && !item.aiFilledText && item.text.isNotBlank()) item.text else part.text), single && !item.aiFilledText && item.text.isNotBlank())
-                field(ReviewKind.WORK, i, "$i:work", ReviewValue(text = if (single) item.work else ""), single && item.work.isNotBlank())
-                field(ReviewKind.ANNOTATION, i, "$i:annotation", ReviewValue(text = if (single) item.annotation else ""), single && item.annotation.isNotBlank())
+                for (kind in transcriptKinds) {
+                    val id = stable("review:$sourceTask:$itemId:$i:${kind.name.lowercase()}")
+                    add(if (single) item.transcriptField(kind, id, i) else ReviewField(id, kind, i, ReviewValue()))
+                }
                 field(ReviewKind.METHODS, i, "$i:methods", ReviewValue(labels = if(single) item.methods else part.methods))
                 field(ReviewKind.KNOWLEDGE, i, "$i:knowledge", ReviewValue(labels = if (single && item.knowledge.isNotEmpty()) item.knowledge else part.knowledge), single && (item.knowledge - item.aiKnowledge.toSet()).isNotEmpty())
             }

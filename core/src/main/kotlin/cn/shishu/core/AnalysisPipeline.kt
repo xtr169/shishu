@@ -50,12 +50,22 @@ object AnalysisPipeline {
         }) { "图片角色分段无效" }
         return p
     }
-    fun sourced(s: Snapshot, itemId: String, p: AnalysisProposal): AnalysisProposal {
+    fun sourced(s: Snapshot, itemId: String, p: AnalysisProposal, intake: Boolean = false): AnalysisProposal {
         val links = s.links.filter { it.itemId == itemId }.associateBy { it.mediaId }
         require(p.segments.all { it.mediaId in links }) { "识别分段引用了未提供的图片" }
         val segments = links.values.flatMap { link ->
             val manual = link.segments.filter { it.userEdited && it.cropVersion == link.cropVersion }
-            if (manual.isNotEmpty()) manual else p.segments.filter { it.mediaId == link.mediaId }.map { segment ->
+            if (manual.isNotEmpty()) manual.map { segment ->
+                if (!intake) segment else {
+                    val echoed = p.segments.singleOrNull { it.mediaId == link.mediaId && it.text == segment.text && it.author == segment.author && it.role == segment.role }
+                    segment.copy(problemIndex = echoed?.problemIndex, attribution = echoed?.attribution.orEmpty())
+                }
+            } else p.segments.filter { it.mediaId == link.mediaId }.map { segment ->
+                if (intake) {
+                    val conflict = link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) && link.role != segment.role
+                    return@map segment.copy(userEdited = false, cropVersion = link.cropVersion, confidence =
+                        if (conflict || segment.confidence == Confidence.CONFIRMED || segment.cropVersion !in setOf(0L, link.cropVersion)) Confidence.PENDING else segment.confidence)
+                }
                 val role = if (link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED)) link.role else segment.role
                 val author = if (link.userRole) when(link.role) { MediaRole.WORK -> ImageAuthor.STUDENT; MediaRole.ANNOTATION -> ImageAuthor.TEACHER; else -> segment.author } else segment.author
                 segment.copy(role = role, author = author, userEdited = false, cropVersion = link.cropVersion,
@@ -64,7 +74,7 @@ object AnalysisPipeline {
         }
         return p.forCollection(s.item(itemId).collection).copy(segments = segments,
             extractedWork = segments.filter { it.role == MediaRole.WORK && it.author == ImageAuthor.STUDENT && it.problemIndex == 0 && it.attribution.isNotBlank() }.joinToString("\n") { it.text },
-            extractedAnnotation = segments.filter { it.role == MediaRole.ANNOTATION && it.problemIndex == 0 }.joinToString("\n") { it.text })
+            extractedAnnotation = segments.filter { it.role == MediaRole.ANNOTATION && it.author == ImageAuthor.TEACHER && it.problemIndex == 0 }.joinToString("\n") { it.text })
     }
     private fun evidence(item: Item, proposal: AnalysisProposal, error: ErrorCandidate): Boolean = when(error.source) {
         QuoteSource.STUDENT_WORK -> error.quote in item.work && item.work.isNotBlank()

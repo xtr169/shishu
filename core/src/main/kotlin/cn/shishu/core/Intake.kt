@@ -7,12 +7,14 @@ import java.util.Locale
 
 @Serializable enum class BodyState { PENDING, SAVED, SKIPPED }
 @Serializable data class IntakeTarget(val itemId: String, val position: Int, val printedNumber: String? = null,
-    val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList(), val nodeVersions: Map<String,Long> = emptyMap(), val linksSettled: Boolean = false) {
+    val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList(), val nodeVersions: Map<String,Long> = emptyMap(), val linksSettled: Boolean = false,
+    val transcriptChecked: Boolean = false) {
     val label get() = printedNumber?.let { "第${it}题" } ?: "本页第 ${position + 1} 处 · 原题号未识别"
 }
 @Serializable data class IntakeReceipt(val id: String, val sourceId: String, val version: Long, val digest: String,
     val images: List<ImageSource>, val taskId: String? = null, val localReason: String = "", val createdAt: Long = now(),
-    val targets: List<IntakeTarget> = emptyList(), val directoryAllowed: Boolean = true, val directoryNote: String = "", val revision: Long = 1)
+    val targets: List<IntakeTarget> = emptyList(), val directoryAllowed: Boolean = true, val directoryNote: String = "", val revision: Long = 1,
+    val transcriptionAllowed: Boolean = true)
 
 object Intakes {
     fun finish(s: Snapshot, session: CaptureSession): Snapshot {

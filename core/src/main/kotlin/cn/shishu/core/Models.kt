@@ -27,6 +27,8 @@ fun now(): Long = System.currentTimeMillis()
     val currentIntakeId: String? = null,
     val aiFilledText: Boolean = false, val aiFilledTitle: Boolean = false,
     val aiKnowledge: List<String> = emptyList(), val aiMethods: List<String> = emptyList(), val sourceProblemIndex: Int? = null,
+    val workSource: TranscriptSource? = null, val annotationSource: TranscriptSource? = null,
+    val transcriptHolds: List<TranscriptHold> = emptyList(),
 )
 @Serializable data class Media(val id: String = newId(), val file: String, val sha256: String, val size: Long, val mime: String, val sourceId: String? = null, val crop: CropSpec? = null)
 @Serializable data class ItemMedia(val itemId: String, val mediaId: String, val role: MediaRole = MediaRole.AUTO,
@@ -94,7 +96,7 @@ fun now(): Long = System.currentTimeMillis()
 fun Snapshot.item(id: String): Item = items.firstOrNull { it.id == id } ?: error("题目不存在或已删除")
 fun Item.forContext(): Item = copy(text = text.take(9000) + if (text.length > 9000) "\n（正文因上下文预算截断，缺失部分不能猜测）" else "",
     work = work.take(4000), annotation = annotation.take(2000), originalText = "", answer = "", checkReport = "",
-    uncertainty = uncertainty.take(600), trainingGoal = trainingGoal.take(600), sourceIds = sourceIds.take(8), relatedIds = relatedIds.take(8))
+    uncertainty = uncertainty.take(600), trainingGoal = trainingGoal.take(600), sourceIds = sourceIds.take(8), relatedIds = relatedIds.take(8), transcriptHolds = emptyList())
 fun Snapshot.provider(task: TaskKind): Provider =
     providers.firstOrNull { it.id == (preferences.overrides[task] ?: preferences.defaultProviderId) }
         ?: error("请先在设置中配置当前任务的模型提供商")

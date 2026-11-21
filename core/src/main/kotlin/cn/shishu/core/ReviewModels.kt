@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable enum class ReviewKind { TITLE, TEXT, WORK, ANNOTATION, KNOWLEDGE, SEGMENT, ERROR, METHODS, METHOD_ATTEMPT }
 @Serializable enum class ReviewState { PENDING, CORRECT, REJECTED, UNSURE }
-@Serializable enum class ReviewOrigin { AI_CANDIDATE, USER_PROVIDED, USER_REVIEWED_AI }
+@Serializable enum class ReviewOrigin { AI_CANDIDATE, USER_PROVIDED, USER_REVIEWED_AI, EXISTING }
 /** Exactly one payload is permitted, according to the field's program-owned kind. */
 @Serializable data class ReviewValue(val text: String = "", val labels: List<String> = emptyList(),
     val segment: ImageSegment? = null, val error: ErrorCandidate? = null, val performances: List<MethodPerformance> = emptyList())

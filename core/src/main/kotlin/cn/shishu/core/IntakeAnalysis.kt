@@ -16,7 +16,7 @@ object IntakeAnalysis {
 
     fun apply(s: Snapshot, receipt: IntakeReceipt, task: StudyTask): Snapshot {
         if(receipt.targets.isNotEmpty()) return IntakeBodies.settle(s,receipt)
-        val (parsed, issue) = decode(task.artifact); val proposal = AnalysisPipeline.sourced(s, receipt.sourceId, parsed)
+        val (parsed, issue) = decode(task.artifact); val proposal = AnalysisPipeline.sourced(s, receipt.sourceId, parsed, intake = true)
         var next = IntakeBodies.bind(s, receipt, proposal)
         val bound = next.receipts.single { it.id == receipt.id }
         val single = proposal.items.singleOrNull()
