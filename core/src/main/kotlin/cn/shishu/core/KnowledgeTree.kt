@@ -54,7 +54,7 @@ object KnowledgeRestoration {
         val removedKnowledge=current.knowledgeLinks.filter { it.itemId in itemIds && it.knowledgeId in byId && it.userEdited && !it.active }
         val removedMethods=current.methodLinks.filter { it.itemId in itemIds && it.methodId in byId && it.userEdited && !it.active }
         val suppressed=incoming.preferences.suppressedEventIds + current.preferences.suppressedEventIds
-        val s=incoming.copy(knowledgePoints=byId.values.toList(),receipts=incoming.receipts.map { it.copy(directoryAllowed=false) },
+        val s=incoming.copy(items=TranscriptFeedback.restore(incoming,current), knowledgePoints=byId.values.toList(),receipts=incoming.receipts.map { it.copy(directoryAllowed=false, transcriptionAllowed=false) },
             knowledgeLinks=(removedKnowledge+incoming.knowledgeLinks).distinctBy { Triple(it.itemId,it.knowledgeId,it.role) },
             methodLinks=(removedMethods+incoming.methodLinks).distinctBy { it.itemId to it.methodId },
             events=incoming.events.map { if(it.id in suppressed) it.copy(excluded=true) else it },

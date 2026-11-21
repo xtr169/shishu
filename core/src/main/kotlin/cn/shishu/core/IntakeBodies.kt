@@ -39,18 +39,34 @@ object IntakeBodies {
     internal fun transcribe(s: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue): Snapshot =
         write(s, receipt.id, dialogue.revision, setOf(receipt.sourceId), Dialogues.stable("transcription:${receipt.id}"), automatic = true).snapshot
 
-    fun reuseSaved(s: Snapshot, itemId: String): Snapshot {
+    fun reuseSaved(s: Snapshot, itemId: String, expectedReceiptId: String? = null): Snapshot {
         val item = s.items.find { it.id == itemId } ?: return s
         val receiptId = item.currentIntakeId ?: item.sourceIds.singleOrNull()?.let { source -> s.items.find { it.id == source }?.currentIntakeId } ?: return s
+        if (expectedReceiptId != null && receiptId != expectedReceiptId) return s
         val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return s
         val target = receipt.targets.singleOrNull { it.itemId == itemId && it.body == BodyState.SAVED && !it.transcriptChecked } ?: return s
         val dialogue = s.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return s
         val batch = TranscriptBatch.verified(s, receipt, dialogue) ?: return s
         if (!batch.current(target)) return s
+        val body = text(dialogue, target.position)
+        if (body.value.text != item.text || body.applied in transcriptDenials || body.state in transcriptDenials ||
+            (receipt.targets.size > 1 && dialogue.applications.none { it.decisions[body.id] == ReviewState.CORRECT })) return s
         val projected = batch.project(item, target)
-        val preview = batch.preview(dialogue)
+        val preview = batch.preview(dialogue, itemId)
+        if (projected == item && preview == dialogue) return s
         val next = if (projected == item) s else s.copy(items = s.items.map { if (it != item) it else projected.copy(inputVersion = item.inputVersion + 1, updatedAt = now()) })
         return finishWrite(s, next, receipt, preview, setOf(itemId))
+    }
+
+    internal fun preview(s: Snapshot, dialogue: ReviewDialogue): ReviewDialogue {
+        val receipt = s.receipts.singleOrNull { it.taskId == dialogue.sourceTaskId && it.sourceId == dialogue.itemId } ?: return dialogue
+        return TranscriptBatch.verified(s, receipt, dialogue)?.preview(dialogue) ?: dialogue
+    }
+
+    fun refreshPreview(s: Snapshot, dialogueId: String): Snapshot {
+        val dialogue = Dialogues.get(s, dialogueId)
+        val refreshed = preview(s, dialogue)
+        return if (refreshed == dialogue) s else Dialogues.put(s, refreshed.copy(revision = dialogue.revision + 1))
     }
 
     private fun write(s: Snapshot, receiptId: String, revision: Long, ids: Set<String>, operation: String, automatic: Boolean): SavedBodies {
@@ -71,7 +87,8 @@ object IntakeBodies {
             val field = text(dialogue, target.position); val value = shown(dialogue, field); val binding = dialogue.targets[target.position]
             val prior = s.items.find { it.id == target.itemId }; val userText = prior != null && !prior.aiFilledText && prior.text.isNotBlank()
             require(target.body == BodyState.PENDING && (eligible(dialogue, field) || automatic && userText && field.locked && value.text == prior?.text) &&
-                (!userText || prior?.text == value.text) && binding.version == prior?.inputVersion && (prior == null || !Captures.blocked(s, prior.id) && binding.digest == TaskQueue.digest(s, prior.id))) { "${target.label}的正文已锁定、被否定或已有修改；本批未保存，可只选其他题" }
+                (!userText || prior?.text == value.text) && binding.itemId == target.itemId && binding.version == prior?.inputVersion &&
+                (prior == null || !prior.archived && !Captures.blocked(s, prior.id) && binding.digest == TaskQueue.digest(s, prior.id))) { "${target.label}的正文已锁定、被否定或已有修改；本批未保存，可只选其他题" }
             Dialogues.validateValue(dialogue, field, value)
             val base = prior ?: Item(id = target.itemId, sourceIds = listOf(original.id), sourceProblemIndex = target.position, collection = original.collection,
                 kind = original.kind, source = original.source, reason = original.reason)

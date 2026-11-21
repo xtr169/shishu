@@ -3,7 +3,7 @@ package cn.shishu.core
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 
-@Serializable enum class TranscriptOrigin { AUTOMATIC, MANUAL, REVIEWED, REJECTED, UNSURE }
+@Serializable enum class TranscriptOrigin { AUTOMATIC, MANUAL, REVIEWED, REJECTED, UNSURE, PRESERVED }
 @Serializable data class TranscriptPiece(val fieldId: String, val image: ImageSource)
 @Serializable data class TranscriptSource(val origin: TranscriptOrigin, val receiptId: String? = null,
     val pieces: List<TranscriptPiece> = emptyList(), val digest: String = "", val restricted: Boolean = false)
@@ -29,6 +29,7 @@ fun Item.transcriptLabel(kind: ReviewKind): String = when (sourceOf(kind)?.origi
     TranscriptOrigin.REVIEWED -> "已逐项核对"
     TranscriptOrigin.REJECTED -> "已标为有误，不自动填入"
     TranscriptOrigin.UNSURE -> "已标为存疑，不自动填入"
+    TranscriptOrigin.PRESERVED -> "本机已保留，来源待核对"
     null -> if (transcript(kind).isNotEmpty()) "已有记录（来源未标注）" else ""
 }
 
@@ -54,9 +55,11 @@ internal fun Item.transcriptField(kind: ReviewKind, id: String, problem: Int): R
     val origin = when {
         source == TranscriptOrigin.MANUAL -> ReviewOrigin.USER_PROVIDED
         state != ReviewState.PENDING -> ReviewOrigin.USER_REVIEWED_AI
-        transcript(kind).isNotEmpty() && !autoOwns(kind) -> ReviewOrigin.EXISTING
+        source == TranscriptOrigin.PRESERVED || transcript(kind).isNotEmpty() && !autoOwns(kind) -> ReviewOrigin.EXISTING
         else -> ReviewOrigin.AI_CANDIDATE
     }
     return ReviewField(id, kind, problem, ReviewValue(text = transcript(kind)), state, state,
         locked = state != ReviewState.PENDING || origin == ReviewOrigin.EXISTING, origin = origin)
 }
+
+internal fun Item.hasWrittenWork() = work.isNotBlank() && workSource?.origin !in setOf(TranscriptOrigin.AUTOMATIC, TranscriptOrigin.REJECTED, TranscriptOrigin.UNSURE, TranscriptOrigin.PRESERVED)

@@ -2,6 +2,7 @@ package cn.shishu.core
 
 internal class TranscriptBatch private constructor(private val snapshot: Snapshot, private val receipt: IntakeReceipt,
     private val dialogue: ReviewDialogue, private val originals: Map<String, ImageSegment>) {
+    private val blockedImages = TranscriptFeedback.blockedImages(snapshot, receipt)
 
     fun current(target: IntakeTarget): Boolean {
         val bound = dialogue.targets.getOrNull(target.position) ?: return false
@@ -12,20 +13,23 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
     }
 
     fun project(base: Item, target: IntakeTarget, fields: List<ReviewField> = dialogue.fields,
-        edits: List<ReviewEdit> = dialogue.edits, unresolved: List<String> = dialogue.unresolved): Item {
+        edits: List<ReviewEdit> = dialogue.edits, unresolved: List<String> = dialogue.unresolved, applying: Set<String> = emptySet()): Item {
         if (base.id != target.itemId || !current(target)) return base
         var item = base
         val pending = edits.map { it.change.fieldId }.toSet() + unresolved
-        val holds = snapshot.item(receipt.sourceId).transcriptHolds
+        val reviewed = dialogue.applications.flatMap { it.decisions.keys }.toSet() + applying
         for (kind in transcriptKinds) {
             val lane = fields.single { it.problem == target.position && it.kind == kind }
             val previous = item.sourceOf(kind)
+            if (lane.applied != ReviewState.PENDING && lane.id in reviewed && (item.autoOwns(kind) || previous == null && item.transcript(kind).isEmpty())) {
+                item = item.reviewedTranscript(lane, receipt.id); continue
+            }
             if (lane.locked || lane.state in transcriptDenials || lane.applied != ReviewState.PENDING || lane.id in pending ||
                 (previous != null || item.transcript(kind).isNotEmpty()) && !item.autoOwns(kind) ||
                 previous?.restricted == true && previous.receiptId != receipt.id) continue
             val pieces = mutableListOf<TranscriptPiece>(); val lines = mutableListOf<String>()
             for (image in receipt.images) {
-                if (holds.any { it.kind == kind && it.mediaId == image.mediaId && it.allowedReceipt != receipt.id }) continue
+                if ((image.mediaId to kind) in blockedImages) continue
                 for (field in fields) {
                     if (field.kind != ReviewKind.SEGMENT) continue
                     val segment = field.value.segment ?: continue
@@ -36,7 +40,7 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
                     if (kind == ReviewKind.WORK && (segment.role != MediaRole.WORK || segment.author != ImageAuthor.STUDENT) ||
                         kind == ReviewKind.ANNOTATION && (segment.role != MediaRole.ANNOTATION || segment.author != ImageAuthor.TEACHER)) continue
                     val raw = originals[field.id] ?: continue
-                    if (field.applied != ReviewState.CORRECT && (segment.confidence == Confidence.PENDING || raw.confidence != Confidence.SUPPORTED ||
+                    if (!(field.applied == ReviewState.CORRECT && field.id in reviewed) && (segment.confidence == Confidence.PENDING || raw.confidence != Confidence.SUPPORTED ||
                         raw.author != segment.author || raw.role != segment.role || raw.problemIndex != segment.problemIndex ||
                         raw.attribution.isBlank() || raw.text != segment.text)) continue
                     pieces += TranscriptPiece(field.id, image); lines += segment.text
@@ -51,15 +55,15 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
         return item
     }
 
-    fun preview(current: ReviewDialogue): ReviewDialogue {
-        val previews = receipt.targets.filter(::current).associate { target ->
+    fun preview(updated: ReviewDialogue, only: String? = null): ReviewDialogue {
+        val previews = receipt.targets.filter { (only == null || it.itemId == only) && current(it) }.associate { target ->
             val base = snapshot.items.find { it.id == target.itemId } ?: Item(id = target.itemId)
-            target.position to project(base, target, current.fields, current.edits, current.unresolved)
+            target.position to project(base, target, updated.fields, updated.edits, updated.unresolved, updated.applications.lastOrNull()?.decisions?.keys.orEmpty())
         }
-        return current.copy(fields = current.fields.map { field ->
+        return updated.copy(fields = updated.fields.map { field ->
             val item = previews[field.problem]
             if (item == null || field.kind !in transcriptKinds || field.locked || field.state != ReviewState.PENDING ||
-                field.applied != ReviewState.PENDING || current.edits.any { it.change.fieldId == field.id }) field
+                field.applied != ReviewState.PENDING || updated.edits.any { it.change.fieldId == field.id }) field
             else field.copy(value = ReviewValue(text = item.transcript(field.kind)))
         })
     }
@@ -69,12 +73,14 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
             if (!receipt.transcriptionAllowed || !s.preferences.autoConsent || !s.preferences.autoAnalysis || receipt.images.isEmpty()) return null
             val task = s.tasks.singleOrNull { it.id == receipt.taskId && it.id == dialogue.sourceTaskId && it.itemId == receipt.sourceId } ?: return null
             val source = s.items.singleOrNull { it.id == receipt.sourceId } ?: return null
-            if (!task.automatic || !task.possiblySent || task.kind != TaskKind.ORGANIZE || task.stage !in setOf(TaskStage.APPLY, TaskStage.DONE) ||
+            val dispatched = if (task.intakeDispatchStamp.isEmpty()) task.possiblySent && (source.inputVersion > receipt.version || receipt.digest == dialogue.inputDigest)
+                else task.intakeDispatchStamp == receipt.dispatchStamp()
+            if (!task.automatic || !dispatched || task.kind != TaskKind.ORGANIZE || task.stage !in setOf(TaskStage.APPLY, TaskStage.DONE) ||
                 task.status !in setOf(TaskStatus.RUNNING, TaskStatus.NEEDS_CONFIRMATION, TaskStatus.COMPLETED) ||
                 receipt.id != source.currentIntakeId || dialogue.itemId != source.id || source.archived || Captures.blocked(s, source.id) ||
                 dialogue.invalidReason.isNotBlank() || task.inputVersion != source.inputVersion || task.inputDigest != dialogue.inputDigest ||
                 dialogue.inputVersion != source.inputVersion || dialogue.inputDigest != TaskQueue.digest(s, source.id) ||
-                (source.inputVersion == receipt.version && receipt.digest != dialogue.inputDigest) || receipt.version > source.inputVersion ||
+                receipt.version > source.inputVersion ||
                 receipt.images != dialogue.images || receipt.images != runCatching { ImageInputs.sources(s, source.id) }.getOrNull() ||
                 receipt.targets.map { it.itemId } != dialogue.targets.map { it.itemId }) return null
             val raw = runCatching { IntakeAnalysis.decode(task.artifact).first }.getOrNull() ?: return null
@@ -84,7 +90,7 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
                 for (image in receipt.images) {
                     val segments = raw.segments.filter { it.mediaId == image.mediaId }
                     val fields = dialogue.fields.filter { it.kind == ReviewKind.SEGMENT && it.value.segment?.mediaId == image.mediaId }
-                    if (fields.size != segments.size) continue
+                    if (fields.size < segments.size) continue
                     fields.zip(segments).forEach { (field, segment) ->
                         val bound = firstValues[field.id] ?: field.value.segment
                         if (bound?.mediaId == image.mediaId && bound.cropVersion == image.cropVersion && bound.text == segment.text &&

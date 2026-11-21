@@ -17,6 +17,7 @@ object Validation {
         KnowledgeChanges.validateStored(s)
         val items = ids(s.items.map { it.id }); val media = ids(s.media.map { it.id })
         ids(s.receipts.map { it.id }); Intakes.validate(s)
+        TranscriptFeedback.validate(s)
         val events = ids(s.events.map { it.id }); ids(s.memories.map { it.id }); ids(s.messages.map { it.id })
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
         val topics = ids(s.knowledgePoints.map { it.id }); val analyses = ids(s.analyses.map { it.id }); ids(s.tasks.map { it.id })

@@ -55,17 +55,8 @@ object AnalysisPipeline {
         require(p.segments.all { it.mediaId in links }) { "识别分段引用了未提供的图片" }
         val segments = links.values.flatMap { link ->
             val manual = link.segments.filter { it.userEdited && it.cropVersion == link.cropVersion }
-            if (manual.isNotEmpty()) manual.map { segment ->
-                if (!intake) segment else {
-                    val echoed = p.segments.singleOrNull { it.mediaId == link.mediaId && it.text == segment.text && it.author == segment.author && it.role == segment.role }
-                    segment.copy(problemIndex = echoed?.problemIndex, attribution = echoed?.attribution.orEmpty())
-                }
-            } else p.segments.filter { it.mediaId == link.mediaId }.map { segment ->
-                if (intake) {
-                    val conflict = link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) && link.role != segment.role
-                    return@map segment.copy(userEdited = false, cropVersion = link.cropVersion, confidence =
-                        if (conflict || segment.confidence == Confidence.CONFIRMED || segment.cropVersion !in setOf(0L, link.cropVersion)) Confidence.PENDING else segment.confidence)
-                }
+            val raw = p.segments.filter { it.mediaId == link.mediaId }
+            if (intake) intakeSegments(link, raw, manual) else if (manual.isNotEmpty()) manual else raw.map { segment ->
                 val role = if (link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED)) link.role else segment.role
                 val author = if (link.userRole) when(link.role) { MediaRole.WORK -> ImageAuthor.STUDENT; MediaRole.ANNOTATION -> ImageAuthor.TEACHER; else -> segment.author } else segment.author
                 segment.copy(role = role, author = author, userEdited = false, cropVersion = link.cropVersion,
@@ -76,10 +67,25 @@ object AnalysisPipeline {
             extractedWork = segments.filter { it.role == MediaRole.WORK && it.author == ImageAuthor.STUDENT && it.problemIndex == 0 && it.attribution.isNotBlank() }.joinToString("\n") { it.text },
             extractedAnnotation = segments.filter { it.role == MediaRole.ANNOTATION && it.author == ImageAuthor.TEACHER && it.problemIndex == 0 }.joinToString("\n") { it.text })
     }
+    private fun intakeSegments(link: ItemMedia, raw: List<ImageSegment>, manual: List<ImageSegment>): List<ImageSegment> {
+        val used = mutableSetOf<String>()
+        val bound = raw.map { segment ->
+            val local = manual.singleOrNull { it.id == segment.id } ?: manual.singleOrNull { it.text == segment.text && raw.count { other -> other.text == segment.text } == 1 }
+            if (local != null && used.add(local.id)) {
+                local.copy(problemIndex = segment.problemIndex, attribution = segment.attribution,
+                    confidence = if (local.role == segment.role && local.author == segment.author && local.text == segment.text) local.confidence else Confidence.PENDING)
+            } else {
+                val conflict = manual.isNotEmpty() || link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) && link.role != segment.role
+                segment.copy(userEdited = false, cropVersion = link.cropVersion, confidence =
+                    if (conflict || segment.confidence == Confidence.CONFIRMED || segment.cropVersion !in setOf(0L, link.cropVersion)) Confidence.PENDING else segment.confidence)
+            }
+        }
+        return bound + manual.filterNot { it.id in used }.map { it.copy(problemIndex = null, attribution = "", confidence = Confidence.PENDING) }
+    }
     private fun evidence(item: Item, proposal: AnalysisProposal, error: ErrorCandidate): Boolean = when(error.source) {
-        QuoteSource.STUDENT_WORK -> error.quote in item.work && item.work.isNotBlank()
+        QuoteSource.STUDENT_WORK -> item.hasWrittenWork() && error.quote in item.work
         // Explicit first-person report is recorded in work, never inferred from the problem or teacher correction.
-        QuoteSource.STUDENT_REPORT -> error.quote in item.work && item.work.isNotBlank()
+        QuoteSource.STUDENT_REPORT -> item.hasWrittenWork() && error.quote in item.work
         QuoteSource.TEACHER_ANNOTATION -> false
         QuoteSource.EXTRACTED_WORK -> proposal.segments.any { segment -> segment.role == MediaRole.WORK && segment.author == ImageAuthor.STUDENT &&
             segment.problemIndex == 0 && segment.attribution.isNotBlank() && segment.confidence != Confidence.PENDING && error.quote in segment.text &&
@@ -125,7 +131,7 @@ object AnalysisPipeline {
                 val part = p.copy(items = listOf(p.items[index]), segments = segments,
                     errors = p.errors.filter { it.problemIndex == index }.map { it.copy(problemIndex = 0) },
                     extractedWork = segments.filter { it.role == MediaRole.WORK && it.author == ImageAuthor.STUDENT }.joinToString("\n") { it.text },
-                    extractedAnnotation = segments.filter { it.role == MediaRole.ANNOTATION }.joinToString("\n") { it.text })
+                    extractedAnnotation = segments.filter { it.role == MediaRole.ANNOTATION && it.author == ImageAuthor.TEACHER }.joinToString("\n") { it.text })
                 next = record(next, child, part, t, confirmed)
             }
             return TaskQueue.update(next, t.copy(status = TaskStatus.COMPLETED, stage = TaskStage.DONE, lease = "", error = "多题已确认拆分；仅明确归属的分段用于各题，未明部分保留在原始页"))

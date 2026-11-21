@@ -40,7 +40,8 @@ object StructuredOutput {
         } else {
             val children = proposal.items.map { p -> Item(title = p.title, text = p.text, kind = p.kind, knowledge = p.knowledge,
                 methods = p.methods, needsCheck = true, uncertainty = p.uncertainty, sourceIds = listOf(original.id),
-                source = original.source, reason = original.reason, work = original.work, annotation = original.annotation) }
+                source = original.source, reason = original.reason, work = if (original.autoOwns(ReviewKind.WORK)) "" else original.work,
+                annotation = if (original.autoOwns(ReviewKind.ANNOTATION)) "" else original.annotation) }
             s.copy(items = s.items.map { if (it.id == original.id) it.copy(archived = true) else it } + children,
                 links = s.links + children.flatMap { child -> s.links.filter { it.itemId == original.id }.map { it.copy(itemId = child.id) } })
         }

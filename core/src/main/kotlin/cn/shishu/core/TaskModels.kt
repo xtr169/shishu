@@ -18,6 +18,7 @@ import kotlinx.serialization.Serializable
     val dialogueId: String? = null, val dialogueRevision: Long = 0,
     val catalogRevision: Long = 0, val knowledgeSources: List<KnowledgeSource> = emptyList(),
     val knowledgeRoots: List<String> = emptyList(), val previousKnowledgeProposal: String? = null,
+    val intakeDispatchStamp: String = "",
 )
 @Serializable enum class ErrorCategory { CONCEPT, METHOD, REASONING, CALCULATION, READING }
 @Serializable enum class QuoteSource { STUDENT_WORK, STUDENT_REPORT, TEACHER_ANNOTATION, EXTRACTED_WORK }

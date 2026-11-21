@@ -39,16 +39,22 @@ fun Snapshot.saveItem(item: Item): Snapshot {
         listOf(item.title, item.text, item.work, item.annotation, item.collection, item.knowledge, item.methods, item.kind, item.source, item.reason)
     if (old == item) return this
     var edited = item.copy(transcriptHolds = old?.transcriptHolds.orEmpty())
+    val bindings = mutableMapOf<ReviewKind, IntakeReceipt>()
     for (kind in transcriptKinds) {
-        val source = if (item.transcript(kind) != old?.transcript(kind).orEmpty()) TranscriptSource(TranscriptOrigin.MANUAL) else old?.sourceOf(kind)
+        val source = if (item.transcript(kind) != old?.transcript(kind).orEmpty()) {
+            val receipt = old?.let { TranscriptFeedback.bindingForEdit(this, it, kind) }
+            if (receipt != null) bindings[kind] = receipt
+            TranscriptSource(TranscriptOrigin.MANUAL, receipt?.id)
+        } else old?.sourceOf(kind)
         edited = edited.withTranscript(kind, item.transcript(kind), source)
     }
-    return Knowledge.sync(copy(items = items.filterNot { it.id == item.id } + edited.copy(updatedAt = now(),
+    val saved = Knowledge.sync(copy(items = items.filterNot { it.id == item.id } + edited.copy(updatedAt = now(),
         aiFilledText = item.aiFilledText && old?.text == item.text, aiFilledTitle = item.aiFilledTitle && old?.title == item.title,
         aiKnowledge = if (old?.knowledge == item.knowledge) item.aiKnowledge else emptyList(),
         aiMethods = if (old?.methods == item.methods) item.aiMethods else emptyList(),
         inputVersion = if (changed) old!!.inputVersion + 1 else old?.inputVersion ?: 1,
         originalText = item.originalText.ifEmpty { old?.let { prior -> prior.originalText.ifEmpty { prior.text } } ?: item.text })), item.id, EvidenceOrigin.USER_CORRECTION)
+    return bindings.entries.fold(saved) { next, (kind, receipt) -> TranscriptFeedback.holdLane(next, receipt, kind) }
 }
 
 /** Archive originals so split/merge provenance always remains inspectable. */

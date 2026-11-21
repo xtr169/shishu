@@ -73,6 +73,16 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     }
 }
 
+@Composable private fun TranscriptInfo(item: Item, kind: ReviewKind, source: TranscriptSource?) {
+    val label = remember(item, kind) { item.transcriptLabel(kind) }
+    if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelMedium)
+    val go = LocalStudyOpen.current
+    source?.receiptId?.let { id ->
+        val count = source.pieces.size
+        TextButton({ go(Place.RECEIPT, id) }) { Text(if (count > 0) "看这 $count 段的原页与核对记录" else "查看来源回执") }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun DetailScreen(vm: StudyViewModel, s: Snapshot, item: Item, open: (String) -> Unit,
     edit: () -> Unit, pick: () -> Unit, camera: () -> Unit, deleted: () -> Unit, topic: (String) -> Unit,
@@ -84,6 +94,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     val bodyTab = if (note) "笔记" else "题目"
     val analysisTab = if (note) "整理结果" else "错因分析"
     var answer by rememberSaveable(item.id) { mutableStateOf(false) }; var tab by rememberSaveable(item.id, bodyTab) { mutableStateOf(bodyTab) }
+    LaunchedEffect(item.id) { vm.captureAction { vm.repo.readStudentWork(item.id) } }
     val index = LocalLibrary.current.index
     val itemLinks = index.links[item.id].orEmpty()
     val events = remember(s.events, item.id) { s.events.filter { it.itemId == item.id }.sortedByDescending { it.time } }
@@ -141,8 +152,14 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                 }
                 }
                 "我的过程" -> block("work") {
-                    SheetCard("学生原始作答") { MathText(item.work.ifBlank { "还没有作答过程。记录原始尝试或卡在哪一步，有助于区分错因。" }); TextButton(edit) { Text("补充 / 修正过程") } }
-                    if (item.annotation.isNotBlank()) SheetCard("教师批注 / 更正") { MathText(item.annotation) }
+                    SheetCard("我的过程") {
+                        TranscriptInfo(item, ReviewKind.WORK, item.workSource)
+                        MathText(item.work.ifBlank { "还没有作答过程。可补充原始尝试，也可以留空。" }); TextButton(edit) { Text("补充 / 修正过程") }
+                    }
+                    if (item.annotation.isNotBlank() || item.annotationSource != null) SheetCard("教师批注") {
+                        TranscriptInfo(item, ReviewKind.ANNOTATION, item.annotationSource)
+                        MathText(item.annotation.ifBlank { "未填入批注。" })
+                    }
                 }
                 analysisTab -> block("analysis") { AnalysisPanel(vm, s, item, tasks) }
                 else -> {

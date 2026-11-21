@@ -9,6 +9,7 @@ object Dialogues {
     fun stable(key: String): String = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
     fun get(s: Snapshot, id: String) = s.dialogues.first { it.id == id }
     internal fun put(s: Snapshot, d: ReviewDialogue) = s.copy(dialogues = s.dialogues.filterNot { it.id == d.id } + d)
+    private fun putPreview(s: Snapshot, d: ReviewDialogue) = put(s, IntakeBodies.preview(s, d))
     internal fun images(s: Snapshot, id: String) = s.links.filter { it.itemId == id }.mapNotNull { l ->
         l.effectiveMediaId?.let { ImageSource(l.mediaId, it, l.cropVersion) }
     }
@@ -78,7 +79,12 @@ object Dialogues {
                     ReviewValue(performances = attempt.performances), state = ReviewState.CORRECT, applied = ReviewState.CORRECT,
                     locked = true, origin = ReviewOrigin.USER_PROVIDED, attemptId = attempt.id, attemptRevision = attempt.revision))
             }
-            p.segments.forEach { segment -> field(ReviewKind.SEGMENT, segment.problemIndex, "segment:${segment.id}", ReviewValue(segment = segment), segment.userEdited) }
+            val receiptBound = s.receipts.any { it.taskId == sourceTask && it.sourceId == itemId }
+            p.segments.forEach { segment ->
+                if (receiptBound && segment.userEdited) add(ReviewField(stable("review:$sourceTask:$itemId:segment:${segment.id}"), ReviewKind.SEGMENT,
+                    segment.problemIndex, ReviewValue(segment = segment), locked = true, origin = ReviewOrigin.EXISTING))
+                else field(ReviewKind.SEGMENT, segment.problemIndex, "segment:${segment.id}", ReviewValue(segment = segment), segment.userEdited)
+            }
             p.errors.forEachIndexed { index, error ->
                 val part = error.problemIndex ?: if (p.items.size == 1) 0 else null
                 val eventItem = part?.let { targets[it].itemId } ?: itemId
@@ -101,7 +107,7 @@ object Dialogues {
     fun decide(s: Snapshot, id: String, fieldId: String, state: ReviewState): Snapshot {
         val d = checked(s, id); val f = d.fields.first { it.id == fieldId }
         require(!f.locked || state == f.applied) { "这项已人工确认，请先明确解锁" }
-        return put(s, d.copy(revision = d.revision + 1, fields = d.fields.map { if (it.id == fieldId) it.copy(state = state) else it }))
+        return putPreview(s, d.copy(revision = d.revision + 1, fields = d.fields.map { if (it.id == fieldId) it.copy(state = state) else it }))
     }
     fun unlock(s: Snapshot, id: String, fieldId: String): Snapshot {
         val d = checked(s, id)
@@ -112,19 +118,19 @@ object Dialogues {
         val d = checked(s, id); val f = d.fields.first { it.id == fieldId }
         require(!f.locked || f.value == value) { "这项已人工确认，请先明确解锁" }
         validateValue(d, f, value)
-        return put(s, d.copy(revision = d.revision + 1, edits = d.edits.filterNot { it.change.fieldId == fieldId } +
+        return putPreview(s, d.copy(revision = d.revision + 1, edits = d.edits.filterNot { it.change.fieldId == fieldId } +
             ReviewEdit(ReviewChange(fieldId, f.value, value, "用户提供的局部修订；数学结论仍需核验"), true),
             fields = d.fields.map { if (it.id == fieldId) it.copy(state = ReviewState.CORRECT) else it }))
     }
     fun discardEdit(s: Snapshot, id: String, fieldId: String): Snapshot {
         val d = checked(s, id)
-        return put(s, d.copy(revision = d.revision + 1, edits = d.edits.filterNot { it.change.fieldId == fieldId }))
+        return putPreview(s, d.copy(revision = d.revision + 1, edits = d.edits.filterNot { it.change.fieldId == fieldId }))
     }
     /** Explicit resumption after privacy/backup changes; pending drafts do not gain authority. */
     fun renew(s: Snapshot, id: String): Snapshot {
         val d = get(s, id); val renewed = d.copy(contextEpoch = s.preferences.contextEpoch)
         require(current(s, renewed)) { "原资料已改变，请从当前分析重新打开核对" }
-        return put(s, renewed.copy(revision = d.revision + 1, edits = emptyList(), unresolved = emptyList(),
+        return putPreview(s, renewed.copy(revision = d.revision + 1, edits = emptyList(), unresolved = emptyList(),
             fields = d.fields.map { it.copy(state = it.applied) }))
     }
     fun send(s: Snapshot, id: String): Snapshot {
@@ -178,7 +184,7 @@ object Dialogues {
     fun finish(s: Snapshot, task: StudyTask, lease: String): Snapshot {
         if (!TaskQueue.owns(s, task.id, lease)) return s
         val reply = checkReply(s, task, parse(task.artifact)); val d = get(s, requireNotNull(task.dialogueId))
-        val next = put(s, d.copy(revision = d.revision + 1,
+        val next = putPreview(s, d.copy(revision = d.revision + 1,
             edits = d.edits.filterNot { e -> reply.changes.any { it.fieldId == e.change.fieldId } } + reply.changes.map { ReviewEdit(it, taskId = task.id) },
             unresolved = reply.unresolved))
         return TaskQueue.update(next.copy(reviewTurns = next.reviewTurns + ReviewTurn(id = task.responseId,

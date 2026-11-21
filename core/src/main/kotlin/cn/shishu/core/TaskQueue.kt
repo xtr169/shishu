@@ -88,11 +88,12 @@ object TaskQueue {
         require(owns(s, id, lease)) { "资料、授权或处理阶段已变化，未发送" }
         val task = s.tasks.single { it.id == id }
         require(task.stage == TaskStage.REQUEST && !task.possiblySent && task.artifact.isBlank()) { "这次请求可能已发出；请明确重试" }
-        s.receipts.singleOrNull { it.taskId == id }?.let { receipt ->
+        val intake = s.receipts.singleOrNull { it.taskId == id }
+        intake?.let { receipt ->
             require(receipt.sourceId == task.itemId && receipt.id == s.item(receipt.sourceId).currentIntakeId && receipt.version == task.inputVersion &&
                 receipt.digest == task.inputDigest && receipt.images == ImageInputs.sources(s, receipt.sourceId)) { "本次授权的题目或图片顺序已变，未发送" }
         }
-        return update(s, task.copy(possiblySent = true))
+        return update(s, task.copy(possiblySent = true, intakeDispatchStamp = intake?.dispatchStamp().orEmpty()))
     }
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
         it.status == TaskStatus.RUNNING && !Captures.blocked(s, it.itemId) && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }

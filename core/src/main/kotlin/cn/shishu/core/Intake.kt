@@ -16,6 +16,8 @@ import java.util.Locale
     val targets: List<IntakeTarget> = emptyList(), val directoryAllowed: Boolean = true, val directoryNote: String = "", val revision: Long = 1,
     val transcriptionAllowed: Boolean = true)
 
+internal fun IntakeReceipt.dispatchStamp() = transcriptDigest("$id:$sourceId:$taskId:$version:$digest:" + images.joinToString(";") { "${it.mediaId}:${it.effectiveMediaId}:${it.cropVersion}" })
+
 object Intakes {
     fun finish(s: Snapshot, session: CaptureSession): Snapshot {
         val item = s.item(session.itemId)

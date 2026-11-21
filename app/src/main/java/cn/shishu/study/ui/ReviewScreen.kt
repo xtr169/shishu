@@ -25,6 +25,7 @@ private fun ReviewState.label() = when(this) {
 @Composable fun ReviewScreen(vm: StudyViewModel, s: Snapshot, id: String, openItem: (String) -> Unit) {
     val d = s.dialogues.find { it.id == id }
     if (d == null) { Page { EmptyState("核对来源已删除", "请返回当前资料重新打开分析。") }; return }
+    LaunchedEffect(id) { vm.captureAction { vm.repo.readTranscriptPreview(id) } }
     var tab by rememberSaveable(id) { mutableStateOf("核对项") }
     var draft by rememberSaveable(id) { mutableStateOf(d.draft) }
     var selection by remember(id) { mutableStateOf(emptySet<String>()) }
@@ -97,8 +98,14 @@ private fun ReviewState.label() = when(this) {
                 val f = row.field
                 SheetCard("${f.problemIndex()?.plus(1)?.let { "本页第${it}处 · " }.orEmpty()}${f.kind.label()}") {
                     Row { Checkbox(f.id in selection, { chosen -> selection = if(chosen) selection + f.id else selection - f.id }, enabled = current)
-                        Text("${f.state.label()} · ${if(f.locked) "人工已确认，受保护" else "可继续核对"}", Modifier.padding(top = 12.dp)) }
-                    Text("来源：${if(f.origin == ReviewOrigin.USER_PROVIDED) "用户提供" else if(f.origin == ReviewOrigin.USER_REVIEWED_AI) "用户核对的AI候选" else "AI候选，尚非人工事实"}", style = MaterialTheme.typography.labelSmall)
+                        Text("${f.state.label()} · ${if(f.locked) "已保护，修改前需解锁" else "可继续核对"}", Modifier.padding(top = 12.dp)) }
+                    val sourceLabel = when (f.origin) {
+                        ReviewOrigin.USER_PROVIDED -> "用户提供"
+                        ReviewOrigin.USER_REVIEWED_AI -> "用户核对的AI候选"
+                        ReviewOrigin.EXISTING -> "已有记录，原来源未标注"
+                        ReviewOrigin.AI_CANDIDATE -> "AI候选，尚非人工事实"
+                    }
+                    Text("来源：$sourceLabel", style = MaterialTheme.typography.labelSmall)
                     if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,f.value) else if(f.kind==ReviewKind.METHODS) Text(f.value.labels.joinToString("、") { MethodCatalog.resolve(s.knowledgePoints,it)?.name ?: it }.ifBlank { "（空）" }) else MathText(row.before)
                     row.edit?.let { edit ->
                         HorizontalDivider(); Text("待应用：旧值 ↑ → 新值 ↓", color = MaterialTheme.colorScheme.primary)
