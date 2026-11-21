@@ -63,7 +63,7 @@ class KnowledgeMigrationTest {
         val next = RecordCodec.decode(oldRows)
         assertEquals(Migrations.upgrade(legacy()), next)
         assertEquals(next, RecordCodec.decode(RecordCodec.encode(next)))
-        assertThrows(IllegalArgumentException::class.java) { RecordCodec.decode(oldRows + LogicalRecord("schema", "version", null, "7")) }
+        assertThrows(IllegalArgumentException::class.java) { RecordCodec.decode(oldRows + LogicalRecord("schema", "version", null, "8")) }
     }
     @Test fun realSqliteRecordsSurviveUpgradeCommitAndReopen() {
         val root = Files.createTempDirectory("schema-reopen").toFile()

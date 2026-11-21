@@ -38,12 +38,28 @@ class StudyRepository(val context: Context) {
         })
         Validation.snapshot(recovered)
         persist(recovered); mutable.value = recovered; ready = true
+        recovered.receipts.filter { it.targets.any { target -> target.body == BodyState.SAVED } }.forEach { resumeDirectory(it.id) }
     } }
 
     suspend fun change(transform: (Snapshot) -> Snapshot) = withContext(Dispatchers.IO) { mutex.withLock {
         check(ready) { "资料正在加载，请稍后" }
         commit(transform(mutable.value))
     } }
+    suspend fun saveBodies(receiptId: String, revision: Long, selected: Set<String>, operation: String): List<String> = withContext(Dispatchers.IO) { mutex.withLock {
+        check(ready)
+        val result = IntakeBodies.saveBodies(mutable.value, receiptId, revision, selected, operation)
+        commit(result.snapshot)
+        resumeDirectory(receiptId)
+        result.ids
+    } }
+    private suspend fun resumeDirectory(id: String) {
+        val initial = mutable.value
+        val next = try { IntakeDirectory.continueLocal(initial,id) } catch (failure: IllegalArgumentException) {
+            val receipt = initial.receipts.single { it.id == id }
+            Intakes.put(initial,receipt.copy(directoryNote = "正文已保留；关联与当前目录冲突，未应用"))
+        }
+        if (next != initial) commit(next)
+    }
     private suspend fun commit(candidate: Snapshot) {
         val next = TaskQueue.reconcile(mutable.value, candidate, { kind -> configured(candidate, kind) }, online())
         Validation.snapshot(next)

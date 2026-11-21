@@ -373,3 +373,4 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 切片 1：`git status --porcelain` 为空，HEAD 与交接 base 均为 `556ede8a290831a1db0750639bcfab7a6e10d449`；`sha256sum -c` 验过独立方案与 preserved-dist 清单。新分支 `refactor/study-flow`。两种打包脚本均从 inspect_apk 的版本派生目录，不改历史 APK。已定位 Compose/VM → StudyRepository → TaskQueue/StudyWorker → AnalysisPipeline/ReviewApply/KnowledgeChanges 生产入口。本步未构建。下一步是回执、恢复和共享投影。
 - 切片 2：新增 schema7 回执、原/有效图保活、校验、旧记录兼容与共享投影；Room 物理表不变。JDK17 `:core:test --tests '*IntakeReceiptTest' --offline` 两项通过（`impl-02-test.log`）。旧版没有提交时摘要，不把写回后摘要猜作收录身份，旧资料保留原 ID。下一步：正文事务。
 - 切片 3：稳定目标正文可原子批存、跳过，保存返回真实 ID。`impl-03-test.log` 定向 23 项，新增两项通过；旧核对测试 4 项用非正文隐式建子题，被新保护正确拒绝。将其前置改为显式保存正文，保留全部证据断言，待全量复跑。后续接入同一响应的目录事务。
+- 切片 4：完成收录是唯一自动建任务事件；当次有效响应落盘，正文命令与有界目录批分别判定。合成环回 HTTP 验证两题两请求、单页一次、先收正文/先同意或拒绝目录、过期拒写、无配置/离线和送达不明。JDK17 `tools/build.sh --offline :core:test`：40 类 290 项，零失败/错误/跳过（`impl-04-flow.log`）；含上一片 4 个旧证据用例。尚未完成 UI/设备验证。

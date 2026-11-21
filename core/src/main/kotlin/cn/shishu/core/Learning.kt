@@ -58,7 +58,8 @@ object ReviewPlanner {
         val mastery = Mastery.all(s,time)
         val methodLinks = s.methodLinks.filter { it.active }.groupBy { it.itemId }
         val matching = if(topic.isBlank()) null else index.search(SearchFilter(knowledge = topic)).map { it.item.id }.toHashSet()
-        return s.items.filter { !it.archived && !Captures.blocked(s, it.id) && it.kind == ItemKind.QUESTION && it.id !in excluded && it.deferredUntil <= time &&
+        val pages = s.receipts.filter { it.targets.size > 1 }.map { it.sourceId }.toSet()
+        return s.items.filter { it.id !in pages && !it.archived && !Captures.blocked(s, it.id) && it.kind == ItemKind.QUESTION && it.id !in excluded && it.deferredUntil <= time &&
             (!it.generated || it.verification == "用户已核验") && (matching == null || it.id in matching)
         }.map { item ->
             val events = index.eventsByItem[item.id].orEmpty().filter { s.preferences.memoryEnabled }.sortedBy { it.time }

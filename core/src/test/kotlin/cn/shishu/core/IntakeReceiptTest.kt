@@ -3,6 +3,11 @@ package cn.shishu.core
 import org.junit.Assert.*
 import org.junit.Test
 
+internal fun completeIntake(s: Snapshot, item: Item, configured: Boolean = true, online: Boolean = true): Snapshot {
+    val draft = TaskQueue.reconcile(s, Captures.begin(s, item))
+    return TaskQueue.reconcile(draft, Captures.finish(draft, item.id), { configured }, online)
+}
+
 class IntakeReceiptTest {
     @Test fun localNoteRoundTripAndRepeatedFinishKeepSameReceipt() {
         val note = Item(kind = ItemKind.NOTE, collection = ItemCollection.NOTE, text = "合成课堂笔记")

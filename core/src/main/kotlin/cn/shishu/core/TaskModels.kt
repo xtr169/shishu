@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
     val createdAt: Long = now(), val updatedAt: Long = now(), val nextAttemptAt: Long = 0,
     val lease: String = "", val generation: Int = 0,
     val startedAt: Long = 0, val phaseDetail: String = "", val manualRetry: Boolean = false,
+    val possiblySent: Boolean = false,
     val captureResumeStatus: TaskStatus? = null,
     val dialogueId: String? = null, val dialogueRevision: Long = 0,
     val catalogRevision: Long = 0, val knowledgeSources: List<KnowledgeSource> = emptyList(),

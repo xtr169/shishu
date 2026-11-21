@@ -77,7 +77,9 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                 TaskKind.ORGANIZE -> {
                     val item = s.item(requireNotNull(task.itemId))
                     val images = withContext(Dispatchers.IO) { TaskImages.imageData(repo, s, item.id) }
-                    AnalysisPipeline.request(s, task, api, key, images, delta)
+                    AnalysisPipeline.request(s, task, api, key, images, delta) {
+                        repo.change { TaskQueue.markDispatch(it, task.id, lease) }
+                    }
                 }
                 TaskKind.VARIANT -> {
                     val reply = api.complete(p, key, Prompts.forTask(TaskKind.VARIANT), listOf(Turn("user", codec.encodeToString(s.item(requireNotNull(task.itemId)).forContext()))), onDelta = delta)

@@ -1,0 +1,150 @@
+package cn.shishu.core
+
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+
+object IntakeAnalysis {
+    fun decode(raw: String): Pair<AnalysisProposal, String> {
+        require(raw.length <= 200_000)
+        val document = codec.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()).jsonObject
+        val body = AnalysisPipeline.parse(JsonObject(document - "knowledgeChanges").toString())
+        val directory = document["knowledgeChanges"]?.takeUnless { it == JsonNull } ?: return body to ""
+        return try { body.copy(knowledgeChanges = KnowledgeChanges.parse(directory.toString())) to "" }
+        catch (_: IllegalArgumentException) { body to "目录建议格式或范围不合法，未写入知识库" }
+    }
+
+    fun apply(s: Snapshot, receipt: IntakeReceipt, task: StudyTask): Snapshot {
+        val (parsed, issue) = decode(task.artifact); val proposal = AnalysisPipeline.sourced(s, receipt.sourceId, parsed)
+        var next = IntakeBodies.bind(s, receipt, proposal)
+        val bound = next.receipts.single { it.id == receipt.id }
+        val single = proposal.items.singleOrNull()
+        if (single != null && single.uncertainty.isBlank() && proposal.confidence == Confidence.SUPPORTED &&
+            proposal.segments.none { it.role in setOf(MediaRole.QUESTION, MediaRole.NOTE, MediaRole.UNKNOWN) && (it.role == MediaRole.UNKNOWN || it.confidence == Confidence.PENDING) }) {
+            next = IntakeBodies.transcribe(next, bound, next.dialogues.single { it.sourceTaskId == task.id })
+        }
+        fun note(message: String) = Intakes.put(next, next.receipts.single { it.id == receipt.id }.copy(directoryNote = message))
+        if (issue.isNotEmpty()) return note(issue)
+        if (task.catalogRevision != s.catalogRevision || task.contextEpoch != s.preferences.contextEpoch) return note("目录或授权上下文已改变，旧建议未写入")
+        return try { IntakeDirectory.prepare(next, receipt.id, proposal) } catch (failure: IllegalArgumentException) {
+            note("本次知识未关联：" + (failure.message?.takeIf { !it.contains("Exception") }?.take(240) ?: "范围或引用校验失败"))
+        } catch (_: IllegalStateException) { note("本次知识未关联：目录变更与当前资料冲突") }
+    }
+}
+
+object IntakeDirectory {
+    private val methodTypes = setOf(KnowledgeType.METHOD, KnowledgeType.CANDIDATE, KnowledgeType.METHOD_GROUP)
+    private data class NodeRef(val id: String, val ref: String, val names: List<String>, val method: Boolean, val active: Boolean, val revision: Long)
+
+    internal fun prepare(s: Snapshot, receiptId: String, analysis: AnalysisProposal): Snapshot {
+        val receipt = s.receipts.single { it.id == receiptId }; val task = s.tasks.single { it.id == receipt.taskId }
+        val primary = Dialogues.stable("knowledge-proposal:${task.id}"); val sources = listOf(receipt.sourceId)
+        val declared = analysis.knowledgeChanges
+        val changes = declared?.changes.orEmpty().toMutableList()
+        val allowed = KnowledgeRequests.nodes(s, task)
+        val nodes = allowed.map { NodeRef(it.id,it.id,it.aliases + it.name,it.type in methodTypes,it.active,it.revision) }.toMutableList()
+        fun addition(change: KnowledgeChange) {
+            val ref = requireNotNull(change.localId); val node = requireNotNull(change.node)
+            nodes += NodeRef(Dialogues.stable("$primary:$ref"), ref, node.aliases + node.name, node.type in methodTypes, true, 1)
+        }
+        changes.filter { it.operation == KnowledgeOperation.ADD }.forEach(::addition)
+        var unresolved = false
+        val targets = receipt.targets.map { target ->
+            val part = analysis.items[target.position]
+            val refs = (part.knowledge.map { it to false } + part.methods.map { it to true }).mapNotNull { (label, method) ->
+                fun matches(node: NodeRef) = node.id == label || node.ref == label || node.names.any { normalize(it) == normalize(label) }
+                val matching = nodes.filter(::matches)
+                val hit = matching.singleOrNull { it.active && it.method == method }
+                if (hit != null) hit else if (declared == null && matching.isEmpty() && !label.startsWith('@') && !label.matches(Regex("[a-f0-9-]{36}"))) {
+                    val add = KnowledgeChange(KnowledgeOperation.ADD, "资料正文中的明确标签", sources, localId = "@label${changes.size}", node = NodeDraft(label, if (method) KnowledgeType.CANDIDATE else KnowledgeType.CONCEPT))
+                    changes += add; addition(add); nodes.last()
+                } else { unresolved = true; null }
+            }.distinctBy { it.id }
+            target.copy(nodeIds = refs.map { it.id }, nodeVersions = refs.associate { it.id to it.revision })
+        }
+        changes.indices.forEach { index ->
+            val change = changes[index]
+            if (change.operation == KnowledgeOperation.LINK) {
+                require(change.itemId == receipt.sourceId) { "关联超出收录来源" }
+                if (targets.size > 1) {
+                    val node = nodes.singleOrNull { it.ref == change.ref } ?: error("未提供的节点")
+                    val target = requireNotNull(targets.singleOrNull { node.id in it.nodeIds }) { "整页关联没有唯一子题归属，整批未写入" }
+                    changes[index] = change.copy(itemId = target.itemId)
+                }
+            }
+        }
+        if (targets.size == 1 && targets.single().body == BodyState.SAVED) targets.single().nodeIds.forEach { id ->
+            val ref = nodes.single { it.id == id }.ref
+            if (changes.none { it.operation == KnowledgeOperation.LINK && it.ref == ref && it.itemId == receipt.sourceId })
+                changes += KnowledgeChange(KnowledgeOperation.LINK, "该题明确涉及", sources, ref = ref, itemId = receipt.sourceId)
+        }
+        var next = Intakes.put(s, receipt.copy(targets = targets, directoryNote = if (unresolved) "部分关联缺少唯一节点依据，没有猜测" else ""))
+        if (changes.isNotEmpty()) {
+            val reply = declared?.copy(changes = changes) ?: KnowledgeReply(changes, confidence = analysis.confidence)
+            next = KnowledgeChanges.receive(next, task, reply)
+            val proposal = next.knowledgeProposals.single { it.id == primary }
+            if (KnowledgeChanges.preview(next, proposal).safe && !waiting(next, proposal)) next = apply(next, proposal, false)
+        }
+        return continueLocal(next, receipt.id)
+    }
+
+    fun waiting(s: Snapshot, proposal: KnowledgeProposal): Boolean {
+        val receipt = s.receipts.singleOrNull { it.taskId == proposal.taskId } ?: return false
+        return proposal.reply.changes.filter { it.operation == KnowledgeOperation.LINK }.any { change ->
+            receipt.targets.any { it.itemId == change.itemId && it.body != BodyState.SAVED }
+        }
+    }
+
+    internal fun apply(s: Snapshot, proposal: KnowledgeProposal, confirmed: Boolean): Snapshot {
+        val receipt = s.receipts.singleOrNull { it.taskId == proposal.taskId } ?: return KnowledgeChanges.apply(s, proposal.id, confirmed)
+        val impact = KnowledgeChanges.preview(s, proposal)
+        if (waiting(s, proposal)) {
+            require(confirmed)
+            return s.copy(knowledgeProposals = s.knowledgeProposals.map { if (it.id == proposal.id) it.copy(agreedImpact = impact.signature(), result = "已同意，待相应题保存；尚未更改目录") else it })
+        }
+        return rebind(s, KnowledgeChanges.apply(s, proposal.id, confirmed), receipt)
+    }
+
+    private fun KnowledgeImpact.signature() = Dialogues.stable(listOf(before.sortedBy { it.id }, after.sortedBy { it.id }, itemIds.sorted(), attemptIds.sorted(), warnings).toString())
+
+    private fun rebind(before: Snapshot, after: Snapshot, receipt: IntakeReceipt): Snapshot {
+        val dialogue = before.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return after
+        if (before.item(receipt.sourceId).currentIntakeId != receipt.id || TaskQueue.digest(before, receipt.sourceId) != dialogue.inputDigest) return after
+        val targets = dialogue.targets.map { target -> if (target.version == null || before.items.none { it.id == target.itemId } || TaskQueue.digest(before, target.itemId) != target.digest) target
+            else target.copy(digest = TaskQueue.digest(after, target.itemId)) }
+        val task = after.tasks.single { it.id == receipt.taskId }; val digest = TaskQueue.digest(after, receipt.sourceId)
+        return Dialogues.put(TaskQueue.update(after, task.copy(inputDigest = digest)), dialogue.copy(inputDigest = digest, targets = targets,
+            contextEpoch = if (dialogue.contextEpoch == before.preferences.contextEpoch) after.preferences.contextEpoch else dialogue.contextEpoch))
+    }
+
+    fun continueLocal(s: Snapshot, receiptId: String): Snapshot {
+        val receipt = s.receipts.single { it.id == receiptId }; var next = s
+        if (!s.preferences.autoAnalysis || !s.preferences.autoConsent || s.item(receipt.sourceId).currentIntakeId != receipt.id) return s
+        val primary = s.knowledgeProposals.find { it.id == Dialogues.stable("knowledge-proposal:${receipt.taskId}") }
+        if (primary != null && primary.state != ProposalState.APPLIED) {
+            if (primary.state != ProposalState.PENDING || !KnowledgeChanges.current(s, primary) || waiting(s, primary)) return s
+            val preview = KnowledgeChanges.preview(s, primary)
+            if (primary.agreedImpact != null && primary.agreedImpact != preview.signature()) return s.copy(knowledgeProposals = s.knowledgeProposals.map {
+                if (it == primary) it.copy(agreedImpact = null, result = "影响范围已变，请重新决定") else it })
+            if (!preview.safe && primary.agreedImpact == null) return s
+            next = apply(s, primary, primary.agreedImpact != null)
+        }
+        for (target in receipt.targets.filter { it.body == BodyState.SAVED && it.nodeIds.isNotEmpty() }) {
+            val item = next.items.find { it.id == target.itemId && !it.archived } ?: continue
+            val id = Dialogues.stable("intake-link:${receipt.id}:${item.id}")
+            if (next.knowledgeProposals.any { it.id == id }) continue
+            val bound = next.dialogues.single { it.sourceTaskId == receipt.taskId }.targets[target.position]
+            if (bound.version != item.inputVersion || bound.digest != TaskQueue.digest(next, item.id) || Captures.blocked(next, item.id)) continue
+            val missing = target.nodeIds.filter { nodeId -> next.knowledgePoints.any { it.id == nodeId && it.active && it.revision == target.nodeVersions[nodeId] } &&
+                next.knowledgeLinks.none { it.itemId == item.id && it.knowledgeId == nodeId && it.role == LinkRole.INVOLVED && it.active } && next.methodLinks.none { it.itemId == item.id && it.methodId == nodeId && it.active } }
+            if (missing.isEmpty()) continue
+            val reply = KnowledgeReply(missing.map { KnowledgeChange(KnowledgeOperation.LINK,"这道已存题的明确归属",listOf(item.id),ref = it,itemId = item.id) }, confidence = Confidence.SUPPORTED)
+            val proposal = KnowledgeProposal(id, receipt.taskId, "关联已保存的正文", next.catalogRevision, next.preferences.contextEpoch,
+                listOf(KnowledgeSource(item.id, item.inputVersion, TaskQueue.digest(next, item.id))), missing, reply, automatic = true)
+            val impact = KnowledgeChanges.preview(next, proposal)
+            next = next.copy(knowledgeProposals = next.knowledgeProposals + proposal)
+            if (impact.safe) next = apply(next, proposal, false)
+        }
+        return next
+    }
+}

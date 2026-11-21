@@ -23,6 +23,7 @@ import kotlinx.serialization.encodeToString
     val sources: List<KnowledgeSource>, val allowedNodeIds: List<String>, val reply: KnowledgeReply,
     val automatic: Boolean = false, val state: ProposalState = ProposalState.PENDING,
     val createdAt: Long = now(), val decidedAt: Long? = null, val result: String = "等待预览与确认", val previousId: String? = null,
+    val agreedImpact: String? = null,
     val cleanupIds: List<String> = emptyList(), // Program-owned local cleanup scope, never accepted from a model reply.
 )
 @Serializable data class KnowledgeRevision(
@@ -148,9 +149,12 @@ object KnowledgeChanges {
                 if(node.type == KnowledgeType.CANDIDATE) safe = false
                 points[id] = node
             } else if(c.operation == KnowledgeOperation.LINK) {
-                val id = ref(c.ref!!); require(c.itemId in sourceIds) { "只能关联本次明确选择的资料" }
+                val id = ref(c.ref!!)
+                val target = s.receipts.singleOrNull { it.taskId == p.taskId && it.sourceId in sourceIds }?.targets?.singleOrNull { it.itemId == c.itemId && id in it.nodeIds }
+                require(c.itemId in sourceIds || target != null) { "只能关联本次明确选择的资料" }
                 val point = requireNotNull(points[id]) { "关联的节点尚未建立" }; require(point.active)
                 if(point.type == KnowledgeType.CANDIDATE) safe = false
+                if (target != null && target.body != BodyState.SAVED) return@forEach
                 val isMethod = point.type in setOf(KnowledgeType.METHOD,KnowledgeType.METHOD_GROUP,KnowledgeType.CANDIDATE)
                 next = next.copy(items=next.items.map { item -> if(item.id != c.itemId) item else {
                     val labels = ((if(isMethod) item.methods else item.knowledge) + point.name).distinct()
@@ -270,6 +274,7 @@ object KnowledgeChanges {
         val p = s.knowledgeProposals.first { it.id == id }
         if(p.state == ProposalState.APPLIED) return s
         require(p.state == ProposalState.PENDING) { "此提案已拒绝或失效" }
+        require(!IntakeDirectory.waiting(s, p)) { "待相应题保存，整批目录尚未写入" }
         val impact = preview(s, p)
         require(userConfirmed || impact.safe && (p.automatic && s.preferences.autoAnalysis && s.preferences.autoConsent ||
             !p.automatic && s.tasks.any { it.id == p.taskId && it.kind == TaskKind.ORGANIZE })) { "此变更须预览整批影响并由用户确认" }
@@ -294,6 +299,7 @@ object KnowledgeChanges {
         require(s.catalogRevision >= 0 && s.knowledgeProposals.size <= 20000 && s.knowledgeHistory.size <= 20000)
         require(s.knowledgeProposals.map { it.id }.distinct().size == s.knowledgeProposals.size && s.knowledgeHistory.map { it.id }.distinct().size == s.knowledgeHistory.size)
         s.knowledgeProposals.forEach { p -> validateReply(p.reply); require(p.request.length <= 6000 && p.sources.size <= 8 && p.allowedNodeIds.size <= MAX_NODES && p.result.length <= 2000 && p.revision >= 0)
+            require(p.agreedImpact == null || uuid.matches(p.agreedImpact))
             require(p.cleanupIds.size<=MAX_NODES && p.cleanupIds.distinct().size==p.cleanupIds.size && p.cleanupIds.all {uuid.matches(it)})
             require(p.cleanupIds.isEmpty() || p.taskId==null && !p.automatic && p.reply.changes.all {it.operation==KnowledgeOperation.ARCHIVE})
         }

@@ -59,7 +59,7 @@ class KnowledgeHttpTest {
         for(protocol in Protocol.entries)MockWebServer().use {server->
             val provider=provider(server,protocol);val item=Item(title="本次真实输入的合成替身",text="在闭区间逐点比较表达式",collection=ItemCollection.SAVED)
             val empty=Snapshot(providers=listOf(provider),preferences=Preferences(defaultProviderId=provider.id,autoAnalysis=true,autoConsent=true))
-            var s=tx(empty){it.saveItem(item)};val task=s.tasks.single();s=tx(s){TaskQueue.claim(it,task.id,"http")}
+            var s=completeIntake(empty,item);val task=s.tasks.single();s=tx(s){TaskQueue.claim(it,task.id,"http")}
             val reply=AnalysisProposal(listOf(OrganizedItem("比较资料",item.text)),confidence=Confidence.SUPPORTED,knowledgeChanges=structure(item.id))
             server.enqueue(MockResponse().setBody(wire(protocol,codec.encodeToString(reply))))
             val artifact=AnalysisPipeline.request(s,s.tasks.last(),ProviderApi(true),"synthetic-only",emptyList()){}
@@ -78,7 +78,7 @@ class KnowledgeHttpTest {
             val provider=provider(server,protocol);val item=Item(title="合成题",text="条件",work="原作答",collection=ItemCollection.WRONG)
             val node=KnowledgePoint(name="用户概念",userEdited=true,confidence=Confidence.CONFIRMED)
             val empty=Snapshot(knowledgePoints=listOf(node),providers=listOf(provider),preferences=Preferences(defaultProviderId=provider.id,autoAnalysis=true,autoConsent=true))
-            var s=tx(empty){it.saveItem(item)};val task=s.tasks.single();s=tx(s){TaskQueue.claim(it,task.id,"http")}
+            var s=completeIntake(empty,item);val task=s.tasks.single();s=tx(s){TaskQueue.claim(it,task.id,"http")}
             val structure=KnowledgeReply(listOf(KnowledgeChange(KnowledgeOperation.UPDATE,"补充明确条件",listOf(item.id),ref=node.id,expectedRevision=node.revision,node=NodeDraft(node.name,node.type,conditions="待核对的新条件")),
                 KnowledgeChange(KnowledgeOperation.LINK,"本题涉及该概念",listOf(item.id),ref=node.id,itemId=item.id)),confidence=Confidence.SUPPORTED)
             val reply=AnalysisProposal(listOf(OrganizedItem("合成题",item.text,knowledge=listOf(node.name))),confidence=Confidence.SUPPORTED,knowledgeChanges=structure,
@@ -86,10 +86,10 @@ class KnowledgeHttpTest {
             server.enqueue(MockResponse().setBody(wire(protocol,codec.encodeToString(reply))))
             val artifact=AnalysisPipeline.request(s,s.tasks.last(),ProviderApi(true),"synthetic-only",emptyList()){}
             s=tx(s){TaskResults.saveStage(it,task.id,"http",artifact,TaskStage.APPLY)};s=tx(s){TaskQueue.claim(it,task.id,"save")};s=tx(s){TaskResults.finish(it,task.id,"save")}
-            assertEquals(node,s.knowledgePoints.single());assertEquals(TaskStatus.NEEDS_CONFIRMATION,s.tasks.single().status);assertTrue(s.events.isEmpty())
+            assertEquals(node,s.knowledgePoints.single());assertEquals(ProposalState.PENDING,s.knowledgeProposals.single().state);assertEquals(TaskStatus.COMPLETED,s.tasks.single().status);assertTrue(s.events.isEmpty())
             s=tx(s){KnowledgeActions.accept(it,it.knowledgeProposals.single().id)}
             assertEquals("待核对的新条件",s.knowledgePoints.single().conditions);assertTrue(s.events.isEmpty());assertTrue(s.methodAttempts.isEmpty())
-            assertEquals(1,s.analyses.single().errors.size)
+            assertEquals(1,s.dialogues.single().fields.count { it.kind == ReviewKind.ERROR && it.applied == ReviewState.PENDING });assertTrue(s.evidenceEvents().isEmpty())
         }
     }
     @Test fun bothProtocolsRejectDangerousFieldsAndFalseSourceIdsWithNoMutation()=runBlocking {
@@ -118,7 +118,7 @@ class KnowledgeHttpTest {
         val item=Item(title="离线收录",text="只保存")
         val offline=TaskQueue.reconcile(Snapshot(),Snapshot().saveItem(item),{false},false);assertTrue(offline.tasks.isEmpty())
         val configured=Snapshot(preferences=Preferences(autoAnalysis=true,autoConsent=true))
-        val pending=TaskQueue.reconcile(configured,configured.saveItem(item),{false},true)
+        val pending=completeIntake(configured,item,false,true)
         assertEquals(TaskStatus.WAITING_CONFIG,pending.tasks.single().status)
         assertEquals(pending,TaskQueue.claim(pending,pending.tasks.single().id,"denied"));assertTrue(pending.knowledgePoints.isEmpty())
     }

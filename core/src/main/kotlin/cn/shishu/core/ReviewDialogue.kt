@@ -46,7 +46,7 @@ object Dialogues {
             a.extractedWork, a.extractedAnnotation, a.errors, a.confidence, a.segments)
         else {
             require(task != null && task.kind == TaskKind.ORGANIZE && task.status == TaskStatus.NEEDS_CONFIRMATION && TaskQueue.validInput(s, task)) { "没有当前可核对的分析候选" }
-            AnalysisPipeline.sourced(s, itemId, AnalysisPipeline.parse(task.artifact))
+            AnalysisPipeline.sourced(s, itemId, if (s.receipts.any { it.taskId == task.id }) IntakeAnalysis.decode(task.artifact).first else AnalysisPipeline.parse(task.artifact))
         }
         val sourceTask = requireNotNull(task?.id ?: a?.taskId)
         val targets = p.items.indices.map { i ->

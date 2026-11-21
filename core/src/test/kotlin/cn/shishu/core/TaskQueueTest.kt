@@ -10,8 +10,7 @@ class TaskQueueTest {
         return TaskQueue.enqueue(s, kind, s.items.single().id, "提示请求")
     }
     @Test fun autoSaveCreatesExactlyOneJobAndDoesNotRequireConfigurationOrNetwork() {
-        val before = automatic(); val saved = before.saveItem(Item(title = "本地题目"))
-        val s = TaskQueue.reconcile(before, saved, { false }, false)
+        val before = automatic(); val s = completeIntake(before, Item(title = "本地题目"), false, false)
         assertEquals(1, s.tasks.size); assertEquals(TaskStatus.WAITING_CONFIG, s.tasks.single().status)
         assertEquals(1, s.items.size)
         val onlineConfig = TaskQueue.reconcile(s, s, { true }, false)
@@ -26,9 +25,12 @@ class TaskQueueTest {
         assertTrue(TaskQueue.reconcile(Snapshot(), Snapshot().saveItem(Item(title = "手动"))).tasks.isEmpty())
     }
     @Test fun editingAndMediaRoleChangesInvalidateOldResultAndQueueNewVersion() {
-        val empty = automatic(); val s = TaskQueue.reconcile(empty, empty.saveItem(Item(title = "本地题")))
+        val empty = automatic(); val s = completeIntake(empty, Item(title = "本地题"))
         val claimed = TaskQueue.claim(s, s.tasks.single().id, "worker-a")
-        val next = TaskQueue.reconcile(claimed, claimed.saveItem(claimed.items.single().copy(work = "补充作答")))
+        val draft = TaskQueue.reconcile(claimed, Captures.begin(claimed, claimed.items.single()))
+        val changed = TaskQueue.reconcile(draft, draft.saveItem(draft.items.single().copy(work = "补充作答")))
+        assertEquals(1, changed.tasks.size)
+        val next = TaskQueue.reconcile(changed, Captures.finish(changed, changed.items.single().id))
         assertEquals(2, next.tasks.size); assertEquals(TaskStatus.STALE, next.tasks.first().status)
         assertFalse(TaskQueue.owns(next, s.tasks.single().id, "worker-a"))
         val mediaChange = TaskQueue.reconcile(next, next.copy(links = listOf(ItemMedia(next.items.single().id, newId(), MediaRole.WORK))))
@@ -80,7 +82,7 @@ class TaskQueueTest {
         assertEquals(TaskStatus.RUNNING, TaskQueue.reconcile(running, running).tasks.single().status)
     }
     @Test fun togglesAndEvidenceDeletionInvalidateInFlightContext() {
-        val empty = automatic(); val s = TaskQueue.reconcile(empty, empty.saveItem(Item(title = "待分析")))
+        val empty = automatic(); val s = completeIntake(empty, Item(title = "待分析"))
         val running = TaskQueue.claim(s, s.tasks.single().id, "a")
         val off = TaskQueue.reconcile(running, running.copy(preferences = running.preferences.copy(autoAnalysis = false)))
         assertEquals(TaskStatus.CANCELLED, off.tasks.single().status)

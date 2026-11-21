@@ -13,14 +13,15 @@ object KnowledgeActions {
         val p=s.knowledgeProposals.first {it.id==id}
         if(p.state==ProposalState.APPLIED) return s
         val task=s.tasks.find {it.id==p.taskId}
-        val next=if(task?.kind==TaskKind.ORGANIZE) AnalysisPipeline.confirmStructure(s,id) else KnowledgeChanges.apply(s,id,true)
+        val next=IntakeDirectory.apply(s,p,true)
+        s.receipts.singleOrNull { it.taskId == task?.id }?.let { return IntakeDirectory.continueLocal(next,it.id) }
         if(task?.kind!=TaskKind.KNOWLEDGE)return next
         return TaskQueue.update(next,task.copy(status=TaskStatus.COMPLETED,stage=TaskStage.DONE,lease="",error="用户确认后已应用结构提案",catalogRevision=next.catalogRevision))
     }
     fun reject(s: Snapshot, id: String): Snapshot {
         val p=s.knowledgeProposals.first {it.id==id}
         val next=KnowledgeChanges.reject(s,id)
-        return p.taskId?.let { TaskQueue.stop(next,it) } ?: next
+        return p.taskId?.takeIf { id -> s.tasks.any { it.id == id && it.kind == TaskKind.KNOWLEDGE } }?.let { TaskQueue.stop(next,it) } ?: next
     }
     fun child(s: Snapshot, parent: KnowledgePoint, name: String, conditions: String, steps: String): Snapshot {
         require(parent.active && parent.type in setOf(KnowledgeType.METHOD,KnowledgeType.METHOD_GROUP))

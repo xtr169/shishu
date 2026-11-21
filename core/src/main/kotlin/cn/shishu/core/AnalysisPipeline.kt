@@ -20,15 +20,20 @@ object AnalysisPipeline {
             inputVersion=s.item(itemId).inputVersion,inputDigest=TaskQueue.digest(s,itemId),catalogRevision=s.catalogRevision))).also {
         require(it.length <= OutputPolicy.CONTEXT_CHARS && OutputPolicy.bytes(it) <= KnowledgeRequests.CONTEXT_BYTES) { "完整资料和结构超过上下文预算，请缩小范围；未截断来源" }
     }
-    suspend fun request(s: Snapshot, task: StudyTask, api: ProviderApi, key: String, images: List<String>, onDelta: (String) -> Unit): String {
+    suspend fun request(s: Snapshot, task: StudyTask, api: ProviderApi, key: String, images: List<String>, onDelta: (String) -> Unit, beforeSend: suspend () -> Unit): String {
         require(task.kind == TaskKind.ORGANIZE && TaskQueue.validInput(s,task))
         require(ImageInputs.sources(s,requireNotNull(task.itemId)).size == images.size) { "必须提供完整有效裁剪范围" }
         val provider = s.provider(task.kind)
         require(images.isEmpty() || provider.vision) { "请配置支持图片的整理模型" }
-        val response = api.complete(provider,key,Prompts.automaticAnalysis(),listOf(Turn("user",requestText(s,task.itemId,task),images)),onDelta=onDelta)
+        val input = Turn("user",requestText(s,task.itemId,task),images)
+        beforeSend()
+        val response = api.complete(provider,key,Prompts.automaticAnalysis(),listOf(input),onDelta=onDelta)
         require(response.calls.isEmpty()) { "自动整理只接受受限JSON" }
+        if (s.receipts.any { it.taskId == task.id }) { IntakeAnalysis.decode(response.text); return response.text }
         return codec.encodeToString(parse(response.text).forCollection(s.item(task.itemId).collection))
     }
+    internal suspend fun request(s: Snapshot, task: StudyTask, api: ProviderApi, key: String, images: List<String>, onDelta: (String) -> Unit): String =
+        request(s, task, api, key, images, onDelta) {}
     fun parse(text: String): AnalysisProposal {
         require(text.length <= 200_000)
         val plain = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
@@ -73,6 +78,7 @@ object AnalysisPipeline {
     fun apply(s: Snapshot, id: String, lease: String, confirmed: Boolean = false, structureConfirmed: Boolean = false): Snapshot {
         val t = s.tasks.firstOrNull { it.id == id } ?: return s
         if (!TaskQueue.owns(s, id, lease)) return s
+        s.receipts.singleOrNull { it.taskId == id }?.let { return IntakeAnalysis.apply(s, it, t) }
         val original = s.item(requireNotNull(t.itemId)); val p = sourced(s, original.id, parse(t.artifact))
         val requiresPreview = p.items.size > 1 || p.confidence == Confidence.PENDING || p.items.any { it.uncertainty.isNotBlank() } ||
             p.segments.any { it.role == MediaRole.UNKNOWN || it.confidence == Confidence.PENDING || it.problemIndex == null ||

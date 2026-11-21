@@ -74,7 +74,7 @@ class KnowledgeStorageTest {
     @Test fun oversizedContextAndFutureLogicalSchemaAreExplicitlyRejected() {
         val nodes=(0..30).map {KnowledgePoint(name="大文本$it",concept="条件".repeat(6000))}
         assertThrows(IllegalArgumentException::class.java){KnowledgeRequests.enqueue(Snapshot(knowledgePoints=nodes),"整理这些内容")}
-        assertThrows(IllegalArgumentException::class.java){RecordCodec.decode(RecordCodec.encode(Snapshot(schema=7)))}
+        assertThrows(IllegalArgumentException::class.java){RecordCodec.decode(RecordCodec.encode(Snapshot(schema=8)))}
         val node=KnowledgePoint(name="活动")
         assertThrows(IllegalArgumentException::class.java){KnowledgeChanges.parse(codec.encodeToString(KnowledgeReply(List(41){KnowledgeChange(KnowledgeOperation.ADD,"依据",localId="@n$it",node=NodeDraft(node.name+it,KnowledgeType.CONCEPT))}))) }
     }

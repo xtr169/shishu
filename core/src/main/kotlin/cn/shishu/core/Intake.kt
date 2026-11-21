@@ -7,7 +7,7 @@ import java.util.Locale
 
 @Serializable enum class BodyState { PENDING, SAVED, SKIPPED }
 @Serializable data class IntakeTarget(val itemId: String, val position: Int, val printedNumber: String? = null,
-    val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList()) {
+    val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList(), val nodeVersions: Map<String,Long> = emptyMap()) {
     val label get() = printedNumber?.let { "第${it}题" } ?: "本页第 ${position + 1} 处 · 原题号未识别"
 }
 @Serializable data class IntakeReceipt(val id: String, val sourceId: String, val version: Long, val digest: String,
@@ -18,13 +18,12 @@ object Intakes {
     fun finish(s: Snapshot, session: CaptureSession): Snapshot {
         val item = s.item(session.itemId)
         require(session.state == CaptureState.CLOSED && !Captures.blocked(s, item.id))
-        val previous = s.receipts.find { it.id == item.currentIntakeId }
-        if (s.receipts.any { it.id == session.id } || previous != null && session.baseVersion == item.inputVersion) return s
+        if (s.receipts.any { it.id == session.id } || session.baseVersion == item.inputVersion) return s
         val consent = s.preferences.autoAnalysis && s.preferences.autoConsent
         val queued = if (consent) TaskQueue.enqueue(s, TaskKind.ORGANIZE, item.id, automatic = true) else s
         val task = (queued.tasks - s.tasks.toSet()).singleOrNull()
         require(!consent || task != null) { "相同输入已有整理记录，未重复提交" }
-        val receipt = IntakeReceipt(session.id, item.id, item.inputVersion, TaskQueue.digest(s, item.id), ImageInputs.sources(s,item.id),
+        val receipt = IntakeReceipt(session.id, item.id, item.inputVersion, TaskQueue.digest(s, item.id), Dialogues.images(s,item.id),
             task?.id, if (consent) "" else "本次只存本机，未授权自动整理")
         return queued.copy(receipts = s.receipts + receipt, items = queued.items.map { if (it.id == item.id) it.copy(currentIntakeId = receipt.id) else it })
     }
@@ -40,7 +39,7 @@ object Intakes {
             require(receipt.targets.size <= 12 && receipt.targets.map { it.position } == receipt.targets.indices.toList() && receipt.targets.all { target ->
                 target.itemId == (if (receipt.targets.size == 1) receipt.sourceId else Dialogues.stable("review-child:${receipt.taskId}:${receipt.sourceId}:${target.position}")) &&
                     (target.printedNumber == null || target.printedNumber.matches(Regex("[0-9]{1,4}"))) && target.uncertainty.length <= 3000 &&
-                    target.nodeIds.size <= 40 && target.nodeIds.all { it.matches(Regex("[a-f0-9-]{36}")) } &&
+                    target.nodeIds.size <= 40 && target.nodeVersions.keys == target.nodeIds.toSet() && target.nodeVersions.values.all { it >= 1 } && target.nodeIds.all { it.matches(Regex("[a-f0-9-]{36}")) } &&
                     (target.itemId == receipt.sourceId || items[target.itemId]?.let { receipt.sourceId in it.sourceIds } != false)
             }) { "收录目标超出当次资料范围" }
         }
