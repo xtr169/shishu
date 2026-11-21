@@ -19,9 +19,15 @@ assert 'ImageInputs.fullText(s,itemId)' in analysis and 'KnowledgeRequests.conte
 assert 'requestText(s,task.itemId,task)' in analysis and 'api.complete(provider,key,Prompts.automaticAnalysis()' in analysis
 assert 'OutputPolicy.CONTEXT_CHARS' in analysis
 assert 'Captures.finish' in vm and 'Channel<suspend () -> Unit>' in vm
-assert 'vm::selectImportCollection' in ui and 'selectImportCollection(collection: ItemCollection) = captureAction' in vm
+assert 'vm::selectImportCollection' in (app/'ui/SettingsScreen.kt').read_text() and 'selectImportCollection(collection: ItemCollection) = captureAction' in vm
 assert 'application.scope.launch' in vm
-assert '"crop" -> page = "capture"' in ui and '"capture" -> finish()' in ui
+assert 'nav.endCapture(null,false)' in ui and 'vm.leaveCapture' in ui and 'vm.finishCapture' in ui
+assert 'Place.CROP ->' in ui and 'nav.imported(ticket.token' in ui and 'Captures.reserveImport' in repo
+assert 'StudyNavState' in ui and 'ModalNavigationDrawer' in ui and 'NavigationBarItem(' not in ui
+assert 'nav.library' in ui and 'nav.anchor(' in ui and 'location.search(now())' in (app/'ui/LibraryScreens.kt').read_text()
+assert 'localTaskId' in (app/'MainActivity.kt').read_text() and 'localTaskId' in (app/'background/TaskNotifications.kt').read_text()
+assert 'repo.authorizeDispatch' in worker and 'TaskQueue.markDispatch' in repo
+assert 'beforeSend()' in analysis and 'retryOnConnectionFailure(false)' in (core/'ProviderApi.kt').read_text()
 for name in ['MainActivity.kt', 'StudyViewModel.kt', 'ui/StudyApp.kt', 'ui/CaptureScreen.kt', 'ui/CropScreen.kt']:
     text = (app / name).read_text()
     assert 'onPause' not in text and 'onStop' not in text and 'onDispose' not in text

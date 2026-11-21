@@ -22,7 +22,18 @@ assert 'CatalogState.reconcile' in queue and 'task.catalogRevision == s.catalogR
 assert 'task.knowledgeSources.all' in queue and 'TaskQueue.validInput' in (core/'KnowledgeRequests.kt').read_text()
 assert 'db.withTransaction' in repo and 'commit(transform(mutable.value))' in repo and 'MIGRATION_5_6' in repo
 assert 'KnowledgeRestoration.prepare' in repo
-assert 'KnowledgeRequests.enqueue' in ui and 'KnowledgeActions.accept' in ui and 'KnowledgeActions.reject' in ui
+assert 'KnowledgeRequests.revise(it,proposal.id,request)' in ui and 'KnowledgeActions.accept' in ui and 'KnowledgeActions.reject' in ui
+assert 'previousId=previous.id' in (core/'KnowledgeRequests.kt').read_text()
+intake = (core/'IntakeAnalysis.kt').read_text()
+assert 'Intakes.finish(s, session)' in queue and 'IntakeAnalysis.apply' in analysis
+assert 'KnowledgeChanges.receive' in intake and 'KnowledgeChanges.preview' in intake and 'KnowledgeChanges.apply' in intake
+assert 'IntakeBodies.transcribe' in intake and 'IntakeDirectory.waiting' in engine
+assert 'bodyConfidence' in intake and 'IntakeDirectory.apply' in (core/'KnowledgeActions.kt').read_text()
+assert 'AnalysisPipeline.' not in (core/'KnowledgeActions.kt').read_text()
+for page in (app/'ui').glob('*.kt'):
+    for old in ['LocalKnowledgeManager', 'KnowledgeRequests.enqueue', '让 AI 整理', 'vm.ai.analyze', 'NavigationBarItem(']:
+        assert old not in page.read_text(), (page.name,old)
+assert 'repo.saveBodies' in (app/'ui/IntakeScreens.kt').read_text() and 'IntakeBodies.saveBodies' in repo
 assert 'KnowledgeChanges.preview' in ui and 'backgroundValue' in ui and 'items(after,key=' in ui
 assert 'ChildMethodAction' in (app/'ui/MethodUi.kt').read_text()
 assert 'KnowledgeTreeProjector' in (app/'StudyViewModel.kt').read_text()
@@ -30,7 +41,7 @@ assert 'KnowledgeType.METHOD_GROUP' in engine and 'KnowledgeOperation.MERGE' in 
 assert 'MAX_CHANGES = 40' in engine and 'MAX_NODES = 200' in engine and 'MAX_DEPTH = 32' in engine
 assert 'KnowledgeChanges' not in (core/'Agent.kt').read_text()
 assert 'propose_knowledge_changes' not in (core/'Agent.kt').read_text()
-for row in ['catalog_revision','knowledge_proposal','knowledge_history']:
+for row in ['catalog_revision','knowledge_proposal','knowledge_history','intake']:
     assert row in (core/'RecordCodec.kt').read_text()
 assert 'knowledge.md' in (root/'tools/inspect_apk.py').read_text()
-print('PASS: empty runtime catalog, dedicated JSON task, common atomic planner, independent confirmation, current-state guards, native bounded UI and schema6 persistence; not Android runtime validation')
+print('PASS: empty runtime catalog, dedicated JSON task, common atomic planner, independent confirmation, current-state guards, native bounded UI and schema7 receipt persistence; not Android runtime validation')

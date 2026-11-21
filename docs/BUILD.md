@@ -1,8 +1,8 @@
 # 构建记录
 
-当前目标 0.6.1/code9，默认 debug。旧 optimized 启动崩溃的设备根因仍未确认。沿用官方 SDK34 库及保守 R8 配置（代码/资源裁剪开、代码优化/名称混淆关），不把静态检查当作设备启动验证。
+当前目标 0.7.0/code10，默认 debug。旧 optimized 启动崩溃的设备根因仍未确认。沿用官方 SDK34 库及保守 R8 配置（仅供另行构建小包）。本轮优先普通包；可选命令的存在不表示已交付小包。实际交付见 `ITERATION_11_REPORT.md`，不把静态检查当作设备启动验证。
 
-## 第十轮构建
+## 第十一轮构建
 
 从干净的已提交业务/构建源码、使用项目原签名和 JDK17 执行以下命令。此宿主依赖已缓存，可给 `tools/build.sh` 加 `--offline`；脚本先检查 SDK34 的公开 Java/Android 库模型。
 
@@ -14,7 +14,7 @@ tools/build.sh :app:assembleOptimized :app:lintOptimized
 tools/package_optimized.sh --existing
 ```
 
-本轮版本化输出只在 `dist/0.6.1/`。普通包来源在 `build-info.json`；小包另存 `build-info-optimized.json`，检查 DEX 内的 mapping ID 后归档匹配的 mapping/configuration/usage/seeds/resources。打包器拒绝用不同字节覆盖已有同版 APK。历史章节中的命令是相应 Git 版本的记录，不是重打旧产物的指令。
+本轮版本化输出只在 `dist/0.7.0/`。普通包来源在 `build-info.json`；小包另存 `build-info-optimized.json`，检查 DEX 内的 mapping ID 后归档匹配的 mapping/configuration/usage/seeds/resources。打包器拒绝用不同字节覆盖已有同版 APK。历史章节中的命令是相应 Git 版本的记录，不是重打旧产物的指令。
 
 ## 标准 SDK 环境
 JDK 17，Android SDK platform 34 与 build-tools 34.0.0。设置 `ANDROID_HOME` 或未跟踪的 `local.properties` 后运行 `tools/build.sh :core:test :app:assembleDebug`。脚本使用 Bash；打包检查还需 Python3，并将 SDK 的 `build-tools/34.0.0` 加入 PATH，以提供 aapt2/apksigner/zipalign（本次 ARM 宿主直接使用已安装的原生命令）。Windows 可在适合本机 SDK 的 Bash 环境使用脚本，或先用 keytool 在 `.toolchain/debug.keystore` 创建 alias=androiddebugkey、密码=android 的开发签名，再执行 `gradlew.bat :core:test :app:assembleDebug`。

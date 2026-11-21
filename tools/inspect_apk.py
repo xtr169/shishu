@@ -136,9 +136,12 @@ def synthesized_stubs(mapping):
 
 def verify_hierarchy_assets(names, classes):
     assert 'prompts/knowledge.md' in names, 'Knowledge protocol resource missing'
-    for name in ['KnowledgeProposal', 'KnowledgeReply', 'KnowledgeChange', 'KnowledgeRevision', 'KnowledgeSource', 'NodeDraft']:
+    assert 'prompts/auto_analysis.md' in names, 'Intake protocol resource missing'
+    for name in ['KnowledgeProposal', 'KnowledgeReply', 'KnowledgeChange', 'KnowledgeRevision', 'KnowledgeSource', 'NodeDraft', 'IntakeReceipt', 'IntakeTarget', 'StudyNavState', 'ImportTicket', 'LibraryLocation', 'SearchFilter']:
         assert ('Lcn/shishu/core/' + name + '$$serializer;').encode() in classes, 'Missing knowledge serializer: ' + name
-    assert not any(c.startswith((b'Lcn/shishu/core/LegacyMethodFixture', b'Lcn/shishu/core/LegacyConceptFixture')) for c in classes), 'Synthetic preset fixture packaged'
+    fixtures = ('LegacyMethodFixture', 'LegacyConceptFixture', 'IntakeBodiesTest', 'IntakeFlowTest', 'IntakeReceiptTest', 'IntakeStorageTest', 'StudyNavTest')
+    forbidden = tuple(('Lcn/shishu/core/' + name).encode() for name in fixtures) + (b'Lokhttp3/mockwebserver/',)
+    assert not any(c.startswith(forbidden) for c in classes), 'Synthetic test or mock service packaged'
 
 
 def inspect(path, variant, mapping):

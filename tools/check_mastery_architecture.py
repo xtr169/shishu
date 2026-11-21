@@ -21,4 +21,4 @@ assert 'MethodLearning.revise' in (core / 'ReviewApply.kt').read_text()
 assert 'MIGRATION_5_6' in (app / 'data/StudyRepository.kt').read_text()
 assert all(kind in (core / 'RecordCodec.kt').read_text() for kind in ['method_attempt','method_link','mastery_version'])
 assert 'score:' not in model.split('object Mastery')[0] and 'halfLife:' not in model.split('object Mastery')[0]
-print('PASS: typed methods, source-only attempts, native curve, bounded foreground projection, restricted corrections and schema6 wiring (not device verification)')
+print('PASS: typed methods, source-only attempts, native curve, bounded foreground projection, restricted corrections and schema7 wiring (not device verification)')
