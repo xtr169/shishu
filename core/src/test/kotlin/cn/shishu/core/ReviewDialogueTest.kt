@@ -157,7 +157,7 @@ class ReviewDialogueTest {
     @Test fun multipleSegmentReferencesAcrossProblemsCannotProduceEvidence() {
         var s = fixture(multi = true, image = true); val d = s.dialogues.single(); val seg = field(s, ReviewKind.SEGMENT)
         s = tx(s) { Dialogues.edit(it, d.id, seg.id, seg.value.copy(segment = seg.value.segment!!.copy(problemIndex = 1))) }
-        s = applyFields(s, d.fields.filter { it.kind in setOf(ReviewKind.SEGMENT, ReviewKind.KNOWLEDGE, ReviewKind.ERROR) }.map { it.id })
+        s = applyFields(s, d.fields.filter { it.kind in setOf(ReviewKind.TEXT, ReviewKind.SEGMENT, ReviewKind.KNOWLEDGE, ReviewKind.ERROR) }.map { it.id })
         assertTrue(s.evidenceEvents().isEmpty())
     }
     @Test fun trueNewInputMakesLateResponseAndOldPatchInapplicable() {
@@ -193,7 +193,7 @@ class ReviewDialogueTest {
     }
     @Test fun reattributionTransfersOneStableEventToCorrectChildWithoutExtraSample() {
         var s = fixture(multi = true, image = true)
-        s = applyFields(s, s.dialogues.single().fields.filter { it.kind in setOf(ReviewKind.SEGMENT, ReviewKind.KNOWLEDGE, ReviewKind.ERROR) }.map { it.id })
+        s = applyFields(s, s.dialogues.single().fields.filter { it.kind in setOf(ReviewKind.TEXT, ReviewKind.SEGMENT, ReviewKind.KNOWLEDGE, ReviewKind.ERROR) }.map { it.id })
         val d = s.dialogues.single(); val old = s.events.associate { it.id to it.time }
         val moved = d.fields.filter { it.kind == ReviewKind.SEGMENT || it.kind == ReviewKind.ERROR }
         moved.forEach { f ->
@@ -209,7 +209,7 @@ class ReviewDialogueTest {
     }
     @Test fun sourcePageChangesInvalidateChildEvidenceAndProjectedReview() {
         var s = fixture(multi = true, image = true)
-        s = applyFields(s, s.dialogues.single().fields.filter { it.kind in setOf(ReviewKind.SEGMENT, ReviewKind.KNOWLEDGE, ReviewKind.ERROR) }.map { it.id })
+        s = applyFields(s, s.dialogues.single().fields.filter { it.kind in setOf(ReviewKind.TEXT, ReviewKind.SEGMENT, ReviewKind.KNOWLEDGE, ReviewKind.ERROR) }.map { it.id })
         assertTrue(s.evidenceEvents().isNotEmpty()); val d = s.dialogues.single()
         s = tx(s) { it.saveItem(it.item(d.itemId).copy(text = "真的新增条件")) }
         assertTrue(s.evidenceEvents().isEmpty()); assertTrue(LibraryIndex(LibraryInputs(s)).evidence.isEmpty())
@@ -234,7 +234,7 @@ class ReviewDialogueTest {
 
     @Test fun deletedChildInvalidatesWholePageSessionAndCannotBeRecreatedByOldPatch() {
         var s = fixture(multi = true, image = true)
-        s = applyFields(s, s.dialogues.single().fields.filter { it.kind == ReviewKind.KNOWLEDGE }.map { it.id })
+        s = applyFields(s, s.dialogues.single().fields.filter { it.kind in setOf(ReviewKind.TEXT, ReviewKind.KNOWLEDGE) }.map { it.id })
         val d = s.dialogues.single(); val deleted = d.targets.first().itemId
         s = tx(s) { it.deleteItem(deleted) }
         assertTrue(s.items.none { it.id == deleted }); assertFalse(Dialogues.current(s, s.dialogues.single()))

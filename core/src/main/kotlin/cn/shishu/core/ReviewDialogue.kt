@@ -40,7 +40,7 @@ object Dialogues {
                 inputDigest = TaskQueue.digest(s,itemId), contextEpoch = s.preferences.contextEpoch, status = TaskStatus.COMPLETED, stage = TaskStage.DONE)
             val localAnalysis = ItemAnalysis(itemId = itemId, inputVersion = item.inputVersion, taskId = localTask.id,
                 pendingReason = "本地方法尝试核对；未调用模型生成分析", confidence = Confidence.CONFIRMED)
-            return open(s.copy(tasks = s.tasks + localTask, analyses = s.analyses + localAnalysis),itemId,analysisId = localAnalysis.id)
+            return open(s.copy(analyses = s.analyses + localAnalysis),itemId,analysisId = localAnalysis.id)
         }
         val p = if (a != null) AnalysisProposal(listOf(OrganizedItem(item.title, item.text, item.kind, item.knowledge)),
             a.extractedWork, a.extractedAnnotation, a.errors, a.confidence, a.segments)

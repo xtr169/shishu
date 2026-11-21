@@ -46,8 +46,9 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
     val targets = d.targets.map { target ->
         val prior = next.items.find { it.id == target.itemId }
         if (prior == null && target.problem !in touchedProblems) return@map target
+        require(prior != null || selected.any { it.kind == ReviewKind.TEXT && it.problem == target.problem && it.applied == ReviewState.CORRECT }) { "请先保存这道题的正文，再核对其作答或归属；本次未建题" }
         val original = s.item(d.itemId)
-        var item = prior ?: Item(id = target.itemId, title = "待核对 · 第${target.problem + 1}题", collection = original.collection,
+        var item = prior ?: Item(id = target.itemId, collection = original.collection,
             kind = original.kind, source = original.source, reason = original.reason, sourceIds = listOf(original.id),
             sourceProblemIndex = target.problem, needsCheck = true)
         val own = fields.filter { problem(it) == target.problem }
@@ -149,14 +150,20 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
         edits = d.edits.filterNot { it.change.fieldId in fieldIds }, unresolved = d.unresolved.filterNot(fieldIds::contains),
         applications = d.applications + ReviewApplication(operationId, revision = revision, changes = changes,
             decisions = selected.associate { it.id to it.applied }, origins = selected.associate { it.id to it.origin }))
-    // Other tasks keep their original leases; reconciliation invalidates them. The source is deliberately
-    // marked done only for a single target. Multi-question pages retain unresolved candidates and original.
-    next = TaskQueue.update(next, next.tasks.firstOrNull { it.id == d.sourceTaskId }?.let { t ->
-        t.copy(status = if (targets.size == 1) TaskStatus.COMPLETED else TaskStatus.NEEDS_CONFIRMATION,
-            stage = if (targets.size == 1) TaskStage.DONE else TaskStage.APPLY, lease = "", inputVersion = source.inputVersion,
-            inputDigest = updated.inputDigest, contextEpoch = next.preferences.contextEpoch,
-            error = "已进入逐项核对；请在核对会话继续，不能整份确认")
-    } ?: StudyTask(kind = TaskKind.ORGANIZE))
+    val receipt = next.receipts.singleOrNull { it.taskId == d.sourceTaskId }
+    next.tasks.firstOrNull { it.id == d.sourceTaskId }?.let { task ->
+        val bodyTargets = selected.filter { it.kind == ReviewKind.TEXT && it.applied == ReviewState.CORRECT }.map { it.problem }.toSet()
+        val pending = targets.any { target -> fields.none { it.kind == ReviewKind.TEXT && it.problem == target.problem && it.applied == ReviewState.CORRECT } }
+        next = TaskQueue.update(next, task.copy(status = if (pending) TaskStatus.NEEDS_CONFIRMATION else TaskStatus.COMPLETED,
+            stage = if (pending) TaskStage.APPLY else TaskStage.DONE, lease = "", inputVersion = source.inputVersion,
+            inputDigest = updated.inputDigest, contextEpoch = next.preferences.contextEpoch, error = ""))
+        if (receipt != null) {
+            val result = receipt.copy(revision = receipt.revision + 1, targets = receipt.targets.map {
+                if (it.position in bodyTargets) it.copy(body = BodyState.SAVED) else it
+            })
+            next = IntakeBodies.settle(Intakes.put(next, result), result)
+        }
+    }
     next = put(next, updated)
     // Source bindings use the rebased version, so a confirmed correction isn't immediately stale.
     next = next.copy(analyses = next.analyses.map { a -> if (a.dialogueId == d.id && a.sourceItemId == d.itemId) a.copy(sourceVersion = source.inputVersion) else a })
