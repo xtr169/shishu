@@ -47,7 +47,7 @@ import cn.shishu.study.StudyViewModel
         dismissButton = { TextButton({ edit = false }) { Text("取消") } })
 }
 
-@Composable fun ErrorAttributionCard(s: Snapshot, item: Item) {
+@Composable fun ErrorAttributionCard(vm: StudyViewModel, s: Snapshot, item: Item) {
     if (item.collection != ItemCollection.WRONG) return
     val rows = key(s, item.id) { backgroundValue<List<ErrorAttribution>?>(null, s, item.id) { ErrorAttributions.forItem(s, item.id) } }
     SheetCard("可能的错因") {
@@ -56,14 +56,39 @@ import cn.shishu.study.StudyViewModel
             rows.isEmpty() -> Text("未在本题的原始作答中找到有依据的错因。这不代表已经判定全对。")
             else -> rows.forEach { row -> key(row.fieldId) {
                 Text("${row.category.label()} · ${row.knowledge}", style = MaterialTheme.typography.titleSmall)
-                Text(if (row.origin == ReviewOrigin.USER_PROVIDED) "AI 推测 · 你已修订" else "AI 推测 · 待你核对", color = MaterialTheme.colorScheme.primary)
+                Text(when (row.origin) { ReviewOrigin.USER_PROVIDED -> "AI 推测 · 你已修订"; ReviewOrigin.USER_REVIEWED_AI -> "AI 推测 · 已逐项核对"; else -> "AI 推测 · 待你核对" }, color = MaterialTheme.colorScheme.primary)
                 Text("你的过程第 ${row.lineNumber} 行 · ${if (row.image == null) "文字作答" else "本题图片转录"}", style = MaterialTheme.typography.labelMedium)
                 SelectionContainer { Text(row.line.takeIf { it.length <= 2000 } ?: row.quote) }
                 Text("对照原文：${row.condition}", style = MaterialTheme.typography.bodySmall)
                 Text(row.explanation)
+                AttributionActions(vm, row)
             } }
         }
     }
+}
+
+@Composable private fun AttributionActions(vm: StudyViewModel, row: ErrorAttribution) {
+    var action by remember(row) { mutableStateOf("") }
+    Row {
+        TextButton({ action = "修订" }) { Text("修订") }; TextButton({ action = "不成立" }) { Text("不成立") }
+    }
+    if (action.isEmpty()) return
+    val operation = remember(row, action) { newId() }
+    var explanation by remember(operation) { mutableStateOf(row.explanation) }; var category by remember(operation) { mutableStateOf(row.category) }
+    val reject = action == "不成立"
+    AlertDialog(onDismissRequest = { action = "" }, title = { Text(if (reject) "这条归因不成立？" else "修订这条错因") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("第 ${row.lineNumber} 行：「${row.quote}」")
+            if (reject) Text("只撤回这条归因及其已获准的学习证据。保留原始作答和其他行。") else {
+                Choices(ErrorCategory.entries.map { it.label() }, category.label()) { label -> category = ErrorCategory.entries.first { it.label() == label } }
+                Field(explanation, "你的解释", { if (it.length <= 2000) explanation = it }, 3)
+                Text("只改本条，不新增学习记录，也不发送给模型。", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }, confirmButton = { TextButton(onClick = { vm.action { vm.repo.change {
+        if (reject) ErrorFeedback.reject(it, row, operation) else ErrorFeedback.revise(it, row, category, explanation, operation)
+    }; action = "" } }, enabled = reject || explanation.isNotBlank()) { Text(if (reject) "确认撤回" else "保存修订") } },
+        dismissButton = { TextButton({ action = "" }) { Text("取消") } })
 }
 
 @Composable fun AnalysisPanel(vm: StudyViewModel, s: Snapshot, item: Item, tasks: () -> Unit) {
@@ -73,12 +98,12 @@ import cn.shishu.study.StudyViewModel
     val task=s.tasks.singleOrNull { it.id==intake?.receipt?.taskId }
     var correction by remember { mutableStateOf(false) }; var reason by remember { mutableStateOf("") }
     val note = item.collection == ItemCollection.NOTE
-    ErrorAttributionCard(s, item)
+    ErrorAttributionCard(vm, s, item)
     SheetCard(if (note) "笔记整理" else "整理与核对记录") {
         if(intake!=null)Text(intake.summary)
         if (analysis == null && s.analyses.any { it.itemId == item.id }) Text("资料已更新，旧分析已失效；重新完成收录时才按授权整理。", color = MaterialTheme.colorScheme.tertiary)
         if (analysis == null) Text(if (note) "例题和作答可一起收进笔记。整理笔记不会推断错因或记录掌握表现。"
-            else if (item.work.isBlank()) "补充原始作答或卡点后，才能分析具体错因。" else "已有作答过程，可以进行有依据的分析。")
+            else if (item.collection == ItemCollection.SAVED) "收藏只整理资料，不推断学生错误。" else "暂无逐项核对记录。")
         else {
             Text(analysis.pendingReason, style = MaterialTheme.typography.bodySmall)
             if (analysis.segments.isNotEmpty()) ExpandSection("图片角色与来源", "同图可含多个片段，人工修订请进入编辑") {

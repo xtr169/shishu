@@ -42,7 +42,7 @@ object AnalysisPipeline {
         require(p.confidence != Confidence.CONFIRMED) { "模型不能代替用户确认" }
         StructuredOutput.organization(codec.encodeToString(Organization(p.items)))
         require(p.extractedWork.length <= 60_000 && p.extractedAnnotation.length <= 30_000 && p.errors.size <= 20 && p.errors.all {
-            it.quote.length in 1..2000 && it.explanation.length in 1..2000 && it.knowledge.length in 1..60
+            it.quote.length in 1..2000 && it.explanation.length in 1..2000 && it.knowledge.length in 1..60 && it.conditionQuote.length <= 2000
         }) { "分析响应超出证据限制" }
         require(p.segments.size <= 100 && p.segments.map { it.id }.distinct().size == p.segments.size && p.segments.all {
             it.text.length <= 12000 && it.attribution.length <= 2000 && it.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) &&

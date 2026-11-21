@@ -4,6 +4,8 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
     private val dialogue: ReviewDialogue, val raw: AnalysisProposal, private val originals: Map<String, ImageSegment>) {
     private val blockedImages = TranscriptFeedback.blockedImages(snapshot, receipt)
 
+    fun originalSegmentId(field: ReviewField) = field.value.segment?.id?.takeIf { originals[field.id]?.id == it }
+
     fun originalStudentPiece(field: ReviewField, position: Int, image: ImageSource): Boolean {
         val segment = field.value.segment ?: return false
         val original = originals[field.id] ?: return false

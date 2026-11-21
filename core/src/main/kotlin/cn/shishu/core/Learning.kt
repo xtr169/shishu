@@ -34,11 +34,12 @@ object Learning {
         return s.copy(memories = s.memories.filterNot { it.id == id || it.eventIds.any(m.eventIds::contains) }, messages = invalidateSummaries(s),
             preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + m.eventIds, contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)))
     }
-    fun excludeEvent(s: Snapshot, id: String): Snapshot = s.copy(
-        events = s.events.map { if (it.id == id) it.copy(excluded = true) else it },
-        memories = s.memories.filterNot { id in it.eventIds },
+    fun excludeEvent(s: Snapshot, id: String): Snapshot = excludeEvents(s, setOf(id))
+    internal fun excludeEvents(s: Snapshot, ids: Set<String>): Snapshot = if (ids.isEmpty()) s else s.copy(
+        events = s.events.map { if (it.id in ids) it.copy(excluded = true) else it },
+        memories = s.memories.filterNot { it.eventIds.any(ids::contains) },
         messages = invalidateSummaries(s),
-        preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + id, contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)))
+        preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + ids, contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)))
     fun invalidateSummaries(s: Snapshot): List<Message> = s.messages.map { if (it.task == TaskKind.SUMMARY) it.copy(status = "来源已变更，历史总结已失效") else it }
     fun relevant(s: Snapshot, itemId: String?, query: String): List<Memory> {
         if (!s.preferences.memoryEnabled) return emptyList()

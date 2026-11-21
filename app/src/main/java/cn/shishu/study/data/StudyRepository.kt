@@ -33,7 +33,8 @@ class StudyRepository(val context: Context) {
         val rows = db.records().all()
         persisted = rows.associateBy { it.type to it.id }
         val loaded = decode(rows)
-        val recovered = TaskQueue.recover(loaded).copy(messages = TaskQueue.recover(loaded).messages.map { if (it.status == "进行中") it.copy(status = "上次请求中断，可重新发送", text = it.text.ifBlank { "未收到完整回应" }) else it }, jobs = loaded.jobs.map {
+        val safe = ErrorEvidence.withdrawInvalid(TaskQueue.recover(loaded))
+        val recovered = safe.copy(messages = safe.messages.map { if (it.status == "进行中") it.copy(status = "上次请求中断，可重新发送", text = it.text.ifBlank { "未收到完整回应" }) else it }, jobs = loaded.jobs.map {
             if (it.state == JobState.RUNNING) it.copy(state = JobState.FAILED, error = "上次整理中断，原图已保存，可重试") else it
         })
         Validation.snapshot(recovered)

@@ -6,7 +6,10 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
     existing.applications.find { it.id == operationId }?.let { prior ->
         require(prior.decisions.keys == fieldIds) { "这次应用标识已用于其他范围" }; return s
     }
-    val d = checked(s, id)
+    return applyDecisions(s, checked(s, id), operationId, revision, fieldIds)
+}
+
+internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationId: String, revision: Long, fieldIds: Set<String>, local: ErrorAttribution? = null): Snapshot {
     require(revision == d.revision && operationId.matches(Regex("[a-f0-9-]{36}"))) { "确认页面已过期，请重新核对范围" }
     require(fieldIds.isNotEmpty() && fieldIds.size <= 100 && fieldIds.all { fid -> d.fields.any { it.id == fid } }) { "请选择1–100项明确应用" }
     require(d.applications.size < 1000) { "此会话应用历史已到上限，请保留历史并重新打开分析" }
@@ -24,10 +27,14 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
                 else edit?.userProvided == true || f.origin == ReviewOrigin.USER_PROVIDED
             f.copy(value = value, applied = f.state, locked = f.state == ReviewState.CORRECT,
                 legacyActive = f.legacyActive && f.state == ReviewState.CORRECT,
-                evidenceAllowed = f.kind == ReviewKind.ERROR && f.state == ReviewState.CORRECT && s.preferences.memoryEnabled,
+                evidenceAllowed = f.kind == ReviewKind.ERROR && f.state == ReviewState.CORRECT && (if (local != null) f.evidenceAllowed else s.preferences.memoryEnabled),
                 origin = if (userProvided) ReviewOrigin.USER_PROVIDED else ReviewOrigin.USER_REVIEWED_AI)
         }
     }
+    val decisions = fields.filter { it.id in fieldIds }
+    val application = ReviewApplication(operationId, revision = revision, changes = changes,
+        decisions = decisions.associate { it.id to it.applied }, origins = decisions.associate { it.id to it.origin })
+    if (local != null) return ErrorFeedback.finishLocal(s, d, decisions.single(), application, local)
     var next = s
     fields.filter { it.id in fieldIds && it.kind == ReviewKind.METHOD_ATTEMPT }.forEach { f ->
         val attempt = next.methodAttempts.first { it.id == f.attemptId }
@@ -129,6 +136,10 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
             sourceItemId = if (item.id != d.itemId) d.itemId else null,
             sourceVersion = if (item.id != d.itemId) d.inputVersion else null)
         next = next.copy(analyses = next.analyses.filterNot { it.id == analysis.id } + analysis)
+        if (changedInput) next = next.copy(events = next.events.map { e ->
+            if (e.itemId == item.id && e.origin != EvidenceOrigin.AI_INFERENCE && e.inputVersion == prior?.inputVersion) e.copy(inputVersion = item.inputVersion) else e
+        })
+        if (intake != null) return@map target.copy(version = item.inputVersion, digest = TaskQueue.digest(next, item.id))
         val supportedErrors = mutableSetOf<String>()
         errorFields.forEach { f ->
             val e = requireNotNull(f.value.error); val eventId = requireNotNull(f.eventId)
@@ -165,10 +176,6 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
         next.events.filter { it.analysisId == analysis.id && it.origin == EvidenceOrigin.AI_INFERENCE && !it.excluded && it.id !in stillOwned }.forEach {
             touchedEvents += it.id; next = Learning.excludeEvent(next, it.id)
         }
-        // Real/manual learning history survives a correction of this analysis's input transcription.
-        if (changedInput) next = next.copy(events = next.events.map { e ->
-            if (e.itemId == item.id && e.origin != EvidenceOrigin.AI_INFERENCE && e.inputVersion == prior?.inputVersion) e.copy(inputVersion = item.inputVersion) else e
-        })
         target.copy(version = item.inputVersion, digest = TaskQueue.digest(next, item.id))
     }
     // A rejected unassigned page-wide error cannot leave an older event alive.
@@ -182,8 +189,7 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
     val applied = d.copy(inputVersion = source.inputVersion, inputDigest = TaskQueue.digest(next, d.itemId), contextEpoch = next.preferences.contextEpoch,
         images = images(next, d.itemId), revision = d.revision + 1, targets = targets, fields = fields,
         edits = pendingEdits, unresolved = unresolvedFields,
-        applications = d.applications + ReviewApplication(operationId, revision = revision, changes = changes,
-            decisions = selected.associate { it.id to it.applied }, origins = selected.associate { it.id to it.origin }))
+        applications = d.applications + application)
     val updated = (batch?.preview(applied) ?: applied).let { preview ->
         if (intake == null) preview else preview.withSavedTranscripts(next, intake.targets.filter { it.body == BodyState.SAVED || it.position in bodyTargets }.map { it.itemId }.toSet())
     }
@@ -204,5 +210,12 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
     // Source bindings use the rebased version, so a confirmed correction isn't immediately stale.
     next = next.copy(analyses = next.analyses.map { a -> if (a.dialogueId == d.id && a.sourceItemId == d.itemId) a.copy(sourceVersion = source.inputVersion) else a })
     require(next.items.filter { it.id in targetIds }.all { it.inputVersion >= 1 })
+    if (intake != null) {
+        val protect = changes.filter { change -> selected.any { it.id == change.fieldId && it.kind == ReviewKind.ERROR &&
+            (it.applied in transcriptDenials || change.before != change.after) } }.map { it.fieldId }.toSet()
+        if (protect.isNotEmpty()) next = ErrorFeedback.remember(next, d.targets.flatMap { ErrorAttributions.rows(s, it.itemId, committed = true, anchorsOnly = true) }
+            .filter { it.fieldId in protect }, operationId)
+        return ErrorEvidence.afterReview(next, updated, fieldIds, allowNew = true, targetIds = targetIds)
+    }
     return Knowledge.refreshEvaluated(next)
 }

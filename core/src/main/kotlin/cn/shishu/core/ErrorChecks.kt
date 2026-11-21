@@ -19,7 +19,7 @@ internal object ErrorChecks {
         while (offset < text.length) {
             val match = term.matchAt(text, offset) ?: return null
             val (sign, magnitude, symbol, exponent) = match.destructured
-            if (magnitude.isEmpty() && symbol.isEmpty() || offset > 0 && sign.isEmpty() || match.value.startsWith('*')) return null
+            if (magnitude.isEmpty() && (symbol.isEmpty() || '*' in match.value) || offset > 0 && sign.isEmpty()) return null
             if (symbol.isNotEmpty()) {
                 if (variable.isNotEmpty() && variable != symbol) return null
                 variable = symbol
@@ -53,9 +53,14 @@ internal object ErrorChecks {
         return Equation(left, right, variable, assignment)
     }
 
-    fun explanation(candidate: ErrorCandidate, line: String, condition: String): String? {
+    fun explanation(candidate: ErrorCandidate, line: String, condition: String, body: String): String? {
         if (line.trim() == condition.trim() || speculation.containsMatchIn(candidate.explanation + candidate.quote + candidate.knowledge)) return null
         val premise = equation(condition); val step = equation(line)
+        if (step != null && candidate.quote.trim() != line.trim()) return null
+        if (step?.assignment != null && condition != body.trim()) {
+            val original = equation(body)
+            if (original?.variable == step.variable && original.left.at(step.assignment).compareTo(original.right.at(step.assignment)) == 0) return null
+        }
         if (premise != null && step != null) {
             if (step.variable.isEmpty()) return if (step.delta(0).signum() != 0) "核对这一行：等号两侧分别为 ${step.left.at(BigDecimal.ZERO).short()} 和 ${step.right.at(BigDecimal.ZERO).short()}，两数不相等。" else null
             if (premise.variable != step.variable) return null

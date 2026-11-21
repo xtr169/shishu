@@ -18,6 +18,10 @@ object Validation {
         val items = ids(s.items.map { it.id }); val media = ids(s.media.map { it.id })
         ids(s.receipts.map { it.id }); Intakes.validate(s)
         TranscriptFeedback.validate(s)
+        val holds = s.preferences.errorLineHolds; val digest = Regex("[a-f0-9]{64}")
+        require(holds.size <= 40_000 && holds.distinctBy { it.itemLine }.size == holds.size && holds.all {
+            digest.matches(it.itemLine) && digest.matches(it.pageLine) && idPattern.matches(it.receiptId) && idPattern.matches(it.fieldId) &&
+                (it.operationId == null || idPattern.matches(it.operationId)) }) { "错因修订的行保护标识无效" }
         val events = ids(s.events.map { it.id }); ids(s.memories.map { it.id }); ids(s.messages.map { it.id })
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
         val topics = ids(s.knowledgePoints.map { it.id }); val analyses = ids(s.analyses.map { it.id }); ids(s.tasks.map { it.id })
@@ -68,7 +72,7 @@ object Validation {
             s.knowledgeLinks.all { it.itemId in items && it.knowledgeId in topics }) { "知识关联无效" }
         require(s.analyses.all { it.itemId in items && it.inputVersion >= 1 && it.knowledgeIds.all(topics::contains) && it.errors.size <= 20 &&
             it.extractedWork.length <= 60000 && it.extractedAnnotation.length <= 30000 && it.pendingReason.length <= 3000 &&
-            it.errors.all { e -> e.quote.length in 1..2000 && e.explanation.length in 1..2000 && e.knowledge.length in 1..60 } }) { "分析证据非法" }
+            it.errors.all { e -> e.quote.length in 1..2000 && e.explanation.length in 1..2000 && e.knowledge.length in 1..60 && e.conditionQuote.length <= 2000 } }) { "分析证据非法" }
         require(s.tasks.all { (it.itemId == null || it.itemId in items) && it.attempts in 0..it.maxAttempts && it.maxAttempts in 1..3 &&
             OutputPolicy.bytes(it.artifact) <= OutputPolicy.ARTIFACT_BYTES && OutputPolicy.validText(it.checkArtifact) && it.request.length <= 6000 && it.error.length <= 2000 && it.generation >= 0 && it.startedAt >= 0 && it.phaseDetail.length <= 300 }) { "后台任务非法" }
         require(s.items.all { i -> i.sourceIds.all { it in items && it != i.id } && i.relatedIds.all { it in items && it != i.id } &&

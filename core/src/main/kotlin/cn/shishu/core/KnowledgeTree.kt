@@ -63,6 +63,6 @@ object KnowledgeRestoration {
             knowledgeProposals=(incoming.knowledgeProposals+proposals).distinctBy {it.id}.map {if(it.state==ProposalState.PENDING)it.copy(state=ProposalState.STALE,result="从备份恢复；请重新提出要求，未自动联网")else it},
             preferences=incoming.preferences.copy(suppressedEventIds=suppressed,contextEpoch=maxOf(time,current.preferences.contextEpoch+1,incoming.preferences.contextEpoch+1),autoAnalysis=false,autoConsent=false),
             tasks=incoming.tasks.map {if(it.status !in TaskQueue.terminal)it.copy(status=TaskStatus.PAUSED,lease="",error="从备份恢复；需明确重新发起，不自动联网")else it})
-        return CatalogState.changed(incoming,s).also(Validation::snapshot)
+        return CatalogState.changed(incoming,ErrorEvidence.withdrawInvalid(ErrorFeedback.restore(s,current))).also(Validation::snapshot)
     }
 }

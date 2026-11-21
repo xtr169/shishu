@@ -1,19 +1,22 @@
 package cn.shishu.core
 
-data class ErrorAttribution internal constructor(val itemId: String, val receiptId: String, val dialogueId: String, val revision: Long,
+data class ErrorAttribution(val itemId: String, val receiptId: String, val dialogueId: String, val revision: Long,
     val fieldId: String, val eventId: String, val category: ErrorCategory, val knowledge: String, val lineNumber: Int, val line: String,
     val quote: String, val condition: String, val explanation: String, val image: ImageSource?, val origin: ReviewOrigin)
 
 object ErrorAttributions {
     private data class WorkLine(val number: Int, val text: String, val segmentId: String?, val image: ImageSource?, val eligible: Boolean)
 
-    fun forItem(snapshot: Snapshot, itemId: String): List<ErrorAttribution> {
+    fun forItem(snapshot: Snapshot, itemId: String): List<ErrorAttribution> = rows(snapshot, itemId, committed = false)
+
+    internal fun rows(snapshot: Snapshot, itemId: String, committed: Boolean, anchorsOnly: Boolean = false): List<ErrorAttribution> {
         val item = snapshot.items.singleOrNull { it.id == itemId && it.collection == ItemCollection.WRONG && it.kind == ItemKind.QUESTION } ?: return emptyList()
         val receiptId = item.currentIntakeId ?: item.sourceIds.singleOrNull()?.let { parent -> snapshot.items.find { it.id == parent }?.currentIntakeId }
         val receipt = snapshot.receipts.singleOrNull { it.id == receiptId } ?: return emptyList()
         val target = receipt.targets.singleOrNull { it.itemId == itemId && it.body == BodyState.SAVED } ?: return emptyList()
         if (target.uncertainty.isNotBlank() || item.id != receipt.sourceId && target.position != item.sourceProblemIndex) return emptyList()
-        val dialogue = snapshot.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return emptyList()
+        val stored = snapshot.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return emptyList()
+        val dialogue = if (committed) stored.copy(edits = emptyList(), unresolved = emptyList(), fields = stored.fields.map { it.copy(state = it.applied) }) else stored
         val batch = TranscriptBatch.verified(snapshot, receipt, dialogue, forErrors = true) ?: return emptyList()
         if (!batch.current(target)) return emptyList()
         val body = batch.raw.items.getOrNull(target.position) ?: return emptyList()
@@ -21,7 +24,8 @@ object ErrorAttributions {
         val fields = dialogue.fields.associateBy { it.id }
         val bodyField = IntakeBodies.text(dialogue, target.position)
         val lane = dialogue.fields.single { it.kind == ReviewKind.WORK && it.problem == target.position }
-        if (!clean(dialogue, lane) || !clean(dialogue, bodyField) || item.work.isBlank()) return emptyList()
+        if (!clean(dialogue, lane) || !clean(dialogue, bodyField) || item.work.isBlank() ||
+            dialogue.applications.any { app -> app.changes.any { it.fieldId == bodyField.id && it.before != it.after } }) return emptyList()
         val task = snapshot.tasks.single { it.id == receipt.taskId }
         val lines = if (item.autoOwns(ReviewKind.WORK)) {
             val source = requireNotNull(item.workSource)
@@ -32,7 +36,7 @@ object ErrorAttributions {
                 val field = fields[piece.fieldId] ?: return emptyList(); val segment = field.value.segment ?: return emptyList()
                 val valid = piece.image in images && batch.originalStudentPiece(field, target.position, piece.image)
                 text += segment.text
-                segment.text.lines().forEach { parts += WorkLine(parts.size + 1, it, segment.id, piece.image, valid) }
+                segment.text.lines().forEach { parts += WorkLine(parts.size + 1, it, batch.originalSegmentId(field), piece.image, valid) }
             }
             if (text.joinToString("\n") != item.work) return emptyList()
             parts
@@ -47,21 +51,23 @@ object ErrorAttributions {
             val position = original.problemIndex ?: if (receipt.targets.size == 1) 0 else null
             if (position != target.position || original.confidence != Confidence.SUPPORTED || original.source !in setOf(QuoteSource.STUDENT_WORK, QuoteSource.EXTRACTED_WORK)) return@mapIndexedNotNull null
             val field = fields[Dialogues.stable("review:${task.id}:${receipt.sourceId}:error:$index")] ?: return@mapIndexedNotNull null
-            val error = field.value.error ?: return@mapIndexedNotNull null
+            val error = if (anchorsOnly) original.copy(problemIndex = position) else field.value.error ?: return@mapIndexedNotNull null
             if ((history[field.id] ?: field.value).error != original.copy(problemIndex = position) || error.problemIndex != position ||
-                field.kind != ReviewKind.ERROR || !clean(dialogue, field) || error.source != original.source || field.eventId == null ||
-                field.eventId in snapshot.preferences.suppressedEventIds || snapshot.events.any { it.id == field.eventId && (it.excluded || it.origin != EvidenceOrigin.AI_INFERENCE) }) return@mapIndexedNotNull null
+                field.kind != ReviewKind.ERROR || error.source != original.source || field.eventId == null || !anchorsOnly && (!clean(dialogue, field) ||
+                    field.eventId in snapshot.preferences.suppressedEventIds || snapshot.events.any { it.id == field.eventId && (it.excluded || it.origin != EvidenceOrigin.AI_INFERENCE) })) return@mapIndexedNotNull null
             val line = lines.singleOrNull { error.quote in it.text } ?: return@mapIndexedNotNull null
-            if (!line.eligible || (line.image != null) != (error.source == QuoteSource.EXTRACTED_WORK) ||
+            if (!line.eligible || line.text.indexOf(error.quote) != line.text.lastIndexOf(error.quote) || (line.image != null) != (error.source == QuoteSource.EXTRACTED_WORK) ||
                 error.segmentIds.isNotEmpty() && (line.segmentId !in error.segmentIds || error.segmentIds.any { ref -> lines.none { it.eligible && it.segmentId == ref } })) return@mapIndexedNotNull null
             val condition = original.conditionQuote.ifBlank { body.text.trim() }
             if (condition.isBlank() || condition.length > 2000 || (condition !in item.text.lines().map { it.trim() } || condition !in body.text.lines().map { it.trim() }) &&
                 lines.none { it.eligible && it.number < line.number && it.text.trim() == condition }) return@mapIndexedNotNull null
             if (error.quote != original.quote || error.segmentIds != original.segmentIds || error.conditionQuote != original.conditionQuote) return@mapIndexedNotNull null
-            val checked = ErrorChecks.explanation(original, line.text, condition) ?: return@mapIndexedNotNull null
+            val checked = ErrorChecks.explanation(original, line.text, condition, item.text) ?: return@mapIndexedNotNull null
             val explanation = if (field.applied == ReviewState.CORRECT && field.origin == ReviewOrigin.USER_PROVIDED) error.explanation else checked
             ErrorAttribution(item.id, receipt.id, dialogue.id, dialogue.revision, field.id, field.eventId, error.category, error.knowledge,
-                line.number, line.text, error.quote, condition, explanation, line.image, field.origin)
+                line.number, line.text, error.quote, condition, explanation, line.image, field.origin).takeIf {
+                    anchorsOnly || !ErrorFeedback.held(snapshot, receipt, item, dialogue, it)
+                }
         }
     }
 

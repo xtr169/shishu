@@ -70,6 +70,7 @@ fun now(): Long = System.currentTimeMillis()
     val contextEpoch: Long = 0,
     val autoAnalysis: Boolean = false, val autoConsent: Boolean = false,
     val importCollection: ItemCollection = ItemCollection.WRONG,
+    val errorLineHolds: List<ErrorLineHold> = emptyList(),
 )
 @Serializable data class ReviewSession(
     val id: String = newId(), val itemIds: List<String>, val minutes: Int, val topic: String,

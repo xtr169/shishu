@@ -32,7 +32,7 @@ object TaskQueue {
     }
     /** Reconciliation is part of the same local transaction as each edit/import. */
     fun reconcile(before: Snapshot, candidate: Snapshot, configured: (TaskKind) -> Boolean = { true }, online: Boolean = true): Snapshot {
-        var s = CatalogState.reconcile(before, Knowledge.refreshEvaluated(candidate))
+        var s = CatalogState.reconcile(before, Knowledge.refreshEvaluated(ErrorFeedback.preserveExclusions(before, candidate)))
         if (before.preferences.autoAnalysis && before.preferences.autoConsent && (!s.preferences.autoAnalysis || !s.preferences.autoConsent))
             s = s.copy(receipts = s.receipts.map { it.copy(transcriptionAllowed = false) })
         val oldItems = before.items.associateBy { it.id }
@@ -69,6 +69,9 @@ object TaskQueue {
             }
         })
         completedCaptures.values.forEach { session -> s = Intakes.finish(s, session) }
+        if (s.items != before.items || s.receipts != before.receipts || s.tasks != before.tasks || s.dialogues != before.dialogues || s.links != before.links ||
+            s.preferences != before.preferences || s.events != before.events || s.captures != before.captures || s.pendingImages != before.pendingImages)
+            s = ErrorEvidence.withdrawInvalid(s)
         s = s.copy(tasks = s.tasks.map { t -> if (t.status == TaskStatus.QUEUED && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !configured(if (t.stage == TaskStage.CHECK) TaskKind.CHECK else t.kind)) t.copy(status = TaskStatus.WAITING_CONFIG)
             else if (t.status == TaskStatus.QUEUED && t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK) && !online) t.copy(status = TaskStatus.WAITING_NETWORK) else t })
         val editedIds = changed.filter { item -> item.id in oldItems }.map { it.id }.toSet()
