@@ -8,6 +8,7 @@
 - 任务设置现以完整 `Provider.model` 为主文字、配置序号/名称为次文字；点选与持久化都用完整内部配置 ID，跟随默认不保存覆盖。原默认/删除规则和实际请求适配器不变，移除设置页过时版本。JDK17 定向 `:core:test`（TaskModelChoice、ProviderApi、ProviderSettings）及 `:app:compileDebugKotlin` 通过，3 类 22 项、零跳过；其中 7 次环回 mock 请求核对模型、端点、协议、预算与合成凭证。详见 `model-tests-compile.log`。下一步为版本化交付和全量验证。
 - 首页选类与新建（手输、拍照、相册）改为进入同一既有收录命令队列，避免刚选笔记就开始收录时读到上次类别。`python3 tools/check_capture_architecture.py` 静态连接检查通过；此处不是 Android 触控验证，最终编译随整包执行。
 - 版本与 APK 检查升至 0.6.1/code9，双打包器按新版本目录输出，保留主包独立来源信息；小包归档前核对 DEX/mapping ID。未改 R8 flags、Room、签名或历史交付。`bash -n` 和 Python 编译检查通过；JDK17、官方 SDK34 android.jar 固定摘要及上一版已归档 mapping 与临时构建输出一致性检查通过（`toolchain-check.log`）。接下来从本阶段干净提交实跑全量测试、构建、Lint 与守卫。
+- **已交付**：从干净 `abf6fbd861c32fa54019a9468e73f8af241e2918` 顺序完成 `:core:test --rerun :app:assembleDebug :app:lintDebug`、普通包验签/守卫，再完成 `:app:assembleOptimized :app:lintOptimized` 与小包验签/守卫。37 类 / 282 项全过、零跳过；普通/小包 Lint 分别 0 错误 0/1 警告。旧交付 163/163 哈希一致。两份 APK、源码摘要、匹配 mapping、安装说明均在 `dist/0.6.1/`；具体 SHA256、限制和日志索引见[第十轮报告](ITERATION_10_REPORT.md)。未做 Android ART/设备/真实模型验收；本轮结束，无后续自动任务。
 
 ## 当前状态（第二轮0.2.0已构建）
 - 原生UI四入口、独立知识、授权后的自动分析、证据聚合/复习、可恢复WorkManager学习任务与通知已实现。低置信/多题/图片过程需确认，画像有证据边界；详见 ITERATION_02_REPORT.md。

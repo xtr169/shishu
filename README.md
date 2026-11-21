@@ -41,7 +41,7 @@ tools/build.sh :core:test --rerun :app:assembleDebug :app:lintDebug
 tools/package_debug.sh --existing
 ```
 
-普通版路径为 `dist/0.6.1/MathStudyApp-0.6.1-debug.apk`。同目录的 `.sha256`、`build-info.json` 与安装说明分别记录校验和、源码/工具链和限制。可选保守小包不替代普通版。实际执行结果见[开发进度](docs/PROGRESS.md)。
+普通版路径为 `dist/0.6.1/MathStudyApp-0.6.1-debug.apk`。同目录有可选保守小包、各自 SHA256、实际源码/工具链和安装说明。282 项 JVM 测试与双包构建/Lint 通过，未做真机或真实模型验收。[第十轮交付记录](docs/ITERATION_10_REPORT.md)列出两份 APK 的摘要、守卫结果和限制。
 
 Android 8.0/API26 起，包名仍为 `cn.shishu.study`，使用原 debug 签名。应直接覆盖更新，**不卸载、不清库**；自行安装前建议导出备份。如果签名不符，保留现有应用并核查原因。未做R8包设备冒烟；[性能验证方法](docs/PERFORMANCE.md)包含合成大库、Perfetto与gfxinfo步骤。
 
