@@ -5,6 +5,7 @@
 - 从干净 `f773997` 建立 `fix/notes-model-ids`，`sha256sum -c .orchestration/i10/preserved-dist.sha256` 初检 163/163 通过。
 - 一级类别为错题、笔记、收藏；笔记来源与原因分别可选，收录、搜索索引、详情、备份和 AI 核对共用同一 NOTE。旧 CLASSROOM 只作 JSON 解码别名，没有新增迁移、清库或回填。收录不增加表现事件。
 - JDK17 `tools/build.sh --offline :core:test` 按 NoteCollection、AnalysisAssessment、CropPayloadBackup、KnowledgeMigration 四个测试类运行，33 项通过、零跳过（`notes-tests.log`）。下一阶段处理任务覆盖；尚未构建 APK 或做设备验证。本轮详细日志在 `.orchestration/i10/`。
+- 任务设置现以完整 `Provider.model` 为主文字、配置序号/名称为次文字；点选与持久化都用完整内部配置 ID，跟随默认不保存覆盖。原默认/删除规则和实际请求适配器不变，移除设置页过时版本。JDK17 定向 `:core:test`（TaskModelChoice、ProviderApi、ProviderSettings）及 `:app:compileDebugKotlin` 通过，3 类 22 项、零跳过；其中 7 次环回 mock 请求核对模型、端点、协议、预算与合成凭证。详见 `model-tests-compile.log`。下一步为版本化交付和全量验证。
 
 ## 当前状态（第二轮0.2.0已构建）
 - 原生UI四入口、独立知识、授权后的自动分析、证据聚合/复习、可恢复WorkManager学习任务与通知已实现。低置信/多题/图片过程需确认，画像有证据边界；详见 ITERATION_02_REPORT.md。

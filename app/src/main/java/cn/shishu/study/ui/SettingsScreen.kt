@@ -10,9 +10,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
@@ -36,20 +39,22 @@ fun TaskKind.label() = when(this) {
         ProviderEditor(vm, editing!!, { editing = null }) { provider, key -> vm.action {
             ProtocolAdapter.base(provider); ProtocolAdapter.validate(provider)
             if (key.isNotBlank()) vm.ai.vault.put(provider.id, key)
-            vm.repo.change { it.copy(providers = it.providers.filterNot { old -> old.id == provider.id } + provider,
-                preferences = if (it.preferences.defaultProviderId == null) it.preferences.copy(defaultProviderId = provider.id) else it.preferences) }
+            vm.repo.change { it.withProvider(provider) }
             editing = null; if (s.providers.isEmpty() && !s.preferences.autoConsent) autoConsent = true; vm.notice.value = "配置已保存，新的请求会使用这些参数"
         } }
         return
     }
+    val choices = remember(s.providers, p.defaultProviderId) { s.taskModelChoices() }
+    val byId = remember(choices) { choices.associateBy { it.configId } }
+    var choosingTask by remember { mutableStateOf<TaskKind?>(null) }
     LazyPage {
         block("providers-heading") { SheetCard("模型提供商") {
             Text("${s.providers.size} 个配置 · ${s.providers.find { it.id == p.defaultProviderId }?.model ?: "尚未选择默认模型"}", style = MaterialTheme.typography.bodySmall)
             if (s.providers.isEmpty()) Text("尚未配置 · 离线收录、检索与备份仍可用")
         } }
         items(s.providers, key = { it.id }, contentType = { "provider" }) { provider ->
-            SheetCard(provider.name) {
-                Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.titleSmall)
+            SheetCard(byId.getValue(provider.id).detail) {
+                Text(provider.model, style = MaterialTheme.typography.titleSmall)
                 Text("${provider.protocol} · ${provider.effort.ifBlank { "不指定思考强度" }} · ${if (vm.ai.vault.has(provider.id)) "密钥已加密" else "未配置密钥"}", style = MaterialTheme.typography.bodySmall)
                 Row {
                     TextButton({ vm.preferences { it.copy(defaultProviderId = provider.id) } }) { Text(if (p.defaultProviderId == provider.id) "默认提供商 ✓" else "设为默认") }
@@ -60,13 +65,14 @@ fun TaskKind.label() = when(this) {
         }
         block("add-provider") { Button({ editing = RequestPolicy.newProvider() }) { Text("添加提供商") } }
         block("preferences") {
-        if (s.providers.isNotEmpty()) ExpandSection("按任务覆盖", "识别 / 辅导 / 总结使用的模型") {
-            TaskKind.entries.forEach { task ->
-                Text(task.label())
-                Choices(listOf("跟随默认") + s.providers.map { "${it.name} · ${it.id.take(4)}" },
-                    s.providers.find { it.id == p.overrides[task] }?.let { "${it.name} · ${it.id.take(4)}" } ?: "跟随默认") { choice ->
-                    val id = s.providers.find { "${it.name} · ${it.id.take(4)}" == choice }?.id
-                    vm.preferences { it.copy(overrides = if (id == null) it.overrides - task else it.overrides + (task to id)) }
+        ExpandSection("按任务覆盖", "识别 / 辅导 / 总结使用的模型") {
+            if (s.providers.isEmpty()) Text("尚未配置模型，各任务暂无可用提供商。")
+            else TaskKind.entries.forEach { task ->
+                OutlinedButton({ choosingTask = task }, Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text(task.label(), style = MaterialTheme.typography.labelLarge)
+                        ModelChoiceText(byId.getValue(p.overrides[task]))
+                    }
                 }
             }
         }
@@ -92,7 +98,13 @@ fun TaskKind.label() = when(this) {
             TextButton(memory) { Text("查看、修订与排除记忆") }
         }
         OutlinedButton(data, Modifier.fillMaxWidth()) { Text("数据与备份恢复") }
-        Text("拾数 0.5.0 · 提示词 ${Prompts.VERSION}\n模型与程序复核均不能保证数学正确。", style = MaterialTheme.typography.bodySmall)
+        Text("拾数 · 提示词 ${Prompts.VERSION}\n模型与程序复核均不能保证数学正确。", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    choosingTask?.let { task ->
+        TaskModelPicker(task, choices, p.overrides[task], { choosingTask = null }) { configId ->
+            choosingTask = null
+            vm.action { vm.repo.change { it.withTaskModel(task, configId) } }
         }
     }
     if (autoConsent) AlertDialog(onDismissRequest = { autoConsent = false }, title = { Text("开启收录后自动分析？") },
@@ -101,12 +113,32 @@ fun TaskKind.label() = when(this) {
         dismissButton = { TextButton({ autoConsent = false }) { Text("保持手动") } })
     removing?.let { provider -> Confirm("删除提供商？", "删除此配置和其加密密钥，学习资料会保留。任务覆盖将回到默认配置。", { removing = null }) {
         vm.action {
-            vm.repo.change { it.copy(providers = it.providers.filterNot { old -> old.id == provider.id }, preferences = it.preferences.copy(
-                defaultProviderId = if (it.preferences.defaultProviderId == provider.id) it.providers.firstOrNull { other -> other.id != provider.id }?.id else it.preferences.defaultProviderId,
-                overrides = it.preferences.overrides.filterValues { id -> id != provider.id })) }
+            vm.repo.change { it.withoutProvider(provider.id) }
             vm.ai.vault.remove(provider.id); removing = null
         }
     } }
+}
+
+@Composable private fun ModelChoiceText(choice: TaskModelChoice) {
+    Text(choice.title, style = MaterialTheme.typography.bodyLarge)
+    if (choice.detail.isNotEmpty()) Text(choice.detail, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable private fun TaskModelPicker(task: TaskKind, choices: List<TaskModelChoice>, selectedId: String?,
+    dismiss: () -> Unit, choose: (String?) -> Unit) {
+    AlertDialog(onDismissRequest = dismiss, title = { Text("${task.label()} · 选择模型") }, text = {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp).selectableGroup()) {
+            items(choices, key = { it.configId ?: "follow-default" }) { choice ->
+                val selected = choice.configId == selectedId
+                Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) { choose(choice.configId) }
+                    .padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RadioButton(selected, onClick = null)
+                    Column(Modifier.weight(1f)) { ModelChoiceText(choice) }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(dismiss) { Text("取消") } })
 }
 
 @Composable private fun ProviderEditor(vm: StudyViewModel, original: Provider, back: () -> Unit, save: (Provider, String) -> Unit) {

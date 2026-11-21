@@ -3,6 +3,31 @@ package cn.shishu.core
 import kotlinx.serialization.Serializable
 import java.util.Locale
 
+data class TaskModelChoice(val configId: String?, val title: String, val detail: String)
+
+fun Snapshot.taskModelChoices(): List<TaskModelChoice> {
+    val configs = providers.mapIndexed { index, provider ->
+        TaskModelChoice(provider.id, provider.model.ifBlank { "未填写模型 ID" }, "配置 ${index + 1} · ${provider.name}")
+    }
+    val default = configs.find { it.configId == preferences.defaultProviderId }
+    return listOf(TaskModelChoice(null, "跟随默认 · ${default?.title ?: "未配置默认模型"}", default?.detail.orEmpty())) + configs
+}
+
+fun Snapshot.withTaskModel(task: TaskKind, configId: String?): Snapshot {
+    require(configId == null || providers.any { it.id == configId }) { "所选配置已不存在，请重新选择" }
+    return copy(preferences = preferences.copy(overrides = if (configId == null) preferences.overrides - task else preferences.overrides + (task to configId)))
+}
+
+fun Snapshot.withProvider(provider: Provider) = copy(providers = providers.filterNot { it.id == provider.id } + provider,
+    preferences = if (preferences.defaultProviderId == null) preferences.copy(defaultProviderId = provider.id) else preferences)
+
+fun Snapshot.withoutProvider(configId: String): Snapshot {
+    val remaining = providers.filterNot { it.id == configId }
+    return copy(providers = remaining, preferences = preferences.copy(
+        defaultProviderId = if (preferences.defaultProviderId == configId) remaining.firstOrNull()?.id else preferences.defaultProviderId,
+        overrides = preferences.overrides.filterValues { it != configId }))
+}
+
 /** Persisted Provider defaults deliberately stay compatible with old backups. */
 object RequestPolicy {
     const val MIN_TOKENS = 128
