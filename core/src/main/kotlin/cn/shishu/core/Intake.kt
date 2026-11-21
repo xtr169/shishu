@@ -17,6 +17,7 @@ import java.util.Locale
     val transcriptionAllowed: Boolean = true, val responseDigest: String = "")
 
 internal fun IntakeReceipt.dispatchStamp() = transcriptDigest("$id:$sourceId:$taskId:$version:$digest:" + images.joinToString(";") { "${it.mediaId}:${it.effectiveMediaId}:${it.cropVersion}" })
+internal fun IntakeReceipt.workStamp(work: String) = transcriptDigest("${dispatchStamp()}\u0000$work")
 
 object Intakes {
     fun finish(s: Snapshot, session: CaptureSession): Snapshot {

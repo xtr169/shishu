@@ -1,8 +1,18 @@
 package cn.shishu.core
 
 internal class TranscriptBatch private constructor(private val snapshot: Snapshot, private val receipt: IntakeReceipt,
-    private val dialogue: ReviewDialogue, private val originals: Map<String, ImageSegment>) {
+    private val dialogue: ReviewDialogue, val raw: AnalysisProposal, private val originals: Map<String, ImageSegment>) {
     private val blockedImages = TranscriptFeedback.blockedImages(snapshot, receipt)
+
+    fun originalStudentPiece(field: ReviewField, position: Int, image: ImageSource): Boolean {
+        val segment = field.value.segment ?: return false
+        val original = originals[field.id] ?: return false
+        return (image.mediaId to ReviewKind.WORK) !in blockedImages && field.state !in transcriptDenials && field.applied !in transcriptDenials &&
+            field.id !in dialogue.unresolved && dialogue.edits.none { it.change.fieldId == field.id } && image in receipt.images &&
+            segment.mediaId == image.mediaId && segment.cropVersion == image.cropVersion && segment.problemIndex == position &&
+            original.problemIndex == position && original.text == segment.text && original.belongsTo(ReviewKind.WORK) && segment.belongsTo(ReviewKind.WORK) &&
+            original.hasTranscriptBasis() && segment.hasTranscriptBasis() && original.confidence == Confidence.SUPPORTED && segment.confidence != Confidence.PENDING
+    }
 
     fun current(target: IntakeTarget): Boolean {
         val bound = dialogue.targets.getOrNull(target.position) ?: return false
@@ -73,10 +83,11 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
     }
 
     companion object {
-        fun verified(snapshot: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue): TranscriptBatch? {
-            if (!receipt.transcriptionAllowed || !snapshot.preferences.autoConsent || !snapshot.preferences.autoAnalysis || receipt.images.isEmpty()) return null
+        fun verified(snapshot: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue, forErrors: Boolean = false): TranscriptBatch? {
+            if (!receipt.transcriptionAllowed || !snapshot.preferences.autoConsent || !snapshot.preferences.autoAnalysis || !forErrors && receipt.images.isEmpty()) return null
             val task = snapshot.tasks.singleOrNull { it.id == receipt.taskId && it.id == dialogue.sourceTaskId && it.itemId == receipt.sourceId } ?: return null
             val source = snapshot.items.singleOrNull { it.id == receipt.sourceId } ?: return null
+            if (forErrors && (!task.possiblySent || task.intakeDispatchStamp != receipt.dispatchStamp() || receipt.responseDigest.isEmpty())) return null
             val dispatched = if (task.intakeDispatchStamp.isEmpty()) task.possiblySent && (source.inputVersion > receipt.version || receipt.digest == dialogue.inputDigest)
                 else task.intakeDispatchStamp == receipt.dispatchStamp()
             if (!task.automatic || !dispatched || task.kind != TaskKind.ORGANIZE || task.stage !in setOf(TaskStage.APPLY, TaskStage.DONE) ||
@@ -108,7 +119,7 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
                     }
                 }
             }
-            return TranscriptBatch(snapshot, receipt, dialogue, originals)
+            return TranscriptBatch(snapshot, receipt, dialogue, raw, originals)
         }
     }
 }

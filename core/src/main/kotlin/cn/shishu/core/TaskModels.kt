@@ -19,13 +19,14 @@ import kotlinx.serialization.Serializable
     val catalogRevision: Long = 0, val knowledgeSources: List<KnowledgeSource> = emptyList(),
     val knowledgeRoots: List<String> = emptyList(), val previousKnowledgeProposal: String? = null,
     val intakeDispatchStamp: String = "",
+    val dispatchedWorkDigest: String = "",
 )
 @Serializable enum class ErrorCategory { CONCEPT, METHOD, REASONING, CALCULATION, READING }
 @Serializable enum class QuoteSource { STUDENT_WORK, STUDENT_REPORT, TEACHER_ANNOTATION, EXTRACTED_WORK }
 @Serializable data class ErrorCandidate(
     val knowledge: String, val category: ErrorCategory, val quote: String, val explanation: String,
     val source: QuoteSource = QuoteSource.STUDENT_WORK, val confidence: Confidence = Confidence.PENDING,
-    val segmentIds: List<String> = emptyList(), val problemIndex: Int? = null,
+    val segmentIds: List<String> = emptyList(), val problemIndex: Int? = null, val conditionQuote: String = "",
 )
 @Serializable data class ItemAnalysis(
     val id: String = newId(), val itemId: String, val inputVersion: Long, val taskId: String,

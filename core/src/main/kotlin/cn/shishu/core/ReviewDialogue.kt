@@ -86,6 +86,7 @@ object Dialogues {
                 else field(ReviewKind.SEGMENT, segment.problemIndex, "segment:${segment.id}", ReviewValue(segment = segment), segment.userEdited)
             }
             p.errors.forEachIndexed { index, error ->
+                if (receiptBound && error.segmentIds.any { ref -> p.segments.none { it.id == ref } }) return@forEachIndexed
                 val part = error.problemIndex ?: if (p.items.size == 1) 0 else null
                 val eventItem = part?.let { targets[it].itemId } ?: itemId
                 val eid = a?.errorEventIds?.getOrNull(index) ?: stable("analysis:$sourceTask:$eventItem:$index")
@@ -217,7 +218,7 @@ object Dialogues {
             ReviewKind.ERROR -> {
                 val e = requireNotNull(v.error); val original = requireNotNull(field.value.error)
                 require(v.copy(error = null) == blank && e.confidence == original.confidence && e.quote.length in 1..2000 &&
-                    e.explanation.length in 1..2000 && e.knowledge.length in 1..60 && e.segmentIds.size <= 100 && e.segmentIds.distinct().size == e.segmentIds.size &&
+                    e.explanation.length in 1..2000 && e.knowledge.length in 1..60 && e.conditionQuote.length <= 2000 && e.segmentIds.size <= 100 && e.segmentIds.distinct().size == e.segmentIds.size &&
                     e.segmentIds.all { sid -> d.fields.any { it.value.segment?.id == sid } } && (e.problemIndex == null || e.problemIndex in d.targets.indices)) { "错因字段、引用、置信权限或题号非法" }
             }
         }

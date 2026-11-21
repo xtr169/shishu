@@ -52,7 +52,8 @@ internal object TranscriptFeedback {
         val fieldsByReceipt = mutableMapOf<String, Map<String, ReviewField>>()
         val uuid = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
         val digest = Regex("[a-f0-9]{64}")
-        require(snapshot.tasks.all { it.intakeDispatchStamp.isEmpty() || digest.matches(it.intakeDispatchStamp) }) { "发送范围标识无效" }
+        require(snapshot.tasks.all { (it.intakeDispatchStamp.isEmpty() || digest.matches(it.intakeDispatchStamp)) &&
+            (it.dispatchedWorkDigest.isEmpty() || digest.matches(it.dispatchedWorkDigest) && it.intakeDispatchStamp.isNotEmpty()) }) { "发送范围标识无效" }
         for (item in snapshot.items) {
             require(item.transcriptHolds.size <= 40_000 && item.transcriptHolds.distinctBy { it.mediaId to it.kind }.size == item.transcriptHolds.size &&
                 item.transcriptHolds.all { it.kind in transcriptKinds && uuid.matches(it.mediaId) && (it.allowedReceipt == null || uuid.matches(it.allowedReceipt)) }) { "转录保护范围无效" }

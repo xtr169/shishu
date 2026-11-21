@@ -93,7 +93,8 @@ object TaskQueue {
             require(receipt.sourceId == task.itemId && receipt.id == s.item(receipt.sourceId).currentIntakeId && receipt.version == task.inputVersion &&
                 receipt.digest == task.inputDigest && receipt.images == ImageInputs.sources(s, receipt.sourceId)) { "本次授权的题目或图片顺序已变，未发送" }
         }
-        return update(s, task.copy(possiblySent = true, intakeDispatchStamp = intake?.dispatchStamp().orEmpty()))
+        val workStamp = intake?.let { receipt -> s.item(receipt.sourceId).takeIf { it.isStudentInput() }?.let { receipt.workStamp(it.work) } }
+        return update(s, task.copy(possiblySent = true, intakeDispatchStamp = intake?.dispatchStamp().orEmpty(), dispatchedWorkDigest = workStamp.orEmpty()))
     }
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
         it.status == TaskStatus.RUNNING && !Captures.blocked(s, it.itemId) && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }

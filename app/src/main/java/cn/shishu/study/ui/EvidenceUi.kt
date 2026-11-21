@@ -3,6 +3,7 @@ package cn.shishu.study.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -46,6 +47,25 @@ import cn.shishu.study.StudyViewModel
         dismissButton = { TextButton({ edit = false }) { Text("取消") } })
 }
 
+@Composable fun ErrorAttributionCard(s: Snapshot, item: Item) {
+    if (item.collection != ItemCollection.WRONG) return
+    val rows = key(s, item.id) { backgroundValue<List<ErrorAttribution>?>(null, s, item.id) { ErrorAttributions.forItem(s, item.id) } }
+    SheetCard("可能的错因") {
+        when {
+            rows == null -> Text("正在本机核对作答来源…")
+            rows.isEmpty() -> Text("未在本题的原始作答中找到有依据的错因。这不代表已经判定全对。")
+            else -> rows.forEach { row -> key(row.fieldId) {
+                Text("${row.category.label()} · ${row.knowledge}", style = MaterialTheme.typography.titleSmall)
+                Text(if (row.origin == ReviewOrigin.USER_PROVIDED) "AI 推测 · 你已修订" else "AI 推测 · 待你核对", color = MaterialTheme.colorScheme.primary)
+                Text("你的过程第 ${row.lineNumber} 行 · ${if (row.image == null) "文字作答" else "本题图片转录"}", style = MaterialTheme.typography.labelMedium)
+                SelectionContainer { Text(row.line.takeIf { it.length <= 2000 } ?: row.quote) }
+                Text("对照原文：${row.condition}", style = MaterialTheme.typography.bodySmall)
+                Text(row.explanation)
+            } }
+        }
+    }
+}
+
 @Composable fun AnalysisPanel(vm: StudyViewModel, s: Snapshot, item: Item, tasks: () -> Unit) {
     val openReview = LocalOpenReview.current
     val analysis = s.analyses.lastOrNull { it.itemId == item.id && it.inputVersion == item.inputVersion && it.sourceCurrent(s) }
@@ -53,20 +73,14 @@ import cn.shishu.study.StudyViewModel
     val task=s.tasks.singleOrNull { it.id==intake?.receipt?.taskId }
     var correction by remember { mutableStateOf(false) }; var reason by remember { mutableStateOf("") }
     val note = item.collection == ItemCollection.NOTE
-    SheetCard(if (note) "笔记整理" else "知识识别与错因") {
+    ErrorAttributionCard(s, item)
+    SheetCard(if (note) "笔记整理" else "整理与核对记录") {
         if(intake!=null)Text(intake.summary)
         if (analysis == null && s.analyses.any { it.itemId == item.id }) Text("资料已更新，旧分析已失效；重新完成收录时才按授权整理。", color = MaterialTheme.colorScheme.tertiary)
         if (analysis == null) Text(if (note) "例题和作答可一起收进笔记。整理笔记不会推断错因或记录掌握表现。"
             else if (item.work.isBlank()) "补充原始作答或卡点后，才能分析具体错因。" else "已有作答过程，可以进行有依据的分析。")
         else {
             Text(analysis.pendingReason, style = MaterialTheme.typography.bodySmall)
-            analysis.errors.forEach { error ->
-                HorizontalDivider()
-                Text("${error.category.label()} · ${error.knowledge}", style = MaterialTheme.typography.titleSmall)
-                Text("原文依据：${error.quote}")
-                if (error.confidence == Confidence.PENDING) Text("待核验 · 不作为新的有效错误证据", color = MaterialTheme.colorScheme.tertiary)
-                Text("AI 推断：${error.explanation}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             if (analysis.segments.isNotEmpty()) ExpandSection("图片角色与来源", "同图可含多个片段，人工修订请进入编辑") {
                 LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(analysis.segments, key = { it.id }, contentType = { "source-segment" }) { segment ->
@@ -79,7 +93,7 @@ import cn.shishu.study.StudyViewModel
             if (analysis.extractedWork.isNotBlank()) ExpandSection("提取的学生过程", "请对照原图核验") { MathText(analysis.extractedWork) }
             if (analysis.extractedAnnotation.isNotBlank()) ExpandSection("提取的批注", "不作为学生原始错误") { MathText(analysis.extractedAnnotation) }
             Button({ openReview(item.id, null, analysis.id) }) { Text("和AI核对 / 局部修订") }
-            if (!note || analysis.errors.isNotEmpty()) TextButton({ correction = true }) { Text("修订：这些归因不成立") }
+            if (analysis.errors.isNotEmpty() && s.receipts.none { it.taskId == analysis.taskId }) TextButton({ correction = true }) { Text("排除这次历史分析的归因") }
         }
         Row {
             s.dialogues.find { d -> task!=null && d.sourceTaskId==task.id }?.let { d -> TextButton({go(Place.DIALOGUE,d.id)}){Text("逐项反馈")} }

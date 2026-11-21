@@ -70,6 +70,7 @@ internal fun Item.transcriptField(kind: ReviewKind, id: String, problem: Int): R
 }
 
 internal fun Item.hasWrittenWork() = work.isNotBlank() && workSource?.origin !in setOf(TranscriptOrigin.AUTOMATIC, TranscriptOrigin.REJECTED, TranscriptOrigin.UNSURE, TranscriptOrigin.PRESERVED)
+internal fun Item.isStudentInput() = work.isNotBlank() && (workSource == null || workSource.origin == TranscriptOrigin.MANUAL)
 
 internal fun ReviewDialogue.withSavedTranscripts(snapshot: Snapshot, ids: Set<String>) = copy(fields = fields.map { field ->
     val target = field.problem?.let { targets[it].itemId }

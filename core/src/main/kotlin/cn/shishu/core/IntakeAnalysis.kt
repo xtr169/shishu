@@ -2,13 +2,24 @@ package cn.shishu.core
 
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 
 object IntakeAnalysis {
     fun decode(raw: String): Pair<AnalysisProposal, String> {
         require(raw.length <= 200_000)
         val document = codec.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()).jsonObject
-        val body = AnalysisPipeline.parse(JsonObject(document - "knowledgeChanges").toString())
+        val parsed = AnalysisPipeline.parse(JsonObject(document - "knowledgeChanges" - "errors").toString())
+        val errors = (document["errors"] as? JsonArray)?.takeIf { it.size <= 20 }.orEmpty().mapNotNull { entry ->
+            runCatching { codec.decodeFromJsonElement<ErrorCandidate>(entry) }.getOrNull()?.takeIf {
+                it.quote.isNotBlank() && it.quote.length <= 2000 && it.knowledge.isNotBlank() && it.knowledge.length <= 60 &&
+                    it.explanation.isNotBlank() && it.explanation.length <= 2000 && it.conditionQuote.length <= 2000 &&
+                    it.confidence != Confidence.CONFIRMED && (it.problemIndex == null || it.problemIndex in parsed.items.indices) &&
+                    it.segmentIds.size <= 100 && it.segmentIds.distinct().size == it.segmentIds.size
+            }
+        }
+        val body = parsed.copy(errors = errors)
         val directory = document["knowledgeChanges"]?.takeUnless { it == JsonNull } ?: return body to ""
         return try { body.copy(knowledgeChanges = KnowledgeChanges.parse(directory.toString())) to "" }
         catch (_: IllegalArgumentException) { body to "目录建议格式或范围不合法，未写入知识库" }

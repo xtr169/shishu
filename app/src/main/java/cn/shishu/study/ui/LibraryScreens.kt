@@ -113,6 +113,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     if (item.uncertainty.isNotBlank()) Text(item.uncertainty, style = MaterialTheme.typography.bodySmall)
                     if(item.text.isNotBlank()) SheetCard(if (note || item.kind == ItemKind.NOTE) "笔记正文" else "题干") { MathText(item.text) }
                     }
+                    if (item.collection == ItemCollection.WRONG) block("error-attribution") { ErrorAttributionCard(s, item) }
                     items(itemLinks, key = { it.mediaId + it.role }, contentType = { "media" }) { link ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Card(onClick = { zoom = link.mediaId }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -156,6 +157,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                         TranscriptInfo(item, ReviewKind.WORK, item.workSource)
                         MathText(item.work.ifBlank { "还没有作答过程。可补充原始尝试，也可以留空。" }); TextButton(edit) { Text("补充 / 修正过程") }
                     }
+                    ErrorAttributionCard(s, item)
                     if (item.annotation.isNotBlank() || item.annotationSource != null) SheetCard("教师批注") {
                         TranscriptInfo(item, ReviewKind.ANNOTATION, item.annotationSource)
                         MathText(item.annotation.ifBlank { "未填入批注。" })
