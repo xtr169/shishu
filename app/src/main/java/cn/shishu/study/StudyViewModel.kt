@@ -53,6 +53,9 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
             (taskId == null || it.sourceTaskId == taskId) && (analysisId == null || it.targets.any { t -> t.analysisId == analysisId }) }
         done(d.id)
     }
+    fun selectImportCollection(collection: ItemCollection) = captureAction {
+        repo.change { it.copy(preferences = it.preferences.copy(importCollection = collection)) }
+    }
     fun beginCapture(id: String? = null, done: (String) -> Unit) = captureAction {
         val item = id?.let { repo.state.value.item(it) } ?: repo.newCaptureItem()
         repo.change { Captures.begin(it, item) }

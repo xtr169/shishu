@@ -19,6 +19,7 @@ assert 'ImageInputs.fullText(s,itemId)' in analysis and 'KnowledgeRequests.conte
 assert 'requestText(s,task.itemId,task)' in analysis and 'api.complete(provider,key,Prompts.automaticAnalysis()' in analysis
 assert 'OutputPolicy.CONTEXT_CHARS' in analysis
 assert 'Captures.finish' in vm and 'Channel<suspend () -> Unit>' in vm
+assert 'vm::selectImportCollection' in ui and 'selectImportCollection(collection: ItemCollection) = captureAction' in vm
 assert 'application.scope.launch' in vm
 assert '"crop" -> page = "capture"' in ui and '"capture" -> finish()' in ui
 for name in ['MainActivity.kt', 'StudyViewModel.kt', 'ui/StudyApp.kt', 'ui/CaptureScreen.kt', 'ui/CropScreen.kt']:

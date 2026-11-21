@@ -119,7 +119,7 @@ import java.io.File
                 }, label = "页面切换") { route ->
                     when(route) {
                         "home" -> HomeScreen(snapshot, open, { edit(null) }, pick, take, { itemId = null; page = "chat" },
-                            { collection -> vm.preferences { it.copy(importCollection = collection) } }, { knowledgeId = it; page = "knowledgeDetail" })
+                            vm::selectImportCollection, { knowledgeId = it; page = "knowledgeDetail" })
                         "library" -> LibraryScreen(snapshot, open, { edit(null) })
                         "knowledge" -> KnowledgeScreen(vm, snapshot) { knowledgeId = it; page = "knowledgeDetail" }
                         "knowledgeManage" -> KnowledgeManagement(vm,snapshot,managementItem,managementRoot,managementProposal,open)
