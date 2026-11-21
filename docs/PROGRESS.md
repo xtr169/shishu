@@ -368,3 +368,6 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 实跑 `python3 tools/test_optimized_core.py --output .orchestration/i09/optimized-core-probe`：官方库模型full/compat × 有/无ClassValue四组，每组3项合成空库/迁移/恢复场景全部通过。仅当前core的R8/JVM回归，不是Android设备或真实Room/Keystore验证。
 - 唯一新交付 `dist/0.6.0-optimized-candidate1/`，附安装/普通版回退说明、摘要/签名/版本/源码/build-info/测试/完整R8审计。没有运行会覆写旧目录的打包器；原97个文件SHA256最终全部通过，第八轮“未构建optimized”历史与原普通debug交付未改动。交付报告 `docs/OPTIMIZED_0_6_0_CANDIDATE_1.md`，文档提交另记候选目录delivery-commit.txt。
 - 无业务开发、真机/ART/模拟器/真实模型/私有库操作；此前loader/R8模型缺陷修正不等于原闪退根因已定位。本候选只供先本地完整备份后的自愿同版覆盖冷启动/原库与知识页复测；拒绝覆盖时不卸载、不清数据。完成归档、Git文档提交与末尾复核后结束本次打包；不启动功能或设备调查阶段。
+# 第十一轮 · 0.7.0
+
+- 切片 1：`git status --porcelain` 为空，HEAD 与交接 base 均为 `556ede8a290831a1db0750639bcfab7a6e10d449`；`sha256sum -c` 验过独立方案与 preserved-dist 清单。新分支 `refactor/study-flow`。两种打包脚本均从 inspect_apk 的版本派生目录，不改历史 APK。已定位 Compose/VM → StudyRepository → TaskQueue/StudyWorker → AnalysisPipeline/ReviewApply/KnowledgeChanges 生产入口。本步未构建。下一步是回执、恢复和共享投影。
