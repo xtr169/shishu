@@ -7,8 +7,8 @@ import struct
 import subprocess
 import zipfile
 
-VERSION = '0.6.0'
-CODE = 8
+VERSION = '0.6.1'
+CODE = 9
 # These minSdk26 API outlines have no framework implementation, only a throwing <clinit>.
 R8_STUBS = {
     b'Landroid/app/AppComponentFactory;': (0x1001, b'Ljava/lang/Object;', []),
