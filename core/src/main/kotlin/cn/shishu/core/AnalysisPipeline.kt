@@ -222,7 +222,10 @@ object AnalysisPipeline {
     fun dismiss(s: Snapshot, analysisId: String, reason: String): Snapshot {
         val analysis = s.analyses.first { it.id == analysisId }
         val blocked = analysis.errors.indices.map { index -> analysis.errorEventIds.getOrNull(index) ?: Dialogues.stable("analysis:${analysis.taskId}:${analysis.itemId}:$index") } +
-            s.dialogues.filter { d -> d.targets.any { it.analysisId == analysisId } }.flatMap { d -> d.fields.mapNotNull { it.eventId } }
+            s.dialogues.flatMap { dialogue ->
+                val target = dialogue.targets.singleOrNull { it.analysisId == analysisId } ?: return@flatMap emptyList()
+                dialogue.fields.filter { it.kind == ReviewKind.ERROR && it.problemIndex() == target.problem }.mapNotNull { it.eventId }
+            }
         var next = s.copy(preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + blocked,
             contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)), messages = Learning.invalidateSummaries(s))
         s.events.filter { it.analysisId == analysisId }.forEach { next = Learning.excludeEvent(next, it.id) }

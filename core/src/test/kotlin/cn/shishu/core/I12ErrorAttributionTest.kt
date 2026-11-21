@@ -108,13 +108,15 @@ class I12ErrorAttributionTest {
             response.copy(errors = listOf(response.errors.single().copy(quote = "x=−2"))),
             response.copy(errors = listOf(response.errors.single().copy(source = QuoteSource.STUDENT_WORK))),
             response.copy(errors = listOf(response.errors.single().copy(explanation = "粗心"))),
+            response.copy(errors = listOf(response.errors.single().copy(explanation = "这行写错了"))),
             response.copy(errors = listOf(response.errors.single().copy(segmentIds = listOf(student.id, newId())))),
             response.copy(errors = listOf(response.errors.single().copy(conditionQuote = right))))
         for (candidate in scenarios) {
             val result = cached(initial, candidate); assertEquals(wrong, result.items.single().text); assertTrue(displayed(result).isEmpty()); assertTrue(result.events.isEmpty())
         }
         for (collection in listOf(ItemCollection.SAVED, ItemCollection.NOTE)) {
-            val other = start(item = Item(title = "非错题", collection = collection)); assertTrue(displayed(cached(other, proposal(other))).isEmpty())
+            val other = start(item = Item(title = "非错题", collection = collection)); val saved = cached(other, proposal(other))
+            assertTrue(displayed(saved).isEmpty()); assertTrue(saved.dialogues.single().fields.none { it.kind == ReviewKind.ERROR })
         }
     }
 
@@ -132,6 +134,10 @@ class I12ErrorAttributionTest {
             val noReceipt = Snapshot(items = snapshot.items.map { it.copy(currentIntakeId = null) }); assertTrue(displayed(noReceipt).isEmpty())
             val unmarked = start(item = initial.items.single().copy(currentIntakeId = null, workSource = null), image = false, server = server)
             assertTrue(displayed(cached(unmarked, proposal(unmarked))).isEmpty())
+            for (label in listOf("老师的订正：", "作者不明：")) {
+                val cited = start(item = initial.items.single().copy(currentIntakeId = null, work = "$label\nx=2"), image = false, server = server)
+                assertTrue(displayed(cached(cited, proposal(cited))).isEmpty())
+            }
             assertEquals(0, server.requestCount)
         }
     }
@@ -169,6 +175,7 @@ class I12ErrorAttributionTest {
         val manual = tx(revised) { Assessments.reviseEvent(it, old.id, old.topicIds, EvidenceKind.CORRECTION, "手工保留的不同判断") }
         val revokedManual = tx(manual) { it.copy(preferences = it.preferences.copy(autoConsent = false)) }
         assertEquals(manual.events, revokedManual.events); assertEquals(EvidenceOrigin.USER_CORRECTION, revokedManual.events.single().origin)
+        assertEquals(manual.events.single(), backup(accepted, manual).events.single()); assertTrue(displayed(reorganize(manual)).isEmpty())
         val revoked = tx(revised) { it.copy(preferences = it.preferences.copy(autoAnalysis = false)) }
         assertTrue(revoked.events.single().excluded); assertTrue(displayed(tx(revoked) { it.copy(preferences = it.preferences.copy(autoAnalysis = true)) }).isEmpty())
     }
@@ -225,5 +232,68 @@ class I12ErrorAttributionTest {
         val late = TaskResults.saveStage(closed, snapshot.tasks.single().id, "wire", snapshot.tasks.single().artifact, TaskStage.APPLY)
         assertEquals(closed, late); assertThrows(IllegalArgumentException::class.java) { ErrorFeedback.reject(late, row, newId()) }
         assertTrue(late.tasks.last().artifact.isEmpty()); assertTrue(late.events.isEmpty())
+    }
+
+    @Test fun distinguishesLegitimateStepsTrialValuesAndConcreteNonNumericConflicts() {
+        val initial = start(); val source = segment(initial); val original = proposal(initial)
+        fun rows(body: String, process: String, quote: String, condition: String, explanation: String): List<ErrorAttribution> {
+            val part = source.copy(text = process); val candidate = error(0, condition, part).copy(quote = quote, explanation = explanation)
+            return displayed(cached(initial, original.copy(items = listOf(OrganizedItem("", body)), segments = listOf(part), errors = listOf(candidate))))
+        }
+        assertTrue(rows("解方程：x+3=5。", "x+2=4", "x+2=4", "解方程：x+3=5。", "移项后两边不同。 ").isEmpty())
+        assertTrue(rows(wrong, "先试取一个数\nx=2\n不满足，舍去", "x=2", wrong, "代回后两边不等。").isEmpty())
+        assertTrue(rows(right, "$wrong\nx=2", "x=2", wrong, "代回后两边不等。").isEmpty())
+        assertTrue(rows("x≠0", "x=2", "x=2", "x≠0", "把 x=2 代入 x≠0，声称分母为零，不能成立。").isEmpty())
+        assertTrue(rows("x≥3", "x=2", "x=2", "x≥3", "代回不满足给定范围。").single().explanation.contains("不满足「≥」"))
+        assertTrue(rows(wrong, "x=20", "x=2", wrong, "代回两边不等。").isEmpty())
+        val condition = "函数在 A 点不连续"; val line = "A 点也可导"
+        val explanation = "「$line」与「$condition」不相容：可导要求在该点连续，题设不满足这个必要条件。"
+        assertEquals(explanation, rows(condition, line, line, condition, explanation).single().explanation)
+        assertEquals(explanation, rows("合成条件：$condition。请判断这一步。", line, line, "", explanation).single().explanation)
+        assertTrue(rows(condition, line, line, condition, "「$line」和「$condition」有矛盾，请再核对。").isEmpty())
+        assertTrue(rows(condition, line, line, "另一个条件", explanation).isEmpty())
+    }
+
+    @Test fun pendingDirectoryAndMalformedIndividualCandidatesDoNotBlockTheSavedBodyOrGoodLine() {
+        val initial = start(item = Item(title = "合成目录题", collection = ItemCollection.WRONG, knowledge = listOf("已存在的主题")))
+        val node = initial.knowledgePoints.single(); val source = listOf(initial.items.single().id)
+        val directory = KnowledgeReply(listOf(KnowledgeChange(KnowledgeOperation.ADD, "新建主题", source, localId = "@new", node = NodeDraft("上级", KnowledgeType.TOPIC)),
+            KnowledgeChange(KnowledgeOperation.UPDATE, "移动已有节点", source, ref = node.id, expectedRevision = node.revision, node = NodeDraft(node.name, node.type, "@new"))), confidence = Confidence.SUPPORTED)
+        val raw = codec.parseToJsonElement(codec.encodeToString(proposal(initial).copy(knowledgeChanges = directory))).jsonObject
+        val response = JsonObject(raw + ("errors" to JsonArray(listOf(buildJsonObject { put("unrecognized", "合成无效字段") }) + raw.getValue("errors").jsonArray)))
+        val id = initial.tasks.single().id; val saved = finish(TaskQueue.markDispatch(TaskQueue.claim(initial, id, "wire"), id, "wire"), response.toString())
+        val proposal = saved.knowledgeProposals.single(); assertTrue(proposal.needsDecision); assertEquals(wrong, saved.items.single().text)
+        val row = displayed(saved).single(); val revised = tx(saved) { ErrorFeedback.revise(it, row, row.category, "移项后代回，两边不相等。", newId()) }
+        assertEquals(saved.knowledgeProposals, revised.knowledgeProposals); assertEquals(saved.knowledgePoints, revised.knowledgePoints); assertTrue(revised.events.isEmpty())
+    }
+
+    @Test fun reorderedChildrenWithNewIdsRespectTheEditedLineButNotAtTheExpenseOfAnotherQuestion() {
+        val initial = start(); val response = proposal(initial, true)
+        fun saveAll(page: Snapshot): Snapshot {
+            val receipt = page.receipts.last(); return IntakeBodies.saveBodies(page, receipt.id, page.dialogues.last().revision, receipt.targets.map { it.itemId }.toSet(), newId()).snapshot
+        }
+        val page = saveAll(cached(initial, response)); val receipt = page.receipts.single(); val row = displayed(page, receipt.targets.first().itemId).single()
+        val denied = tx(page) { ErrorFeedback.reject(it, row, newId()) }
+        val again = saveAll(reorganize(denied) {
+            val another = "x+3=0"; val first = segment(denied); val second = segment(denied, 1)
+            it.copy(items = listOf(OrganizedItem("", another, printedNumber = "7"), OrganizedItem("", wrong, printedNumber = "7")), segments = listOf(first, second),
+                errors = listOf(error(0, another, first), error(1, wrong, second).copy(explanation = "重新代入，这一步与条件不符。")))
+        })
+        val (other, protected) = again.receipts.last().targets; assertNotEquals(row.itemId, protected.itemId)
+        assertEquals(2, displayed(again, other.itemId).single().lineNumber); assertTrue(displayed(again, protected.itemId).isEmpty())
+        assertEquals(work, again.item(protected.itemId).work); assertTrue(again.events.isEmpty())
+    }
+
+    @Test fun legacyCacheWithNoSegmentIdsNeedsUniqueOriginalPieceAndProvenDispatch() {
+        val initial = start(); val proposal = proposal(initial); val obj = codec.parseToJsonElement(codec.encodeToString(proposal)).jsonObject
+        val response = JsonObject(obj + mapOf("errors" to JsonArray(listOf(JsonObject(obj.getValue("errors").jsonArray.single().jsonObject - setOf("segmentIds", "conditionQuote")))),
+            "segments" to JsonArray(listOf(JsonObject(obj.getValue("segments").jsonArray.single().jsonObject - "id")))))
+        val task = initial.tasks.single(); val saved = finish(TaskQueue.markDispatch(TaskQueue.claim(initial, task.id, "wire"), task.id, "wire"), response.toString())
+        assertEquals("x=2", displayed(RecordCodec.decode(RecordCodec.encode(saved))).single().quote)
+        val old = RecordCodec.decode(RecordCodec.encode(saved).map { record ->
+            val omit = when (record.type) { "task" -> setOf("intakeDispatchStamp", "dispatchedWorkDigest"); "preferences" -> setOf("errorLineHolds"); "intake" -> setOf("responseDigest"); else -> emptySet() }
+            if (omit.isEmpty()) record else record.copy(payload = JsonObject(codec.parseToJsonElement(record.payload).jsonObject - omit).toString())
+        }); Validation.snapshot(old)
+        assertTrue(displayed(old).isEmpty()); assertEquals(work, old.items.single().work); assertTrue(old.events.isEmpty())
     }
 }

@@ -15,3 +15,12 @@
 - 行保护只记本地摘要、回执／字段／操作 ID，不存第二份自动结论。重新整理换任务或改解释不撤销保护。恢复关闭授权，合并本机行保护；同一响应的较旧备份保留已有的人工字段及其实际处置记录，不扩大权限。手输来源不明的旧文字不能因为出现在 `work` 就补标为学生作答。
 - 再跑第一阶段的专项与编译命令：本项 8/8、01 项 10/10，App 编译成功。两协议的单次 HTTP 已覆盖分次保存、离线重开、逐行修订／否定与重复提交。另测过期操作、已授权事件原位修订、被拒片段只撤对应行、记忆关闭、手动学习事件不被 AI 覆盖、重裁迟到检查点和合成 ZIP 恢复。
 - 尚未以本阶段的结果代替全核心回归或设备验收。
+
+## 最终验收与交接
+
+- 学生保存合成错题 `x+3=1` 后，默认详情直接给出「AI 推测」、第 2 行 `x=2` 和核对理由：代入后左边是 5，右边是 1。把同一行放在 `x+3=5` 下不报错；明确在试值后舍去的过程也不报错。教师订正、作者不明、重复而无法定位的行、笔记／收藏、题干本身和不属于本题的片段均不是错行。
+- 对照条件取自同一响应与当前题干共有的原文，或更早的合格作答行。可直接核算的等式／不等式用有限、精确运算；其他解释须有原文对照和具体冲突。不能核实的复杂式子宁可不展示。不对原文统一负号后再引用。只在人工保护摘要中忽略空白，后续重排题目／改写解释也不能用新任务 ID 复活旧结论。
+- 交接接口：`ErrorAttributions.forItem(snapshot, itemId)` 只读，返回当前题的 `lineNumber`、`line`、`quote`、`condition`、`explanation`、作者处置来源和回执／字段绑定。空列表不是全对。`ErrorFeedback.revise` / `reject` 只处理传入行和操作 ID。它们不提供方法掌握、自动采用或人工独立做对的依据。没有新增 Room 表；派发摘要、对照引文及保护元数据均有缺省值。
+- **最终实跑（JDK 17 / SDK 34 / ARM）**：`tools/build.sh --offline :core:test --tests 'cn.shishu.core.I12ErrorAttributionTest' --tests 'cn.shishu.core.I12StudentWorkTest' :app:compileDebugKotlin` 通过，本项 **12/12**，01 项 **10/10**；随后 `tools/build.sh --offline :core:test :app:compileDebugKotlin` 通过，JUnit XML 合计 **44 套、324/324**，无失败、错误或跳过。`python3 tools/check_capture_architecture.py`、`python3 tools/check_dialogue_architecture.py`、`python3 tools/check_background_architecture.py` 均通过（静态检查）。
+- Responses、Chat 各自一次授权发 **1 次**本地 Mock HTTP；分次存题、浏览、修订、否定及离线重开总数不变；从已绑定缓存开始 **0 次**。另实测目录待审不拦题内展示、无效候选不丢正文、来源撤回、乱序同号子题、既有人工事件和备份保护。最终构建及静态检查日志在本项 `work/resume1/` 的 `07-final-sources.log`、`08-final-all.log`、`09-final-static.log`。
+- 前两阶段提交 `fe85324`、`3a9add1`。未改版本，未打包或写入 `dist`。未连接手机／模拟器、未调用真实模型，未验证真实手写识别、ART、手势、帧率或视觉换行；以上是程序和合成回归结果，不是数学证明或设备验收。

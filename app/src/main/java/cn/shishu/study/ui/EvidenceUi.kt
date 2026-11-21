@@ -49,6 +49,7 @@ import cn.shishu.study.StudyViewModel
 
 @Composable fun ErrorAttributionCard(vm: StudyViewModel, s: Snapshot, item: Item) {
     if (item.collection != ItemCollection.WRONG) return
+    var edit by remember(item.id) { mutableStateOf<Pair<ErrorAttribution, Boolean>?>(null) }
     val rows = key(s, item.id) { backgroundValue<List<ErrorAttribution>?>(null, s, item.id) { ErrorAttributions.forItem(s, item.id) } }
     SheetCard("可能的错因") {
         when {
@@ -61,23 +62,19 @@ import cn.shishu.study.StudyViewModel
                 SelectionContainer { Text(row.line.takeIf { it.length <= 2000 } ?: row.quote) }
                 Text("对照原文：${row.condition}", style = MaterialTheme.typography.bodySmall)
                 Text(row.explanation)
-                AttributionActions(vm, row)
+                Row { TextButton({ edit = row to false }) { Text("修订") }; TextButton({ edit = row to true }) { Text("不成立") } }
             } }
         }
     }
+    edit?.let { (row, reject) -> AttributionDialog(vm, row, reject, rows, close = { edit = null }) }
 }
 
-@Composable private fun AttributionActions(vm: StudyViewModel, row: ErrorAttribution) {
-    var action by remember(row) { mutableStateOf("") }
-    Row {
-        TextButton({ action = "修订" }) { Text("修订") }; TextButton({ action = "不成立" }) { Text("不成立") }
-    }
-    if (action.isEmpty()) return
-    val operation = remember(row, action) { newId() }
+@Composable private fun AttributionDialog(vm: StudyViewModel, row: ErrorAttribution, reject: Boolean, rows: List<ErrorAttribution>?, close: () -> Unit) {
+    val operation = remember(row, reject) { newId() }
     var explanation by remember(operation) { mutableStateOf(row.explanation) }; var category by remember(operation) { mutableStateOf(row.category) }
-    val reject = action == "不成立"
-    AlertDialog(onDismissRequest = { action = "" }, title = { Text(if (reject) "这条归因不成立？" else "修订这条错因") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val current = rows?.contains(row) == true
+    AlertDialog(onDismissRequest = close, title = { Text(if (reject) "这条归因不成立？" else "修订这条错因") }, text = {
+        if (!current) Text(if (rows == null) "正在复核本地来源…" else "作答或归因已更新，本次不会覆盖。请关闭后核对当前行。") else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("第 ${row.lineNumber} 行：「${row.quote}」")
             if (reject) Text("只撤回这条归因及其已获准的学习证据。保留原始作答和其他行。") else {
                 Choices(ErrorCategory.entries.map { it.label() }, category.label()) { label -> category = ErrorCategory.entries.first { it.label() == label } }
@@ -87,8 +84,8 @@ import cn.shishu.study.StudyViewModel
         }
     }, confirmButton = { TextButton(onClick = { vm.action { vm.repo.change {
         if (reject) ErrorFeedback.reject(it, row, operation) else ErrorFeedback.revise(it, row, category, explanation, operation)
-    }; action = "" } }, enabled = reject || explanation.isNotBlank()) { Text(if (reject) "确认撤回" else "保存修订") } },
-        dismissButton = { TextButton({ action = "" }) { Text("取消") } })
+    }; close() } }, enabled = current && (reject || explanation.isNotBlank())) { Text(if (reject) "确认撤回" else "保存修订") } },
+        dismissButton = { TextButton(close) { Text("关闭") } })
 }
 
 @Composable fun AnalysisPanel(vm: StudyViewModel, s: Snapshot, item: Item, tasks: () -> Unit) {

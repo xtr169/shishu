@@ -86,7 +86,7 @@ object Dialogues {
                 else field(ReviewKind.SEGMENT, segment.problemIndex, "segment:${segment.id}", ReviewValue(segment = segment), segment.userEdited)
             }
             p.errors.forEachIndexed { index, error ->
-                if (receiptBound && error.segmentIds.any { ref -> p.segments.none { it.id == ref } }) return@forEachIndexed
+                if (receiptBound && (item.collection != ItemCollection.WRONG || error.segmentIds.any { ref -> p.segments.none { it.id == ref } })) return@forEachIndexed
                 val part = error.problemIndex ?: if (p.items.size == 1) 0 else null
                 val eventItem = part?.let { targets[it].itemId } ?: itemId
                 val eid = a?.errorEventIds?.getOrNull(index) ?: stable("analysis:$sourceTask:$eventItem:$index")

@@ -17,8 +17,13 @@ object ErrorEvidence {
                 val old = next.events.singleOrNull { it.id == row.eventId }
                 if (old == null && (!allowNew || !next.preferences.memoryEnabled || field.id !in selected) ||
                     old != null && (old.excluded || old.origin != EvidenceOrigin.AI_INFERENCE || old.analysisId != analysis.id)) continue
-                val detail = if (old != null && field.id !in selected) old.detail else
-                    "AI 归因 · ${if (row.origin == ReviewOrigin.USER_PROVIDED) "用户修订" else "逐项认可"}：${row.explanation}\n依据：第 ${row.lineNumber} 行「${row.quote}」"
+                val provenance = when {
+                    row.origin == ReviewOrigin.USER_PROVIDED -> "用户修订"
+                    field.applied == ReviewState.CORRECT && dialogue.applications.any { it.decisions[field.id] == ReviewState.CORRECT } -> "逐项认可"
+                    else -> "既有来源，未逐项核验"
+                }
+                val detail = if (!allowNew && old != null && field.id !in selected) old.detail else
+                    "AI 归因 · $provenance：${row.explanation}\n依据：第 ${row.lineNumber} 行「${row.quote}」"
                 val event = LearningEvent(id = row.eventId, itemId = item.id, kind = EvidenceKind.STUCK, detail = detail, time = old?.time ?: dialogue.createdAt,
                     topicIds = listOf(topic.id), origin = EvidenceOrigin.AI_INFERENCE, analysisId = analysis.id, inputVersion = item.inputVersion)
                 if (event != old) {
