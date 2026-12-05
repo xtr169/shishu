@@ -26,6 +26,11 @@ object Validation {
         ids(s.jobs.map { it.id }); val providers = ids(s.providers.map { it.id }); ids(s.reviews.map { it.id })
         val topics = ids(s.knowledgePoints.map { it.id }); val analyses = ids(s.analyses.map { it.id }); ids(s.tasks.map { it.id })
         val dialogues = ids(s.dialogues.map { it.id }); ids(s.reviewTurns.map { it.id })
+        require(s.preferences.methodConsentEpoch in 0 until Long.MAX_VALUE && s.tasks.all { task ->
+            (task.methodConsentEpoch == null || task.automatic && task.kind == TaskKind.ORGANIZE && task.methodConsentEpoch in 0..s.preferences.methodConsentEpoch) &&
+                task.methodScope.size <= KnowledgeChanges.MAX_NODES && (task.methodScope.isEmpty() || task.methodConsentEpoch != null && task.possiblySent) &&
+                task.methodScope.all { (id, version) -> idPattern.matches(id) && version >= 1 }
+        }) { "方法观察授权或派发范围无效" }
         s.dialogues.forEach { d -> ids(d.fields.map { it.id }); Dialogues.validate(d, s) }
         require(s.reviewTurns.all { it.dialogueId in dialogues && it.role in setOf("user", "assistant") && OutputPolicy.validText(it.text) }) { "核对消息无效" }
         require(s.tasks.all { (it.kind == TaskKind.REVIEW) == (it.dialogueId != null) && (it.dialogueId == null || it.dialogueId in dialogues) }) { "核对任务绑定无效" }

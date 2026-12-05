@@ -21,7 +21,8 @@ object MathPolicy {
 object Prompts {
     const val VERSION = "2026-11-v8"
     private fun read(name: String) = requireNotNull(Prompts::class.java.getResourceAsStream("/prompts/$name.md")) { "提示词资源缺失" }.bufferedReader().use { it.readText() }
-    fun automaticAnalysis(): String = read("base") + "\n\n" + read("auto_analysis") + "\n\n" + read("knowledge")
+    fun automaticAnalysis(methods: Boolean = false): String = read("base") + "\n\n" + read("auto_analysis") + "\n\n" + read("knowledge") +
+        if (methods) "\n\n" + read("method_observations") else ""
     fun forTask(task: TaskKind): String = read("base") + "\n\n" + read(when(task) {
         TaskKind.KNOWLEDGE -> "knowledge"; TaskKind.REVIEW -> "review"; TaskKind.ORGANIZE -> "organize"; TaskKind.HINT -> "hint"; TaskKind.EXPLAIN -> "explain"; TaskKind.ANALYZE -> "analyze"
         TaskKind.SEARCH -> "search"; TaskKind.SUMMARY -> "summary"; TaskKind.VARIANT -> "variant"; TaskKind.CHECK -> "check"; TaskKind.MEMORY -> "memory"

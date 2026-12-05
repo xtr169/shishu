@@ -10,7 +10,7 @@ object IntakeAnalysis {
     fun decode(raw: String): Pair<AnalysisProposal, String> {
         require(raw.length <= 200_000)
         val document = codec.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()).jsonObject
-        val parsed = AnalysisPipeline.parse(JsonObject(document - "knowledgeChanges" - "errors").toString())
+        val parsed = AnalysisPipeline.parse(JsonObject(document - "knowledgeChanges" - "errors" - "methodObservations").toString())
         val errors = (document["errors"] as? JsonArray)?.takeIf { it.size <= 20 }.orEmpty().mapNotNull { entry ->
             runCatching { codec.decodeFromJsonElement<ErrorCandidate>(entry) }.getOrNull()?.takeIf {
                 it.quote.isNotBlank() && it.quote.length <= 2000 && it.knowledge.isNotBlank() && it.knowledge.length <= 60 &&
@@ -19,7 +19,7 @@ object IntakeAnalysis {
                     it.segmentIds.size <= 100 && it.segmentIds.distinct().size == it.segmentIds.size
             }
         }
-        val body = parsed.copy(errors = errors)
+        val body = parsed.copy(errors = errors, methodObservations = MethodObservationInput.read(document, parsed.items.size))
         val directory = document["knowledgeChanges"]?.takeUnless { it == JsonNull } ?: return body to ""
         return try { body.copy(knowledgeChanges = KnowledgeChanges.parse(directory.toString())) to "" }
         catch (_: IllegalArgumentException) { body to "目录建议格式或范围不合法，未写入知识库" }

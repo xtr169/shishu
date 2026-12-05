@@ -71,6 +71,7 @@ fun now(): Long = System.currentTimeMillis()
     val autoAnalysis: Boolean = false, val autoConsent: Boolean = false,
     val importCollection: ItemCollection = ItemCollection.WRONG,
     val errorLineHolds: List<ErrorLineHold> = emptyList(),
+    val autoMethodEvidence: Boolean = true, val methodConsentEpoch: Long = 0,
 )
 @Serializable data class ReviewSession(
     val id: String = newId(), val itemIds: List<String>, val minutes: Int, val topic: String,

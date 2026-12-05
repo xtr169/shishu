@@ -20,6 +20,7 @@ import kotlinx.serialization.Serializable
     val knowledgeRoots: List<String> = emptyList(), val previousKnowledgeProposal: String? = null,
     val intakeDispatchStamp: String = "",
     val dispatchedWorkDigest: String = "",
+    val methodConsentEpoch: Long? = null, val methodScope: Map<String, Long> = emptyMap(),
 )
 @Serializable enum class ErrorCategory { CONCEPT, METHOD, REASONING, CALCULATION, READING }
 @Serializable enum class QuoteSource { STUDENT_WORK, STUDENT_REPORT, TEACHER_ANNOTATION, EXTRACTED_WORK }

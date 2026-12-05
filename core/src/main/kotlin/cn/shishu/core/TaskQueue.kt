@@ -40,7 +40,11 @@ object TaskQueue {
         val newLinks = s.links.groupBy { it.itemId }
         if (before.preferences.memoryEnabled != s.preferences.memoryEnabled) {
             s = s.copy(preferences = s.preferences.copy(contextEpoch = maxOf(now(), before.preferences.contextEpoch + 1)), messages = Learning.invalidateSummaries(s))
+            val receipts = s.receipts.mapNotNull { it.taskId }.toSet()
+            s = s.copy(tasks = s.tasks.map { if (it.id in receipts && it.contextEpoch == before.preferences.contextEpoch && it.stage == TaskStage.REQUEST)
+                it.copy(contextEpoch = s.preferences.contextEpoch) else it })
         }
+        if (MethodObservationInput.enabled(before) && !MethodObservationInput.enabled(s)) s = MethodObservationInput.revoke(before, s)
         // Media roles/additions also invalidate requests even when the text editor wasn't used.
         s = s.copy(items = s.items.map { item ->
             val old = oldItems[item.id]
@@ -97,7 +101,8 @@ object TaskQueue {
                 receipt.digest == task.inputDigest && receipt.images == ImageInputs.sources(s, receipt.sourceId)) { "本次授权的题目或图片顺序已变，未发送" }
         }
         val workStamp = intake?.let { receipt -> s.item(receipt.sourceId).takeIf { it.isStudentInput() }?.let { receipt.workStamp(it.work) } }
-        return update(s, task.copy(possiblySent = true, intakeDispatchStamp = intake?.dispatchStamp().orEmpty(), dispatchedWorkDigest = workStamp.orEmpty()))
+        return update(s, task.copy(possiblySent = true, intakeDispatchStamp = intake?.dispatchStamp().orEmpty(), dispatchedWorkDigest = workStamp.orEmpty(),
+            methodScope = MethodObservationInput.scope(s, task)))
     }
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
         it.status == TaskStatus.RUNNING && !Captures.blocked(s, it.itemId) && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }
@@ -121,6 +126,7 @@ object TaskQueue {
         if (!owns(s, id, lease)) return s
         OutputPolicy.requireText(text)
         val t = s.tasks.first { it.id == id }
+        if (t.kind == TaskKind.ORGANIZE && s.receipts.any { it.taskId == id }) return s
         // Structured tasks also keep raw partial output; it is never applied as a completed result.
         val messages = if (s.messages.any { it.id == t.responseId }) s.messages else s.messages +
             Message(id = t.responseId, itemId = t.itemId, role = "assistant", text = "", task = t.kind)

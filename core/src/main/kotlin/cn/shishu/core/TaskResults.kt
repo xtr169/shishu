@@ -36,7 +36,9 @@ object TaskResults {
         val saved = if (t.kind in setOf(TaskKind.ORGANIZE, TaskKind.VARIANT, TaskKind.MEMORY, TaskKind.REVIEW, TaskKind.KNOWLEDGE)) s.copy(messages = s.messages.map {
             if (it.id == t.responseId) it.copy(status = "本阶段原始回应已接收；非辅导讲解") else it
         }) else s
-        return TaskQueue.update(saved, t.copy(artifact = if (check) t.artifact else artifact,
+        val stored = if (!check && t.kind == TaskKind.ORGANIZE && s.receipts.any { it.taskId == id })
+            MethodObservationInput.checkpoint(artifact, if (MethodObservationInput.allowed(s, t)) t.methodScope.keys else emptySet()) else artifact
+        return TaskQueue.update(saved, t.copy(artifact = if (check) t.artifact else stored,
             checkArtifact = if (check) artifact else t.checkArtifact, stage = stage,
             status = TaskStatus.QUEUED, lease = "", attempts = 0, nextAttemptAt = 0, updatedAt = now()))
     }

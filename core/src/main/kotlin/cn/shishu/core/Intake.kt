@@ -30,7 +30,9 @@ object Intakes {
         require(!consent || task != null) { "相同输入已有整理记录，未重复提交" }
         val receipt = IntakeReceipt(session.id, item.id, item.inputVersion, TaskQueue.digest(s, item.id), Dialogues.images(s,item.id),
             task?.id, if (consent) "" else "本次只存本机，未授权自动整理")
-        return queued.copy(receipts = s.receipts + receipt, items = queued.items.map { if (it.id == item.id) it.copy(currentIntakeId = receipt.id) else it })
+        val granted = task != null && item.kind == ItemKind.QUESTION && item.collection != ItemCollection.NOTE && MethodObservationInput.enabled(s)
+        return queued.copy(tasks = if (!granted) queued.tasks else queued.tasks.map { if (it == task) it.copy(methodConsentEpoch = s.preferences.methodConsentEpoch) else it },
+            receipts = s.receipts + receipt, items = queued.items.map { if (it.id == item.id) it.copy(currentIntakeId = receipt.id) else it })
     }
     fun put(s: Snapshot, receipt: IntakeReceipt) = s.copy(receipts = s.receipts.map { if (it.id == receipt.id) receipt else it })
     fun validate(s: Snapshot) {

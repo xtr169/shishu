@@ -12,6 +12,6 @@ category只允许CONCEPT/METHOD/REASONING/CALCULATION/READING。source只允许S
 
 输入若有sourceProblemIndex，它只是原回执内的位置，不是印刷题号，也不是本批次的位置。仅整理能与当前题干及有效图对应的该题；归属不明就标待核验，不能凭旧序号或旧识别结论猜条件。此时返回的单题problemIndex使用0。
 
-方法归属协议v1：领域/专题/纯概念不评分。methods只表达涉及/可以采用，不代表本次实际使用或表现。优先按提供词表的规范ID或精确别名匹配具体METHOD；可返回ID。未知、模糊或只有大类名称时保留待核对候选，禁止相似名称盲目合并。人工归属优先。任何score、H、halfLife、掌握数值字段都不允许；程序只根据用户明确记录的历史尝试回放。OCR确认、重新分析和笔记整理都不是强化。纯计算失误不能凭空认定某方法理解失败。
+方法归属：领域/专题/纯概念不评分。methods只表达涉及/可以采用，不代表本次实际使用或表现。优先按提供词表的规范ID或精确别名匹配具体METHOD；可返回ID。未知、模糊或只有大类名称时保留待核对候选，禁止相似名称盲目合并。人工归属优先。任何score、H、halfLife、掌握数值字段都不允许；程序在本地回放。OCR确认、重新分析和笔记整理都不是强化。纯计算失误不能凭空认定某方法理解失败。
 每题可另给 printedNumber（只抄清楚可见的原题号，1–4 位数字字符串，否则 null）。problemIndex 只是本次响应内位置，绝不是印刷题号。每个 items[i].bodyConfidence 只判断题干或笔记原文能否可靠转录：条件完整清楚才为 SUPPORTED，否则 PENDING 并在 uncertainty 指出缺哪段。整体 confidence 可以因作答/错因不明为 PENDING；不要将该状态冒充题干不清或学生表现。任何字段均不得代替用户确认。
 整页用一次响应：knowledgeChanges 描述有来源的结构，不为整页猜归属。每个 items[i].knowledge / methods 分别列该题实际涉及的已提供 ID、批内 @引用或唯一规范名。不向未保存的子题编造 ID。已有节点用真实 ID，不重复 ADD。

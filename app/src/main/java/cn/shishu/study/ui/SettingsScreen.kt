@@ -96,6 +96,8 @@ fun TaskKind.label() = when(this) {
             Field(style, "讲解风格（不改变高中数学规范）", { style = it.take(500) }, 2)
             TextButton({ vm.preferences { it.copy(tutoringStyle = style) } }) { Text("保存偏好") }
             Row { Switch(p.memoryEnabled, { enabled -> vm.preferences { it.copy(memoryEnabled = enabled, contextEpoch = now()) } }); Text("个性化学习记忆", Modifier.padding(12.dp)) }
+            Row { Switch(p.autoMethodEvidence, { enabled -> vm.preferences { it.copy(autoMethodEvidence = enabled) } }, enabled = p.memoryEnabled); Text("整理时依据我的作答观察具体方法", Modifier.padding(12.dp)) }
+            Text("只在已授权的整理请求中观察，不另行联网。关闭后不采集；重新开启不会补记旧题。")
             Text("关闭后不计算或发送跨题画像，当前题仍可识别和分析。", style = MaterialTheme.typography.bodySmall)
             TextButton(memory) { Text("查看、修订与排除记忆") }
         }

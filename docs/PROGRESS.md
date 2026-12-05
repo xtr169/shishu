@@ -381,3 +381,7 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 交付核验：干净源码 `9a17accbd6ee79332aadda3da336aebf5b860869`，指定 `tools/build.sh :core:test --rerun :app:assembleDebug :app:lintDebug` 实跑 4 分 11 秒成功。42 类、302 项、0 失败/错误/跳过；基线 282 项逐名在场。Lint 0 错误、10 警告。`tools/package_debug.sh --existing` 与独立复算通过，普通包 18,919,101 字节，SHA-256 `b661c9fde1f17a1a3628e71fa78375b476e41a2207bf6efb72fa0f435a6488b6`；签名延续、对齐、资源/启动负例、隐私及 189 项旧交付摘要通过。
 - APK 后另做独立环回验收，不改构建输入：`tools/build.sh --offline -I docs/verification/intake.init.gradle :core:intakeVerification` 成功（`impl-07-loopback.log`）；单独 2 项，0 失败/错误/跳过。两道不同的 QUESTION 累计请求 1→2，返回/导航恢复后仍为 2；第一道实际只传 12×12 派生图而非 24×12 原图。301 秒预算的请求在假服务收到后断开，重开及再次领取仍为 1，明确重试后为 2。与常规 302 项的 XML 分开保存。下一步只归档验收文档与限制。
 - 收尾：实测结果和限制归档到 `ITERATION_11_REPORT.md`，区分 302 项常规测试与 2 项包外环回补测。此文档提交不改变 0.7.0 的源码与 APK。没有构建小包、未连接用户设备或真实模型；下一步如需设备验收，请先备份并核签后自愿覆盖安装。
+# 迭代 12 · 03 方法表现
+
+- 输入与授权：仅扩展收录时的一次整理响应。可评分方法来自当次目录白名单，观察逐行限额，坏行不阻断正文。单独的学习授权、派发代次和写入检查点防止关闭后迟到的观察落盘，结构化半包不写入会话。
+- 离线运行 `:core:test --tests '*I12AutoMethodPerformanceTest' :app:compileDebugKotlin` 成功，首批 3 项覆盖两种协议各一次本地 HTTP、无效输入和授权撤回。尚未验证观察入账、回放与设备；下一步接到实际作答来源。
