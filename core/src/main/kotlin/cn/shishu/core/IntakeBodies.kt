@@ -9,10 +9,11 @@ object IntakeBodies {
         val opened = Dialogues.open(waiting, receipt.sourceId, task.id)
         val original = opened.dialogues.single { it.sourceTaskId == task.id && it.itemId == receipt.sourceId }
         val dialogue = original.copy(fields = original.fields.map { if (it.kind == ReviewKind.WORK) it.copy(evidenceAllowed = MethodObservationInput.allowed(s, task) && task.methodScope.isNotEmpty()) else it })
+        val keys = if (receipt.methodSitting == null) emptyList() else AutomaticMethods.questionKeys(s, receipt, proposal.items)
         val bound = receipt.copy(responseDigest = transcriptDigest(task.artifact), targets = dialogue.targets.map { target ->
             val part = proposal.items[target.problem]
             IntakeTarget(target.itemId, target.problem, part.printedNumber, uncertainty = part.uncertainty,
-                methodQuestionKey = if (receipt.methodSitting == null) "" else AutomaticMethods.questionKey(proposal.items, target.problem))
+                methodQuestionKey = keys.getOrNull(target.problem), methodBodyKey = if (keys.isEmpty()) "" else AutomaticMethods.bodyKey(part))
         })
         val next = Intakes.put(Dialogues.put(opened, dialogue), bound)
         val preview = TranscriptBatch.verified(next, bound, dialogue)?.preview(dialogue) ?: return next
@@ -61,7 +62,7 @@ object IntakeBodies {
         val target = receipt.targets.singleOrNull { it.itemId == itemId && it.body == BodyState.SAVED } ?: return snapshot
         if (target.transcriptChecked) return AutomaticMethods.reconcile(snapshot, receipt.id)
         val dialogue = snapshot.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return snapshot
-        val batch = TranscriptBatch.verified(snapshot, receipt, dialogue) ?: return snapshot
+        val batch = TranscriptBatch.verified(snapshot, receipt, dialogue) ?: return AutomaticMethods.reconcile(snapshot, receipt.id)
         if (!batch.current(target)) return snapshot
         val body = text(dialogue, target.position)
         if (body.value.text != item.text || body.applied in transcriptDenials || body.state in transcriptDenials ||

@@ -19,6 +19,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 fun MethodOutcome.label() = when(this) { MethodOutcome.SUCCESS->"方法执行成功";MethodOutcome.BLOCKED->"此方法有卡点";MethodOutcome.CALCULATION_SLIP->"仅计算失误";MethodOutcome.UNASSESSED->"只尝试 / 尚无结论" }
 fun Assistance.label() = when(this) {Assistance.INDEPENDENT->"无提示";Assistance.HINT->"用过提示";Assistance.SOLUTION->"看过解答 / 即时重做";Assistance.UNKNOWN->"提示情况未知（不计分）"}
@@ -27,7 +29,7 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
 
 @Composable fun MasteryPanel(a:MasteryEstimate?) {
     SheetCard("掌握估计 · ${a?.score?.toString() ?: "证据不足"}") {
-        Text("0–100工程量表 · 模型v1 · 尚未校准，不是正确率或真实能力测量",style=MaterialTheme.typography.bodySmall)
+        Text("0–100工程量表 · 本地回放 v${Mastery.VERSION} · 尚未校准，不是正确率或真实能力测量",style=MaterialTheme.typography.bodySmall)
         if(a!=null) {
             Text("截至 ${timestamp(a.asOf)} · ${a.samples}道不同题 / ${a.steps.size}次有效机会")
             Text("无提示成功 ${a.independent} 次 · 有作答依据 ${a.observed} 次 · 尚存卡点题 ${a.unresolved} 道",style=MaterialTheme.typography.bodySmall)
@@ -58,31 +60,50 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
     Text("实线：历史模型推算；虚线：假设没有新证据的未来预测。点：真实作答记录时刻，其高度仍是模型值，非实测能力。",style=MaterialTheme.typography.bodySmall)
 }
 
-@Composable fun MethodPanel(vm:StudyViewModel,s:Snapshot,item:Item,openMethod:(String)->Unit) {
-    var picker by remember(item.id){mutableStateOf(false)};var recording by remember(item.id){mutableStateOf(false)}
-    val linked=backgroundValue(emptyList<KnowledgePoint>(),s.methodLinks,s.knowledgePoints,s.methodAttempts,item.id) {
-        val ids=(s.methodLinks.filter {it.itemId==item.id && it.active}.map {it.methodId}+s.methodAttempts.filter {it.itemId==item.id}.flatMap {it.performances.map {p->p.methodId}}).toSet();s.knowledgePoints.filter {it.id in ids}
+@Composable fun visibleMethodAttempts(s: Snapshot, itemId: String? = null): List<MethodAttempt> {
+    if (!s.preferences.memoryEnabled) return emptyList()
+    return key(remember(s, itemId) { Any() }) {
+        val result by produceState(emptyList<MethodAttempt>()) { value = withContext(Dispatchers.Default) { AutomaticMethods.visible(s, itemId).sortedByDescending { it.time } } }
+        result
     }
-    val estimates=LocalMastery.current;val review=LocalOpenReview.current
+}
+
+@Composable fun MethodPanel(vm:StudyViewModel,s:Snapshot,item:Item,attempts:List<MethodAttempt>,openMethod:(String)->Unit) {
+    var picker by remember(item.id){mutableStateOf(false)};var recording by remember(item.id){mutableStateOf(false)}
+    var another by remember(item.id){mutableStateOf(false)}
+    val linked=backgroundValue(emptyList<KnowledgePoint>(),s.methodLinks,s.knowledgePoints,item.id) {
+        val ids=s.methodLinks.filter {it.itemId==item.id && it.active}.map {it.methodId}.toSet();s.knowledgePoints.filter {it.id in ids}
+    }
+    val estimates=LocalMastery.current;val go=LocalStudyOpen.current
     SheetCard("涉及 / 可用的方法") {
         Text("列出备选思路不会加分或扣分。只有本次实际使用的方法表现才参与估计。",style=MaterialTheme.typography.bodySmall)
         if(linked.isEmpty())Text("尚未关联具体方法，可以从目录选择。")
         LazyColumn(Modifier.heightIn(max=300.dp)) {items(linked,key={it.id},contentType={it.type}) {p->
             Column {
                 val available=s.methodLinks.any {it.itemId==item.id && it.methodId==p.id && it.active}
-                val actual=s.methodAttempts.count {a->a.itemId==item.id && a.performances.any {it.methodId==p.id}}
-                val effective=estimates[p.id]?.steps?.count {it.itemId==item.id} ?: 0
-                Text("${if(available) "涉及/可用 · " else ""}实际尝试 $actual 次 · 有效机会 $effective 次",style=MaterialTheme.typography.labelSmall)
                 TextButton({openMethod(p.id)}){Text("${p.name} · ${if(p.type==KnowledgeType.CANDIDATE) "待核对" else if(p.type==KnowledgeType.METHOD_GROUP) "方法组不评分" else if(!p.active) "已归档历史" else if(!s.preferences.memoryEnabled) "记忆已关闭" else estimates[p.id]?.score?.toString() ?: "证据不足"}")}
                 if(available) TextButton({vm.action {vm.repo.change {MethodCatalog.link(it,item.id,p.id,false)}}}) {Text("移除此可用关联（保留尝试历史）")}}
         }}
         TextButton({picker=true}) {Text("关联一个方法 / 候选")}
-        if(item.kind==ItemKind.QUESTION) Button({recording=true},enabled=s.preferences.memoryEnabled && !item.archived && !Captures.blocked(s,item.id)) {Text("记录本次实际方法表现")}
-        else Text("笔记仅整理关联，不产生方法强化。",style=MaterialTheme.typography.bodySmall)
-        if(s.methodAttempts.any {it.itemId==item.id}) TextButton({review(item.id,null,s.analyses.lastOrNull {it.itemId==item.id && it.inputVersion==item.inputVersion && it.sourceCurrent(s)}?.id)}){Text("和AI核对已有方法归属 / 证据")}
+    }
+    SheetCard("本次实际使用") {
+        when {
+            item.kind != ItemKind.QUESTION -> Text("笔记只作整理，不产生方法表现。")
+            !s.preferences.memoryEnabled -> Text("记忆已关闭，不采集或显示个人方法表现。")
+            else -> {
+                Text(if (attempts.isEmpty()) "暂无可核验的实际使用记录。这不表示不会，也不必每题补填。" else "共 ${attempts.size} 次有来源的作答。可在记录上核对原文、改判或拒绝。")
+                val editable = !item.archived && !Captures.blocked(s,item.id)
+                TextButton({another=false; recording=true}, enabled=editable) {Text("补录本次实际方法表现")}
+                if (attempts.isNotEmpty()) TextButton({another=true; recording=true}, enabled=editable) {Text("我另做了一次，记录新作答")}
+                if(attempts.isNotEmpty()) TextButton({vm.captureAction {
+                    vm.repo.change { Dialogues.openMethods(it,item.id) }; val current=vm.repo.state.value
+                    go(Place.DIALOGUE,current.dialogues.last { it.itemId==item.id && it.fields.all { field->field.kind==ReviewKind.METHOD_ATTEMPT } && Dialogues.current(current,it) }.id)
+                }}){Text("逐项核对已有方法归属 / 证据")}
+            }
+        }
     }
     if(picker) NodePicker(s,"关联涉及的方法",setOf(KnowledgeType.METHOD,KnowledgeType.CANDIDATE),{picker=false}) {p->vm.action {vm.repo.change {MethodCatalog.link(it,item.id,p.id,true)};picker=false}}
-    if(recording) MethodAttemptEditor(s,item,null,{recording=false}) {ps,work,id->vm.action {vm.repo.change {MethodLearning.record(it,item.id,ps,work,attemptId=id)};recording=false;vm.notice.value="实际尝试已保存，按有效证据更新"}}
+    if(recording && s.preferences.memoryEnabled) MethodAttemptEditor(s,item,null,{recording=false}) {ps,work,id->vm.action {vm.repo.change {MethodLearning.record(it,item.id,ps,work,attemptId=id,anotherSitting=another)};recording=false;vm.notice.value="作答已记录，重复记录不增加机会"}}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,7 +136,7 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
     }
     if(adding || replacing!=null) NodePicker(s,"选择明确的具体方法",setOf(KnowledgeType.METHOD),{adding=false;replacing=null}) {p->
         if(replacing!=null)performances=performances.toMutableList().also {list->list[replacing!!]=list[replacing!!].copy(methodId=p.id)}
-        else if(performances.none {it.methodId==p.id})performances=performances+MethodPerformance(p.id,MethodOutcome.UNASSESSED,evidence="")
+        else if(performances.none {it.methodId==p.id})performances=performances+MethodPerformance(p.id,MethodOutcome.UNASSESSED,assistance=Assistance.UNKNOWN,evidence="")
         adding=false;replacing=null
     }
 }
@@ -125,14 +146,35 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
     val active=!a.excluded && a.id !in s.preferences.suppressedEventIds
     SheetCard("实际尝试 · ${timestamp(a.time)}") {
         Text("资料v${a.inputVersion} · 修订v${a.revision} · ${if(active) "保留的来源记录" else "已排除，不参与计算"}",style=MaterialTheme.typography.bodySmall)
-        a.performances.forEach {p->Text("${s.knowledgePoints.find {it.id==p.methodId}?.name} · ${p.outcome.label()} · ${p.assistance.label()}");Text(p.evidence);Text(p.basis.label(),style=MaterialTheme.typography.bodySmall)}
+        a.performances.forEach {p->
+            Text("${s.knowledgePoints.find {it.id==p.methodId}?.name} · ${p.outcome.label()} · ${p.assistance.label()}")
+            val ref = p.source
+            if (ref == null) { MathText(p.evidence); Text(p.basis.label(),style=MaterialTheme.typography.bodySmall) }
+            else key(a.id, ref.methodId, a.revision) { ObservedMethodRow(vm,s,a,p,ref) }
+        }
         TextButton({openItem(a.itemId)}){Text("回到具体题目")}
-        if(active) Row {TextButton({edit=true}){Text("修订归属 / 结果")};TextButton({action="exclude"}){Text("排除")};TextButton({action="delete"}){Text("删除")}}
+        if(active) Row {if(a.performances.all {it.source==null}) TextButton({edit=true}){Text("修订归属 / 结果")};TextButton({action="exclude"}){Text("排除整次")};TextButton({action="delete"}){Text("删除")}}
         if(a.history.isNotEmpty()) TextButton({history=!history}){Text(if(history) "收起修订历史" else "查看修订历史（${a.history.size}）")}
         if(history) LazyColumn(Modifier.heightIn(max=280.dp)) {items(a.history,key={it.revision},contentType={"attempt-revision"}) {h->Column {Text("v${h.revision} · ${h.reason}");h.before.forEach {p->Text("${s.knowledgePoints.find {it.id==p.methodId}?.name} · ${p.outcome.label()}：${p.evidence}")}}}}
     }
     if(action.isNotBlank()) Confirm(if(action=="delete") "删除此实际尝试？" else "排除此尝试？","分数与稳定度会一起重算，旧AI提议不能复活它。原题保留。",{action=""}) {vm.action {vm.repo.change {MethodLearning.exclude(it,a.id,action=="delete")};action=""}}
-    if(edit) MethodAttemptEditor(s,s.item(a.itemId),a,{edit=false}) {ps,_,_->vm.action {vm.repo.change {MethodLearning.revise(it,a.id,ps,"用户手动纠正方法归属/表现")};edit=false}}
+    if(edit) MethodAttemptEditor(s,s.item(a.itemId),a,{edit=false}) {ps,_,_->vm.action {vm.repo.change {current->require(current.preferences.memoryEnabled && current.methodAttempts.single { it.id == a.id }.revision == a.revision) { "记录或授权已变，请重新打开" }; MethodLearning.revise(current,a.id,ps,"用户手动纠正方法归属/表现")};edit=false}}
+}
+
+@Composable private fun ObservedMethodRow(vm: StudyViewModel, s: Snapshot, attempt: MethodAttempt, row: MethodPerformance, ref: MethodWorkRef) {
+    var edit by remember { mutableStateOf(false) }; var reject by remember { mutableStateOf(false) }; var picking by remember { mutableStateOf(false) }
+    var method by remember { mutableStateOf(row.methodId) }; var outcome by remember { mutableStateOf(row.outcome) }; var assistance by remember { mutableStateOf(row.assistance) }
+    Text(if (row.confirmed) "学生已核对方法表现" else "AI 观察 · 未经学生确认",color=MaterialTheme.colorScheme.secondary)
+    Text("${ref.image?.let { "学生作答片段 · 裁剪 v${it.cropVersion}" } ?: "手填作答"} · 题目 v${ref.targetVersion}",style=MaterialTheme.typography.bodySmall)
+    MathText(ref.quote); Text("AI 当时的依据：${ref.reason}", style=MaterialTheme.typography.bodySmall)
+    Row { TextButton({edit=true}) {Text("核对 / 纠正此行")}; TextButton({reject=true}) {Text("不成立")} }
+    if (edit) AlertDialog(onDismissRequest={edit=false},title={Text("核对这条实际表现")},text={ Column {
+        MathText(ref.quote); TextButton({picking=true}) { Text("方法：${s.knowledgePoints.find { it.id == method }?.name}") }
+        Choices(MethodOutcome.entries.map {it.label()},outcome.label()) {choice->outcome=MethodOutcome.entries.single {it.label()==choice}}
+        Choices(Assistance.entries.map {it.label()},assistance.label()) {choice->assistance=Assistance.entries.single {it.label()==choice}}
+    } },confirmButton={TextButton({vm.action {vm.repo.change {AutomaticMethods.correct(it,attempt.id,attempt.revision,ref.methodId,method,outcome,assistance)};edit=false}}) {Text("确认此行并重算")}},dismissButton={TextButton({edit=false}) {Text("取消")}})
+    if (picking) NodePicker(s,"纠正实际方法",setOf(KnowledgeType.METHOD),{picking=false}) { method=it.id; picking=false }
+    if (reject) Confirm("否定这条观察？","此行不再参与回放；不改变作答原文或同次的其他方法。",{reject=false}) {vm.action {vm.repo.change {AutomaticMethods.reject(it,attempt.id,attempt.revision,ref.methodId)};reject=false}}
 }
 
 @Composable fun MethodStructureActions(vm:StudyViewModel,s:Snapshot,p:KnowledgePoint) {

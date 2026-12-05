@@ -41,10 +41,19 @@ object TaskQueue {
         if (before.preferences.memoryEnabled != s.preferences.memoryEnabled) {
             s = s.copy(preferences = s.preferences.copy(contextEpoch = maxOf(now(), before.preferences.contextEpoch + 1)), messages = Learning.invalidateSummaries(s))
             val receipts = s.receipts.mapNotNull { it.taskId }.toSet()
-            s = s.copy(tasks = s.tasks.map { if (it.id in receipts && it.contextEpoch == before.preferences.contextEpoch && it.stage == TaskStage.REQUEST)
+            s = s.copy(tasks = s.tasks.map { if (it.id in receipts && it.possiblySent && it.intakeDispatchStamp.isNotEmpty() && it.contextEpoch == before.preferences.contextEpoch && it.stage == TaskStage.REQUEST)
                 it.copy(contextEpoch = s.preferences.contextEpoch) else it })
         }
         if (MethodObservationInput.enabled(before) && !MethodObservationInput.enabled(s)) s = MethodObservationInput.revoke(before, s)
+        if (s.methodAttempts != before.methodAttempts && s.items == before.items && s.knowledgePoints == before.knowledgePoints && s.links == before.links) {
+            val current = s.items.mapNotNull { it.currentIntakeId }.toSet()
+            val intakes = s.receipts.filter { it.id in current }.mapNotNull { it.taskId }.toSet()
+            val rebound = s.tasks.filter { it.id in intakes && it.stage == TaskStage.REQUEST && it.status !in terminal &&
+                it.contextEpoch == before.preferences.contextEpoch && it.catalogRevision == before.catalogRevision }.map { it.id }.toSet()
+            val inFlight = s.tasks.filter { it.id in rebound && it.possiblySent }.map { it.id }.toSet()
+            s = s.copy(tasks = s.tasks.map { if (it.id in rebound) it.copy(contextEpoch = s.preferences.contextEpoch, catalogRevision = s.catalogRevision) else it },
+                receipts = s.receipts.map { if (it.taskId in inFlight) it.copy(directoryAllowed = false) else it })
+        }
         // Media roles/additions also invalidate requests even when the text editor wasn't used.
         s = s.copy(items = s.items.map { item ->
             val old = oldItems[item.id]
@@ -82,7 +91,7 @@ object TaskQueue {
         val invalidSummaries = s.tasks.filter { it.kind == TaskKind.SUMMARY && !validInput(s, it) }.map { it.responseId }.toSet()
         s = s.copy(messages = s.messages.map { if (it.id in invalidSummaries || it.task == TaskKind.SUMMARY && it.citations.any(editedIds::contains)) it.copy(status = "来源已变更，历史总结已失效") else it })
         val inactiveResponses = s.tasks.filter { it.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE, TaskStatus.PAUSED) }.associateBy { it.responseId }
-        return CatalogState.reconcile(before,s.copy(messages = s.messages.map { m -> inactiveResponses[m.id]?.let { m.copy(status = "${it.status.displayName()} · 内容不完整") } ?: m }))
+        return AutomaticMethods.invalidateSummaries(before, CatalogState.reconcile(before,s.copy(messages = s.messages.map { m -> inactiveResponses[m.id]?.let { m.copy(status = "${it.status.displayName()} · 内容不完整") } ?: m })))
     }
     fun validInput(s: Snapshot, task: StudyTask): Boolean =
         ((task.itemId == null && (task.kind != TaskKind.SUMMARY || task.inputDigest == globalEvidenceDigest(s))) || task.itemId != null && s.items.any { it.id == task.itemId && !it.archived && it.inputVersion == task.inputVersion } && digest(s, task.itemId) == task.inputDigest) &&
@@ -91,9 +100,11 @@ object TaskQueue {
         (task.kind != TaskKind.KNOWLEDGE || task.knowledgeSources.all { source -> s.items.any { it.id == source.itemId && !it.archived && it.inputVersion == source.inputVersion } &&
             !Captures.blocked(s,source.itemId) && digest(s,source.itemId) == source.digest }) && (task.kind != TaskKind.REVIEW || s.dialogues.any { it.id == task.dialogueId && it.revision == task.dialogueRevision && Dialogues.current(s, it) })
     private fun localReceipt(s: Snapshot, task: StudyTask) = task.kind == TaskKind.ORGANIZE && task.artifact.isNotBlank() && task.stage != TaskStage.REQUEST && s.receipts.any { it.taskId == task.id }
-    fun markDispatch(s: Snapshot, id: String, lease: String): Snapshot {
+    fun markDispatch(s: Snapshot, id: String, lease: String, prepared: StudyTask? = null): Snapshot {
         require(owns(s, id, lease)) { "资料、授权或处理阶段已变化，未发送" }
         val task = s.tasks.single { it.id == id }
+        require(prepared == null || prepared.id == id && prepared.methodConsentEpoch == task.methodConsentEpoch &&
+            prepared.catalogRevision == task.catalogRevision && prepared.inputDigest == task.inputDigest) { "组装请求后授权或目录发生变化，本次未发送" }
         require(task.stage == TaskStage.REQUEST && !task.possiblySent && task.artifact.isBlank()) { "这次请求可能已发出；请明确重试" }
         val intake = s.receipts.singleOrNull { it.taskId == id }
         intake?.let { receipt ->
@@ -150,7 +161,9 @@ object TaskQueue {
         require(t.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED, TaskStatus.INTERRUPTED, TaskStatus.WAITING_CONFIG)) { "此任务不需要重试；取消任务请重新发起" }
         require(!Captures.blocked(s, t.itemId)) { "请先完成收录" }
         require(validInput(s, t)) { "输入已修改，请发起新任务" }
-        return update(s, t.copy(status = TaskStatus.QUEUED, possiblySent = false, attempts = 0, nextAttemptAt = 0, error = "", lease = "", generation = t.generation + 1))
+        return update(s, t.copy(status = TaskStatus.QUEUED, possiblySent = t.possiblySent && t.stage != TaskStage.REQUEST,
+            methodScope = if (t.stage == TaskStage.REQUEST) emptyMap() else t.methodScope,
+            attempts = 0, nextAttemptAt = 0, error = "", lease = "", generation = t.generation + 1))
     }
     fun fail(s: Snapshot, id: String, lease: String, error: String, retryable: Boolean, time: Long = now()): Snapshot {
         if (!owns(s, id, lease)) return s

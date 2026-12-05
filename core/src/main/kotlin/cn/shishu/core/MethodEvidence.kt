@@ -9,8 +9,8 @@ import kotlinx.serialization.Serializable
 
 internal fun IntakeReceipt.sittingFor(target: IntakeTarget): MethodSitting? {
     val sitting = methodSitting ?: return null
-    if (targets.size == 1 && target.itemId == sourceId) return sitting
-    val scope = target.methodQuestionKey.takeIf { it.isNotBlank() } ?: return null
+    val scope = target.methodQuestionKey ?: return null
+    if (scope.isEmpty()) return sitting
     return MethodSitting(Dialogues.stable("method:${sitting.id}:$scope"), sitting.time, transcriptDigest("${sitting.sampleKey}:$scope"))
 }
 
@@ -23,12 +23,14 @@ internal fun methodSitting(s: Snapshot, item: Item): MethodSitting? {
 
 internal object MethodEvidence {
     private data class Piece(val fieldId: String, val segmentId: String?, val image: ImageSource?, val text: String, val eligible: Boolean)
-    private val thirdParty = Regex("教师|老师的(批注|订正|解答)|批注[：:]|参考(答案|解答)|答案解析|作者不明|他人作答|例题[：:]")
+    private val thirdParty = Regex("教师|老师(的)?(批注|订正|解答|示范)|批注[：:]|参考(答案|解答)|答案解析|作者不明|他人作答|例题[：:]")
+    private val example = Regex("^\\s*[【\\[]?\\s*(?:课堂|教材|典型)?(?:例题|示例|例\\s*[0-9一二三四五六七八九十])")
+    private val attributionNumber = Regex("第\\s*([0-9]{1,4})\\s*题")
     private val hypothetical = Regex("也可|可用|可以(用|采用)|备选|另一种解法|打算|准备采用|计划用|尝试过吗|没有(用|采用)|未(用|采用)|并非用|如果用|建议用")
     private val operation = Regex("[=<>≤≥Δ△]|分[为段别]|比较|递[增减]|单调|代入|消去|移项|配[成方]|作差|设|令|解得|转化|构造|画出|联立|平方|取值|同乘|同除|因式|分类|求出|得到|判定|得出|证明|列出|分解")
     private val arithmetic = Regex("算错|加错|减错|乘错|除错|抄错|计算(出错|错误|失误)|加法(有误|错误)|乘法(有误|错误)")
     private val obstacle = Regex("卡在|不会|无法|不知|不能确定|不能判断|漏(掉|分|了)|遗漏|不成立|误用|忽略|用反|错把|混淆|没有检查|未(分|检查|考虑)|不满足")
-    private val independent = Regex("(我)?(独立(完成|作答|做出|做的)|全程无提示)")
+    private val independent = Regex("(?:^|[，,。；;：:]\\s*)(?:我(?:这次|本次|全程)?(?:是)?|这次我|本次我)?(?:独立(?:完成(?:的|了)?|作答|做出(?:的)?|做的)|全程无提示)(?=\\s*(?:[，,。；;！!]|$))")
     private val hinted = Regex("(我)?(用(了|过)提示|看(了|过)提示|按(照)?提示|在提示下)")
     private val solution = Regex("(我)?(看(了|过)|参考了|照着)(完整)?(解答|答案|解析)")
     private val generic = setOf("方法", "函数", "题目", "条件", "步骤", "判断", "得到", "可以", "计算", "比较", "两个", "使用")
@@ -80,17 +82,22 @@ internal object MethodEvidence {
         }
         val parts = refs.map { ref ->
             val field = fields[ref.fieldId] ?: return emptyList(); val segment = field.value.segment ?: return emptyList()
-            Piece(field.id, batch.originalSegmentId(field), ref.image, segment.text, ref.image in images && batch.originalStudentPiece(field, target.position, ref.image) && !thirdParty.containsMatchIn(segment.text))
+            val numbers = attributionNumber.findAll(segment.attribution).map { it.groupValues[1] }.toSet()
+            Piece(field.id, batch.originalSegmentId(field), ref.image, segment.text, ref.image in images && batch.originalStudentPiece(field, target.position, ref.image) &&
+                (numbers.isEmpty() || numbers == setOf(target.printedNumber)) && !Regex("可能|疑似|无法确认|归属不明").containsMatchIn(segment.attribution) && !thirdParty.containsMatchIn(segment.text))
         }
         return parts.takeIf { it.joinToString("\n") { part -> part.text } == item.work }.orEmpty()
     }
 
     fun rows(s: Snapshot, receipt: IntakeReceipt): Map<String, List<MethodPerformance>> {
         val task = s.tasks.singleOrNull { it.id == receipt.taskId } ?: return emptyMap()
-        if (!MethodObservationInput.allowed(s, task) || task.methodScope.isEmpty() || receipt.methodSitting == null || !receipt.directoryAllowed) return emptyMap()
+        if (!MethodObservationInput.allowed(s, task) || task.methodScope.isEmpty() || receipt.methodSitting == null) return emptyMap()
+        if (receipt.methodSitting.id in s.preferences.suppressedEventIds || receipt.targets.size > 1 && s.methodAttempts.any {
+            it.id == receipt.methodSitting.id && it.origin != EvidenceOrigin.AI_INFERENCE }) return emptyMap()
         val dialogue = s.dialogues.singleOrNull { it.sourceTaskId == task.id && it.itemId == receipt.sourceId } ?: return emptyMap()
         val batch = TranscriptBatch.verified(s, receipt, dialogue, forErrors = true) ?: return emptyMap()
         if (batch.raw.methodObservations.isEmpty()) return emptyMap()
+        val keys = AutomaticMethods.questionKeys(s, receipt, batch.raw.items)
         val points = s.knowledgePoints.filter { it.scorable && task.methodScope[it.id] == it.revision }.associateBy { it.id }
         val observations = batch.raw.methodObservations.groupBy { it.problemIndex }
         return buildMap {
@@ -100,7 +107,9 @@ internal object MethodEvidence {
                 if (item.id != receipt.sourceId && item.sourceProblemIndex != target.position) continue
                 val part = batch.raw.items[target.position]; val bound = dialogue.targets[target.position]
                 val body = IntakeBodies.text(dialogue, target.position); val lane = dialogue.fields.single { it.problem == target.position && it.kind == ReviewKind.WORK }
-                if (target.methodQuestionKey != AutomaticMethods.questionKey(batch.raw.items, target.position) || part.kind != ItemKind.QUESTION || part.printedNumber != target.printedNumber || part.uncertainty.isNotBlank() ||
+                if (target.methodQuestionKey != keys[target.position] || target.methodBodyKey != AutomaticMethods.bodyKey(part) ||
+                    listOf(part.title, part.text, item.title).any(example::containsMatchIn) || item.reason in setOf("笔记", "例题", "课堂重点") ||
+                    part.kind != ItemKind.QUESTION || part.printedNumber != target.printedNumber || part.uncertainty.isNotBlank() ||
                     (part.bodyConfidence ?: batch.raw.confidence) == Confidence.PENDING && body.applied != ReviewState.CORRECT ||
                     part.text != item.text || body.value.text != item.text || !clean(dialogue, body) || !clean(dialogue, lane) || !lane.evidenceAllowed ||
                     dialogue.applications.any { app -> app.changes.any { it.fieldId == body.id && it.before != it.after } } ||
@@ -119,7 +128,8 @@ internal object MethodEvidence {
                     if (!used(point, excerpt, row)) return@mapNotNull null
                     val outcome = when {
                         row.outcome == MethodOutcome.BLOCKED && arithmetic.containsMatchIn(row.reason) && !obstacle.containsMatchIn(row.quote) -> MethodOutcome.CALCULATION_SLIP
-                        row.outcome == MethodOutcome.BLOCKED && !obstacle.containsMatchIn(row.quote + row.reason) -> MethodOutcome.UNASSESSED
+                        row.outcome == MethodOutcome.BLOCKED && (!obstacle.containsMatchIn(row.quote) || !obstacle.containsMatchIn(row.reason)) -> MethodOutcome.UNASSESSED
+                        row.outcome == MethodOutcome.SUCCESS && obstacle.containsMatchIn(row.quote) -> MethodOutcome.UNASSESSED
                         else -> row.outcome
                     }
                     val ref = MethodWorkRef(receipt.id, item.id, bound.analysisId, piece.fieldId, row.methodId, row.segmentId, piece.image,

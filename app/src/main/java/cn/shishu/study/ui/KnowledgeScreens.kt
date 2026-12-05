@@ -61,7 +61,7 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
     val estimates=LocalMastery.current; val index=LocalLibrary.current.index
     val children=backgroundValue(emptyList<KnowledgePoint>(),s.knowledgePoints,point.id) {s.knowledgePoints.filter {it.active && (it.parentId==point.id || point.id in it.crossParents)}}
     val related=index.related[point.id].orEmpty().map { it.item }
-    val attempts=backgroundValue(emptyList<MethodAttempt>(),s.methodAttempts,point.id) {s.methodAttempts.filter {a->(a.performances+a.history.flatMap {it.before}).any {it.methodId==point.id}}.sortedByDescending {it.time}}
+    val attempts=visibleMethodAttempts(s).filter {a->(a.performances+a.history.flatMap {it.before}).any {it.methodId==point.id}}
     LazyPage {
         block("heading") {
             if(!point.active) Text("已从活动树移除 · 历史身份与证据仍保留")
@@ -102,7 +102,7 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
                 else if(point.type==KnowledgeType.METHOD) {
                     block("estimate") {MasteryPanel(estimates[point.id])}
                     items(attempts,key={it.id},contentType={"method-attempt"}) {a->MethodAttemptCard(vm,s,a,openItem)}
-                    if(attempts.isEmpty()) block("empty-attempt") {Text("从相关题目的“实际方法表现”记录一次真实尝试。OCR确认与收录不会增加次数。")}
+                    if(attempts.isEmpty()) block("empty-attempt") {Text("暂没有可核验的实际使用记录。收录题目或确认转录不会增加次数。")}
                 } else {
                     items(attempts,key={"group-attempt:${it.id}"},contentType={"method-attempt"}) {a->MethodAttemptCard(vm,s,a,openItem)}
                     block("historical-label") {Text("原学习事件仅作历史依据；不为领域、专题或概念评分，也不平均子方法。")}

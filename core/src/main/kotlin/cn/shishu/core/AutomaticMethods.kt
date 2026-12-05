@@ -1,16 +1,36 @@
 package cn.shishu.core
 
 object AutomaticMethods {
-    internal fun questionKey(items: List<OrganizedItem>, index: Int): String {
-        if (items.size == 1) return ""
-        val part = items[index]; val number = part.printedNumber
-        if (number != null && items.count { it.printedNumber == number } == 1) return transcriptDigest("number:$number")
-        fun identity(item: OrganizedItem) = "${item.printedNumber}:${item.text.filterNot(Char::isWhitespace)}"
-        val key = identity(part)
-        return if (items.count { identity(it) == key } == 1) transcriptDigest(key) else ""
+    internal fun bodyKey(part: OrganizedItem) = transcriptDigest(part.text.filterNot(Char::isWhitespace))
+    internal fun questionKeys(s: Snapshot, receipt: IntakeReceipt, items: List<OrganizedItem>): List<String?> {
+        val previous = s.receipts.filter { it.sourceId == receipt.sourceId && it.methodSitting == receipt.methodSitting && it.version < receipt.version && it.targets.isNotEmpty() }
+            .maxByOrNull { it.version }
+        val bodies = items.map(::bodyKey)
+        val keys = items.mapIndexed { index, part ->
+            val number = part.printedNumber; val uniqueNumber = number != null && items.count { it.printedNumber == number } == 1
+            val body = bodies[index]
+            if (previous == null) when {
+                items.size == 1 -> ""
+                uniqueNumber -> transcriptDigest("number:$number")
+                bodies.count { it == body } == 1 -> body
+                else -> null
+            } else {
+                val byBody = previous.targets.singleOrNull { it.methodBodyKey == body }
+                val byNumber = if (uniqueNumber) previous.targets.singleOrNull { it.printedNumber == number } else null
+                when {
+                    byBody != null && byNumber != null && byBody != byNumber -> null
+                    byBody != null && number != null && byBody.printedNumber != null && number != byBody.printedNumber -> null
+                    byNumber != null || byBody != null -> (byNumber ?: byBody)?.methodQuestionKey
+                    items.size == 1 && previous.targets.size == 1 && number == previous.targets.single().printedNumber -> previous.targets.single().methodQuestionKey
+                    else -> null
+                }
+            }
+        }
+        return keys.map { key -> key?.takeIf { keys.count { it == key } == 1 } }
     }
 
     private fun suppression(id: String, sourceMethod: String) = Dialogues.stable("method-row:$id:$sourceMethod")
+    internal fun held(s: Snapshot, id: String, method: String) = suppression(id, method) in s.preferences.suppressedEventIds
 
     internal fun reconcile(s: Snapshot, receiptId: String): Snapshot {
         val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return s
@@ -39,7 +59,9 @@ object AutomaticMethods {
                 history = old.history + AttemptRevision(old.revision, now(), "依本次已保存的学生原文重验来源", old.performances))
             changed = true
         }
-        return if (!changed) s else s.copy(methodAttempts = attempts.values.toList(), messages = Learning.invalidateSummaries(s))
+        return if (!changed) s else s.copy(methodAttempts = attempts.values.toList(), messages = Learning.invalidateSummaries(s), dialogues = s.dialogues.map { dialogue ->
+            if (dialogue.invalidReason.isBlank() && dialogue.fields.any { field -> attempts[field.attemptId]?.let { it.itemId != dialogue.itemId } == true })
+                dialogue.copy(invalidReason = "同次作答已重新绑定原题，请从当前题目核对", revision = dialogue.revision + 1) else dialogue })
     }
 
     fun visible(s: Snapshot, itemId: String? = null): List<MethodAttempt> {
@@ -50,7 +72,7 @@ object AutomaticMethods {
             if (itemId != null && attempt.itemId != itemId || attempt.excluded || attempt.id in s.preferences.suppressedEventIds) return@mapNotNull null
             if (attempt.performances.none { it.source != null }) return@mapNotNull attempt
             val rows = attempt.performances.filter { row ->
-                val ref = row.source ?: return@filter false
+                val ref = row.source ?: return@filter attempt.manualOverride && row.confirmed
                 val receipt = receipts[ref.receiptId] ?: return@filter false
                 val target = receipt.targets.singleOrNull { it.itemId == attempt.itemId } ?: return@filter false
                 val sitting = receipt.sittingFor(target) ?: return@filter false
@@ -89,5 +111,13 @@ object AutomaticMethods {
         val attempts = incoming.methodAttempts.map { attempt -> prior[attempt.id]?.takeIf { it.manualOverride || it.excluded ||
             it.origin != EvidenceOrigin.AI_INFERENCE && attempt.performances.any { row -> row.source != null } } ?: attempt }
         return MethodObservationInput.revoke(current, incoming.copy(methodAttempts = attempts))
+    }
+
+    internal fun invalidateSummaries(before: Snapshot, next: Snapshot): Snapshot {
+        if (next.messages.none { it.task == TaskKind.SUMMARY } && next.tasks.none { it.kind == TaskKind.SUMMARY && it.status !in TaskQueue.terminal }) return next
+        if (before.methodAttempts.none { attempt -> attempt.performances.any { it.source != null } } && next.methodAttempts.none { attempt -> attempt.performances.any { it.source != null } }) return next
+        if (visible(before) == visible(next)) return next
+        return next.copy(messages = Learning.invalidateSummaries(next), tasks = next.tasks.map { if (it.kind == TaskKind.SUMMARY && it.status !in TaskQueue.terminal)
+            it.copy(status = TaskStatus.STALE, lease = "", error = "方法表现来源已变更，旧总结失效") else it })
     }
 }

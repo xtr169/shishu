@@ -37,16 +37,22 @@ internal object MethodObservationInput {
     fun revoke(before: Snapshot, s: Snapshot): Snapshot {
         val epoch = maxOf(before.preferences.methodConsentEpoch, s.preferences.methodConsentEpoch) + 1
         val receipts = s.receipts.mapNotNull { it.taskId }.toSet()
+        val observedReviews = s.dialogues.filter { dialogue -> dialogue.fields.any { it.kind == ReviewKind.METHOD_ATTEMPT && it.value.performances.any { row -> row.source != null } } }.map { it.id }.toSet()
         val previous = s.tasks.associateBy { it.id }
-        val tasks = s.tasks.map { task -> if (task.id !in receipts) task else task.copy(methodConsentEpoch = null, methodScope = emptyMap(),
-            artifact = runCatching { checkpoint(task.artifact, emptySet()) }.getOrDefault("")) }
-        val byTask = tasks.associateBy { it.id }; val messages = s.tasks.filter { it.id in receipts && it.methodConsentEpoch != null }.map { it.responseId }.toSet()
+        val tasks = s.tasks.map { task -> when {
+            task.dialogueId in observedReviews -> task.copy(artifact = "", checkArtifact = "")
+            task.id in receipts -> task.copy(methodConsentEpoch = null, methodScope = emptyMap(), artifact = runCatching { checkpoint(task.artifact, emptySet()) }.getOrDefault(""))
+            else -> task
+        } }
+        val byTask = tasks.associateBy { it.id }; val messages = s.tasks.filter { it.id in receipts && it.methodConsentEpoch != null || it.dialogueId in observedReviews }.map { it.responseId }.toSet()
         return s.copy(tasks = tasks, preferences = s.preferences.copy(methodConsentEpoch = epoch), messages = Learning.invalidateSummaries(s).filterNot { it.id in messages },
             receipts = s.receipts.map { receipt -> val task = byTask[receipt.taskId]
                 val old = previous[receipt.taskId]
                 if (receipt.responseDigest.isEmpty() || task == null || old == null || old.artifact == task.artifact || receipt.responseDigest != transcriptDigest(old.artifact)) receipt
                 else receipt.copy(responseDigest = transcriptDigest(task.artifact)) },
-            dialogues = s.dialogues.map { dialogue -> dialogue.copy(fields = dialogue.fields.map { field ->
+            dialogues = s.dialogues.map { dialogue -> dialogue.copy(invalidReason = if (dialogue.id in observedReviews) "方法观察授权已撤回，旧提议不可应用" else dialogue.invalidReason,
+                edits = if (dialogue.id in observedReviews) dialogue.edits.filterNot { edit -> dialogue.fields.any { it.kind == ReviewKind.METHOD_ATTEMPT && it.id == edit.change.fieldId } } else dialogue.edits,
+                fields = dialogue.fields.map { field ->
                 if (field.kind == ReviewKind.WORK || field.kind == ReviewKind.METHOD_ATTEMPT) field.copy(evidenceAllowed = false) else field }) })
     }
 }

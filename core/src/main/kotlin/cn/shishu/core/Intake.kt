@@ -8,7 +8,7 @@ import java.util.Locale
 @Serializable enum class BodyState { PENDING, SAVED, SKIPPED }
 @Serializable data class IntakeTarget(val itemId: String, val position: Int, val printedNumber: String? = null,
     val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList(), val nodeVersions: Map<String,Long> = emptyMap(), val linksSettled: Boolean = false,
-    val transcriptChecked: Boolean = false, val methodQuestionKey: String = "") {
+    val transcriptChecked: Boolean = false, val methodQuestionKey: String? = null, val methodBodyKey: String = "") {
     val label get() = printedNumber?.let { "第${it}题" } ?: "本页第 ${position + 1} 处 · 原题号未识别"
 }
 @Serializable data class IntakeReceipt(val id: String, val sourceId: String, val version: Long, val digest: String,
@@ -29,7 +29,9 @@ object Intakes {
         val task = (queued.tasks - s.tasks.toSet()).singleOrNull()
         require(!consent || task != null) { "相同输入已有整理记录，未重复提交" }
         val granted = task != null && item.kind == ItemKind.QUESTION && item.collection != ItemCollection.NOTE && MethodObservationInput.enabled(s)
-        val sitting = if (granted) methodSitting(s, item) ?: s.methodAttempts.lastOrNull { it.itemId == item.id && it.origin != EvidenceOrigin.AI_INFERENCE &&
+        val previous = s.receipts.singleOrNull { it.id == item.currentIntakeId }?.methodSitting ?: methodSitting(s, item)
+        val separate = s.methodAttempts.lastOrNull { it.itemId == item.id && it.newSitting && it.time >= (previous?.time ?: 0) }
+        val sitting = if (granted) separate?.let { MethodSitting(it.id, it.time, it.sampleKey) } ?: previous ?: s.methodAttempts.lastOrNull { it.itemId == item.id && it.origin != EvidenceOrigin.AI_INFERENCE &&
             it.work.isNotBlank() && it.work == item.work }?.let { MethodSitting(it.id, it.time, it.sampleKey) }
             ?: MethodSitting(newId(), session.finishedAt.takeIf { it > 0 } ?: now(), MethodLearning.sampleKey(s, item.id)) else null
         val receipt = IntakeReceipt(session.id, item.id, item.inputVersion, TaskQueue.digest(s, item.id), Dialogues.images(s,item.id),

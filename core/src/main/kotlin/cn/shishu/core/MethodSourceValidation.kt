@@ -4,12 +4,13 @@ internal object MethodSourceValidation {
     private val digest = Regex("[a-f0-9]{64}")
     fun check(s: Snapshot) {
         val receipts = s.receipts.associateBy { it.id }; val dialogues = s.dialogues.associateBy { it.sourceTaskId to it.itemId }
-        val methods = s.knowledgePoints.mapTo(mutableSetOf()) { it.id }
+        val methods = s.knowledgePoints.filter { it.type == KnowledgeType.METHOD || it.type == KnowledgeType.METHOD_GROUP }.mapTo(mutableSetOf()) { it.id }
         for (receipt in s.receipts) {
             val sitting = receipt.methodSitting
             require(sitting == null || MethodObservationInput.uuid.matches(sitting.id) && sitting.time >= 0 && digest.matches(sitting.sampleKey)) { "作答身份不合法" }
-            require(receipt.targets.all { it.methodQuestionKey.isEmpty() || digest.matches(it.methodQuestionKey) } &&
-                receipt.targets.map { it.methodQuestionKey }.filter { it.isNotEmpty() }.let { it.distinct().size == it.size }) { "原题身份冲突" }
+            require(receipt.targets.all { (it.methodQuestionKey.isNullOrEmpty() || digest.matches(it.methodQuestionKey)) &&
+                (it.methodBodyKey.isEmpty() && it.methodQuestionKey == null || digest.matches(it.methodBodyKey)) } &&
+                receipt.targets.mapNotNull { it.methodQuestionKey }.let { it.distinct().size == it.size }) { "原题身份冲突" }
         }
         val checked = mutableSetOf<Pair<String, MethodWorkRef>>()
         for (attempt in s.methodAttempts) {
@@ -22,7 +23,8 @@ internal object MethodSourceValidation {
                 val sitting = target?.let(receipt::sittingFor)
                 val dialogue = requireNotNull(dialogues[receipt.taskId to receipt.sourceId])
                 require(target != null && target.body == BodyState.SAVED && sitting?.id == attempt.id && sitting.time == attempt.time && sitting.sampleKey == attempt.sampleKey &&
-                    ref.analysisId == dialogue.targets[target.position].analysisId && ref.methodId in methods && ref.sourceVersion >= receipt.version && ref.targetVersion >= 1 &&
+                    ref.analysisId == dialogue.targets[target.position].analysisId && ref.methodId in methods && ref.sourceVersion in receipt.version..dialogue.inputVersion &&
+                    ref.targetVersion in 1..(dialogue.targets[target.position].version ?: 0) &&
                     listOf(ref.sourceDigest, ref.targetDigest, ref.textDigest).all(digest::matches) && ref.offset in 0..60_000 && ref.quote.length in 2..2000 &&
                     ref.reason.length in 4..1000 && row.basis == AttemptBasis.WORK_SHOWN) { "方法引文来源、位置或版本不合法" }
                 val field = requireNotNull(dialogue.fields.singleOrNull { it.id == ref.fieldId }) { "缺少方法来源字段" }

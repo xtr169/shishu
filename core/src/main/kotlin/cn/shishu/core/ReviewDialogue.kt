@@ -10,6 +10,23 @@ object Dialogues {
         val intake = s.receipts.any { it.taskId == taskId }
         return AutomaticMethods.visible(s, itemId).filterNot { intake && it.performances.any { row -> row.source != null } }
     }
+    private fun methodField(attempt: MethodAttempt, taskId: String): ReviewField {
+        val observed = attempt.performances.any { it.source != null && !it.confirmed }
+        val state = if (observed) ReviewState.PENDING else ReviewState.CORRECT
+        return ReviewField(stable("review:$taskId:attempt:${attempt.id}"), ReviewKind.METHOD_ATTEMPT, 0, ReviewValue(performances = attempt.performances),
+            state = state, applied = state, locked = !observed, origin = if (observed) ReviewOrigin.AI_CANDIDATE else ReviewOrigin.USER_PROVIDED,
+            attemptId = attempt.id, attemptRevision = attempt.revision, evidenceAllowed = attempt.performances.any { it.source != null })
+    }
+    fun openMethods(s: Snapshot, itemId: String): Snapshot {
+        val item = s.item(itemId); val attempts = AutomaticMethods.visible(s, itemId)
+        require(!item.archived && !Captures.blocked(s, itemId) && attempts.size in 1..800) { "没有可核对的方法记录或超出核对范围" }
+        s.dialogues.lastOrNull { it.itemId == itemId && it.fields.all { field -> field.kind == ReviewKind.METHOD_ATTEMPT } && current(s, it) }?.let { return s }
+        val local = newId(); val digest = TaskQueue.digest(s, itemId)
+        val dialogue = ReviewDialogue(itemId = itemId, sourceTaskId = local, inputVersion = item.inputVersion, inputDigest = digest,
+            contextEpoch = s.preferences.contextEpoch, images = images(s, itemId), fields = attempts.map { methodField(it, local) },
+            targets = listOf(ReviewTarget(0, itemId, stable("analysis:$local:$itemId"), item.inputVersion, digest)))
+        validate(dialogue, s); return put(s, dialogue)
+    }
     fun stable(key: String): String = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
     fun get(s: Snapshot, id: String) = s.dialogues.first { it.id == id }
     internal fun put(s: Snapshot, d: ReviewDialogue) = s.copy(dialogues = s.dialogues.filterNot { it.id == d.id } + d)
@@ -19,10 +36,10 @@ object Dialogues {
     }
     fun current(s: Snapshot, d: ReviewDialogue): Boolean = d.invalidReason.isBlank() && s.items.any { it.id == d.itemId && !it.archived && it.inputVersion == d.inputVersion } &&
         !Captures.blocked(s, d.itemId) && d.contextEpoch == s.preferences.contextEpoch &&
-        TaskQueue.digest(s, d.itemId) == d.inputDigest && (d.targets.size != 1 ||
-            d.fields.mapNotNull { it.attemptId }.toSet() == reviewable(s, d.itemId, d.sourceTaskId).map { it.id }.toSet()) && d.fields.filter { it.kind == ReviewKind.METHOD_ATTEMPT }.all { f ->
-            s.preferences.memoryEnabled && s.methodAttempts.any { it.id == f.attemptId && it.revision == f.attemptRevision && !it.excluded && it.id !in s.preferences.suppressedEventIds }
-        } && images(s, d.itemId) == d.images && d.targets.all { t ->
+        TaskQueue.digest(s, d.itemId) == d.inputDigest && (d.targets.size != 1 || reviewable(s,d.itemId,d.sourceTaskId).let { attempts ->
+            val fields = d.fields.filter { it.kind == ReviewKind.METHOD_ATTEMPT }; val byId = attempts.associateBy { it.id }
+            fields.size == byId.size && fields.all { field -> byId[field.attemptId]?.let { it.revision == field.attemptRevision && it.performances == field.value.performances } == true }
+        }) && images(s, d.itemId) == d.images && d.targets.all { t ->
             if (t.version == null) s.items.none { it.id == t.itemId } else s.items.any { it.id == t.itemId && !it.archived && it.inputVersion == t.version } &&
                 !Captures.blocked(s, t.itemId) && TaskQueue.digest(s, t.itemId) == t.digest
         }
@@ -79,10 +96,7 @@ object Dialogues {
                 field(ReviewKind.KNOWLEDGE, i, "$i:knowledge", ReviewValue(labels = if (single && item.knowledge.isNotEmpty()) item.knowledge else part.knowledge), single && (item.knowledge - item.aiKnowledge.toSet()).isNotEmpty())
             }
             reviewable(s, itemId, sourceTask).forEach { attempt ->
-                val observed = attempt.performances.any { it.source != null && !it.confirmed }
-                if (targets.size == 1) add(ReviewField(stable("review:$sourceTask:attempt:${attempt.id}"), ReviewKind.METHOD_ATTEMPT, 0,
-                    ReviewValue(performances = attempt.performances), state = if (observed) ReviewState.PENDING else ReviewState.CORRECT, applied = if (observed) ReviewState.PENDING else ReviewState.CORRECT,
-                    locked = !observed, origin = if (observed) ReviewOrigin.AI_CANDIDATE else ReviewOrigin.USER_PROVIDED, attemptId = attempt.id, attemptRevision = attempt.revision, evidenceAllowed = observed))
+                if (targets.size == 1) add(methodField(attempt, sourceTask))
             }
             val receiptBound = s.receipts.any { it.taskId == sourceTask && it.sourceId == itemId }
             p.segments.forEach { segment ->
@@ -207,7 +221,7 @@ object Dialogues {
             }
             ReviewKind.KNOWLEDGE, ReviewKind.METHODS -> require(v.copy(labels = emptyList()) == blank && v.labels.size <= 20 && v.labels.distinct().size == v.labels.size && v.labels.all { it.length in 1..60 && it.isNotBlank() }) { "知识关联类型、数量或名称非法" }
             ReviewKind.METHOD_ATTEMPT -> {
-                require(v.copy(performances = emptyList()) == blank && v.performances.size == field.value.performances.size &&
+                require(v.copy(performances = emptyList()) == blank && v.performances.size in 1..12 && v.performances.size == field.value.performances.size &&
                     v.performances.map { it.methodId }.distinct().size == v.performances.size && v.performances.withIndex().all { (i,p) ->
                         p.methodId.matches(Regex("[a-f0-9-]{36}")) && p.evidence.length in 1..2000 &&
                             p.basis == field.value.performances[i].basis && p.confirmed == field.value.performances[i].confirmed && p.source == field.value.performances[i].source
@@ -238,8 +252,9 @@ object Dialogues {
             d.images.all { source -> s.media.any { it.id == source.mediaId } && s.media.any { it.id == source.effectiveMediaId } }) { "核对来源不存在" }
         require(d.targets.all { t -> t.itemId == d.itemId && d.targets.size == 1 || t.itemId == stable("review-child:${d.sourceTaskId}:${d.itemId}:${t.problem}") }) { "核对目标超出来源范围" }
         require(d.targets.all { t -> s.analyses.none { it.id == t.analysisId && (it.itemId != t.itemId || it.taskId != d.sourceTaskId) } }) { "分析目标不匹配" }
-        require(d.fields.all { f -> (f.attemptId == null && f.attemptRevision == null) || f.kind == ReviewKind.METHOD_ATTEMPT &&
-            (f.attemptRevision ?: 0) >= 1 && (d.invalidReason.isNotBlank() || s.methodAttempts.none { it.id == f.attemptId && it.itemId != d.itemId }) }) { "方法尝试超出来源范围" }
+        require(d.fields.all { f -> if (f.kind != ReviewKind.METHOD_ATTEMPT) f.attemptId == null && f.attemptRevision == null else d.targets.size == 1 &&
+            f.attemptId != null && (f.attemptRevision ?: 0) >= 1 && (d.invalidReason.isNotBlank() || s.methodAttempts.none { it.id == f.attemptId && it.itemId != d.itemId }) } &&
+            d.fields.mapNotNull { it.attemptId }.let { it.distinct().size == it.size }) { "方法尝试超出来源范围" }
         require(d.fields.all { f -> f.eventId == null || f.kind == ReviewKind.ERROR && s.events.none { e -> e.id == f.eventId && e.itemId !in d.targets.map { it.itemId } } }) { "事件超出核对范围" }
         require(d.fields.mapNotNull { it.value.segment }.all { seg -> s.media.any { it.id == seg.mediaId } }) { "片段图片不存在" }
         d.fields.forEach { f -> require(f.problem == null || f.problem in d.targets.indices); validateValue(d, f, f.value) }
@@ -249,7 +264,9 @@ object Dialogues {
             require(a.id.matches(Regex("[a-f0-9-]{36}")) && a.revision in 1..d.revision && a.changes.size in 1..100 &&
                 a.changes.map { it.fieldId }.distinct().size == a.changes.size && a.decisions.keys == a.changes.map { it.fieldId }.toSet() &&
                 a.origins.keys == a.decisions.keys && a.decisions.values.none { it == ReviewState.PENDING }) { "应用历史结构非法" }
-            a.changes.forEach { c -> val f = d.fields.first { it.id == c.fieldId }; validateValue(d, f, c.before); validateValue(d, f, c.after) }
+            a.changes.forEach { c -> val field = d.fields.first { it.id == c.fieldId }
+                val historical = if (field.kind == ReviewKind.METHOD_ATTEMPT) field.copy(value = c.before) else field
+                validateValue(d, historical, c.before); validateValue(d, historical, c.after) }
         }
         require(d.unresolved.all { id -> d.fields.any { it.id == id } })
     }

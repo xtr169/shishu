@@ -76,7 +76,7 @@ class StudyAgent(private val api: ModelClient = ProviderApi()) {
                 val estimates = Mastery.all(s)
                 s.methodLinks.filter { it.itemId == itemId && it.active }.take(5).mapNotNull { link -> estimates[link.methodId]?.let { estimate ->
                     buildJsonObject { put("methodId",link.methodId); put("name",s.knowledgePoints.first { it.id == link.methodId }.name)
-                        put("estimate",estimate.score?.toString() ?: "证据不足"); put("model", "工程估计v1，未校准，非正确率；不能覆盖事件或直接写分") }
+                        put("estimate",estimate.score?.toString() ?: "证据不足"); put("model", "工程估计v${Mastery.VERSION}，未校准，非正确率；不能覆盖事件或直接写分") }
                 } }
             }
             put("methodEstimates",codec.encodeToJsonElement(methodValues))

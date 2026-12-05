@@ -37,7 +37,7 @@ object IntakeAnalysis {
             next = IntakeBodies.transcribe(next, bound, next.dialogues.single { it.sourceTaskId == task.id })
         }
         fun note(message: String) = Intakes.put(next, next.receipts.single { it.id == receipt.id }.copy(directoryNote = message))
-        if (!receipt.directoryAllowed) return note("恢复的资料只读回原结果，不自动写入目录")
+        if (!receipt.directoryAllowed) return note("本次目录写入已停用，保留正文与原结果")
         if (issue.isNotEmpty()) return note(issue)
         if (task.catalogRevision != s.catalogRevision || task.contextEpoch != s.preferences.contextEpoch) return note("目录或授权上下文已改变，旧建议未写入")
         return try { IntakeDirectory.prepare(next, receipt.id, proposal) } catch (failure: IllegalArgumentException) {

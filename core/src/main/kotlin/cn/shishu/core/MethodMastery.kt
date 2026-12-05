@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 @Serializable data class MethodAttempt(val id: String = newId(), val itemId: String, val inputVersion: Long,
     val time: Long = now(), val sampleKey: String, val work: String = "", val performances: List<MethodPerformance>,
     val origin: EvidenceOrigin = EvidenceOrigin.SELF_REPORT, val analysisId: String? = null, val excluded: Boolean = false,
-    val revision: Int = 1, val history: List<AttemptRevision> = emptyList(), val manualOverride: Boolean = false)
+    val revision: Int = 1, val history: List<AttemptRevision> = emptyList(), val manualOverride: Boolean = false, val newSitting: Boolean = false)
 
 object MethodLearning {
     private fun invalidate(s: Snapshot) = s.copy(messages = Learning.invalidateSummaries(s),
@@ -27,9 +27,19 @@ object MethodLearning {
         require(performances.all { it.source == null }) { "手工补录不能指定自动来源" }
         val sitting = methodSitting(s, item); val id = if (anotherSitting) attemptId else sitting?.id ?: attemptId
         require(id !in s.preferences.suppressedEventIds) { "这次作答已主动排除" }
-        if (s.methodAttempts.any { it.id == id }) return s
+        val existing = s.methodAttempts.singleOrNull { it.id == id }
+        if (existing != null) {
+            if (id == attemptId) return s
+            require(!existing.excluded && existing.itemId == itemId && performances.none { AutomaticMethods.held(s, id, it.methodId) }) { "这条表现已排除或不属于当前题目" }
+            val added = performances.filter { row -> existing.performances.none { it.methodId == row.methodId } }
+            require(performances.all { row -> row in added || row in existing.performances }) { "已有此方法的表现；请从原记录纠正，不重复补录" }
+            if (added.isEmpty()) return s
+            val stored = existing.work.ifEmpty { work }
+            val base = if (stored == existing.work) s else s.copy(methodAttempts = s.methodAttempts.map { if (it.id == id) it.copy(work = stored) else it })
+            return revise(base, id, existing.performances + added, "手工补录同次作答的其他方法")
+        }
         val attempt = MethodAttempt(id, itemId, item.inputVersion, if (!anotherSitting && sitting != null) sitting.time else time,
-            sitting?.sampleKey ?: sampleKey(s, itemId), work, performances)
+            sitting?.sampleKey ?: sampleKey(s, itemId), work, performances, newSitting = anotherSitting)
         require(performances.all { p -> s.knowledgePoints.any { it.id == p.methodId && it.scorable } }) { "只能为活动的具体方法记录新尝试" }
         validateAttempt(s, attempt)
         var next = invalidate(s.copy(methodAttempts = s.methodAttempts + attempt))
@@ -39,6 +49,7 @@ object MethodLearning {
     fun revise(s: Snapshot, id: String, performances: List<MethodPerformance>, reason: String, groupMerge: Boolean = false): Snapshot {
         val old = s.methodAttempts.first { it.id == id }
         require(!old.excluded && id !in s.preferences.suppressedEventIds && old.history.size < 100 && reason.length in 1..1000) { "已排除记录不能复活，或修订次数已达上限" }
+        require(performances.mapNotNull { it.source }.all { ref -> old.performances.any { it.source == ref } }) { "人工修订不得伪造来源" }
         if (old.performances == performances) return s
         val added = performances.map {it.methodId}.toSet() - old.performances.map {it.methodId}.toSet()
         require(added.all {id->s.knowledgePoints.any {it.id==id && (it.scorable || groupMerge && it.active && it.type==KnowledgeType.METHOD_GROUP)}}) {"新归属必须是活动的具体方法；归档身份不能从旧提议复活"}
@@ -49,9 +60,15 @@ object MethodLearning {
         (performances.map { it.methodId } - old.performances.map { it.methodId }.toSet()).forEach { updated = MethodCatalog.link(updated,old.itemId,it,true) }
         return updated
     }
-    fun exclude(s: Snapshot, id: String, delete: Boolean = false): Snapshot = invalidate(s.copy(
-        methodAttempts = if(delete) s.methodAttempts.filterNot { it.id == id } else s.methodAttempts.map { if(it.id == id) it.copy(excluded = true) else it },
-        preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + id)))
+    fun exclude(s: Snapshot, id: String, delete: Boolean = false): Snapshot {
+        val old = s.methodAttempts.singleOrNull { it.id == id }
+        if (id in s.preferences.suppressedEventIds && (old == null || old.excluded && !delete)) return s
+        val attempts = if (delete) s.methodAttempts.filterNot { it.id == id } else s.methodAttempts.map { attempt ->
+            if (attempt.id != id) attempt else if (attempt.performances.any { it.source != null } && attempt.history.size < 100)
+                attempt.copy(excluded = true, manualOverride = true, revision = attempt.revision + 1,
+                    history = attempt.history + AttemptRevision(attempt.revision, now(), "用户排除此作答，停止回放", attempt.performances)) else attempt.copy(excluded = true) }
+        return invalidate(s.copy(methodAttempts = attempts, preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + id)))
+    }
     fun validateAttempt(s: Snapshot, a: MethodAttempt, methods: Set<String> = s.knowledgePoints.filter { it.type in setOf(KnowledgeType.METHOD, KnowledgeType.METHOD_GROUP) }.map { it.id }.toSet(), itemIds: Set<String> = s.items.map { it.id }.toSet()) {
         require(a.inputVersion >= 1 && a.time >= 0 && a.sampleKey.length in 1..100000 && a.work.length <= 12000 && a.revision >= 1 && a.history.size < 101 &&
             a.itemId in itemIds && (a.analysisId == null || s.analyses.any { it.id == a.analysisId && it.itemId == a.itemId })) { "方法尝试来源或版本非法" }

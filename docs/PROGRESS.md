@@ -388,3 +388,5 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 离线运行 `:core:test --tests '*I12AutoMethodPerformanceTest' :app:compileDebugKotlin` 成功，首批 3 项覆盖两种协议各一次本地 HTTP、无效输入和授权撤回。尚未验证观察入账、回放与设备；下一步接到实际作答来源。
 - 来源与回放：保存题目时自动核对作答、题号、引用、版本、作者与具体方法；方法候选不计入。只有帮助明确的成功或方法卡点按半权参与，未知／看解答／仅算错均不改分，保留原出分门槛、作答时刻和滚动去重。新增可选来源、稳定身份与恢复前校验，旧人工记录继续使用原权重。
 - 离线运行 03、01、02 与 `MethodMasteryTest` 四套核心回归及 `:app:compileDebugKotlin`，39/39 通过。已验证实际入账、文本负例、零追加请求及重开；下一步核验多题图、重裁、人工处置与隐私界面。未做设备验收。
+- 方法页分开显示可用关联与真实作答。可核对引文、逐行纠正／否定、另记新作答；本地方法核对不会创建题目分析或发请求。多题重排沿用原题身份，教师纠正撤出回放，人工优先和排除随备份保留。
+- 首次全量运行发现未派发的旧请求在关闭记忆后仍持有租约；已收紧为仅容许派发过的回应脱敏保存，未修改旧安全断言。修复后 `:core:test` 定向运行 `I12AutoMethodPerformanceTest`、`TaskQueueTest`、`MethodStorageDialogueTest`，32/32 通过（本项 16 项），`:app:compileDebugKotlin` 通过。下一步全量复跑与交接。

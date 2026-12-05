@@ -25,6 +25,15 @@ private fun ReviewState.label() = when(this) {
 @Composable fun ReviewScreen(vm: StudyViewModel, s: Snapshot, id: String, openItem: (String) -> Unit) {
     val d = s.dialogues.find { it.id == id }
     if (d == null) { Page { EmptyState("核对来源已删除", "请返回当前资料重新打开分析。") }; return }
+    val methodFields = d.fields.filter { it.kind == ReviewKind.METHOD_ATTEMPT }
+    if (methodFields.isNotEmpty()) {
+        val visible = visibleMethodAttempts(s, d.itemId)
+        if (!s.preferences.memoryEnabled || methodFields.any { field -> field.value.performances.any { it.source != null } &&
+            visible.none { it.id == field.attemptId && it.performances == field.value.performances && it.revision == field.attemptRevision } }) {
+            Page { EmptyState("方法记录暂不展示", "只展示当前获授权且仍能定位到作答的记录。")
+                TextButton({ openItem(d.itemId) }) { Text("返回题目和学生原文") } }; return
+        }
+    }
     LaunchedEffect(id) { vm.captureAction { vm.repo.readTranscriptPreview(id) } }
     var tab by rememberSaveable(id) { mutableStateOf("核对项") }
     var draft by rememberSaveable(id) { mutableStateOf(d.draft) }

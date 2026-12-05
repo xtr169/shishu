@@ -98,6 +98,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     val index = LocalLibrary.current.index
     val itemLinks = index.links[item.id].orEmpty()
     val events = remember(s.events, item.id) { s.events.filter { it.itemId == item.id }.sortedByDescending { it.time } }
+    val attempts = if (tab == "学习记录") visibleMethodAttempts(s, item.id) else emptyList()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) { LazyPage {
             block("heading") {
@@ -165,8 +166,8 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                 }
                 analysisTab -> block("analysis") { AnalysisPanel(vm, s, item, tasks) }
                 else -> {
-                    block("method-actions") { MethodPanel(vm,s,item,topic) }
-                    items(s.methodAttempts.filter { it.itemId == item.id }.sortedByDescending { it.time }, key = { "attempt:${it.id}" }, contentType = { "method-attempt" }) { a -> MethodAttemptCard(vm,s,a,open) }
+                    block("method-actions") { MethodPanel(vm,s,item,attempts,topic) }
+                    items(attempts, key = { "attempt:${it.id}" }, contentType = { "method-attempt" }) { a -> MethodAttemptCard(vm,s,a,open) }
                     block("learning-actions", extras)
                     items(events, key = { it.id }, contentType = { "event" }) { event -> SheetCard("${event.kind.label()} · ${event.origin.label()}") {
                         Text(event.detail); Text(dateLabel(event.time), style = MaterialTheme.typography.bodySmall); EventActions(vm, s, event)

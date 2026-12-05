@@ -43,11 +43,22 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
     fields.filter { it.id in fieldIds && it.kind == ReviewKind.METHOD_ATTEMPT }.forEach { f ->
         val attempt = next.methodAttempts.first { it.id == f.attemptId }
         require(s.preferences.memoryEnabled && attempt.revision == f.attemptRevision && !attempt.excluded && attempt.id !in next.preferences.suppressedEventIds) { "历史尝试已修订或排除" }
-        next = if(f.applied == ReviewState.CORRECT) MethodLearning.revise(next, attempt.id, f.value.performances, "核对对话修订同次方法表现")
+        val cited = f.value.performances.mapNotNull { it.source }
+        if (cited.isNotEmpty()) {
+            val prior = d.fields.single { it.id == f.id }
+            require(prior.evidenceAllowed && AutomaticMethods.visible(next, attempt.itemId).single { it.id == attempt.id }.performances == prior.value.performances) { "观察来源或授权已变化" }
+            if (f.applied == ReviewState.CORRECT) {
+                val replacements = prior.value.performances.zip(f.value.performances).toMap()
+                next = MethodLearning.revise(next, attempt.id, attempt.performances.map { row -> replacements[row]?.copy(confirmed = true) ?: row }, "学生逐项核对同次方法表现")
+            } else for (ref in cited) next = AutomaticMethods.reject(next, attempt.id, next.methodAttempts.single { it.id == attempt.id }.revision, ref.methodId)
+        } else next = if(f.applied == ReviewState.CORRECT) MethodLearning.revise(next, attempt.id, f.value.performances, "核对对话修订同次方法表现")
             else MethodLearning.revise(next, attempt.id, attempt.performances.map { it.copy(outcome = MethodOutcome.UNASSESSED) }, "核对否定方法证据；原始记录保留")
         val revised = next.methodAttempts.first { it.id == attempt.id }
         fields = fields.map { if(it.id == f.id) it.copy(attemptRevision = revised.revision, value = ReviewValue(performances = revised.performances)) else it }
     }
+    if (d.fields.all { it.kind == ReviewKind.METHOD_ATTEMPT }) return put(next, d.copy(fields = fields, revision = d.revision + 1,
+        applications = d.applications + application, edits = d.edits.filterNot { it.change.fieldId in fieldIds }, unresolved = d.unresolved - fieldIds,
+        contextEpoch = next.preferences.contextEpoch))
     val touchedEvents = mutableSetOf<String>()
     val targetIds = d.targets.map { it.itemId }.toSet()
     fun problem(f: ReviewField) = when(f.kind) {

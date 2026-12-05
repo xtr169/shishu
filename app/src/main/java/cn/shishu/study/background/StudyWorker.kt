@@ -79,7 +79,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                     val item = s.item(requireNotNull(task.itemId))
                     val images = withContext(Dispatchers.IO) { TaskImages.imageData(repo, s, item.id) }
                     AnalysisPipeline.request(s, task, api, key, images, delta) {
-                        repo.authorizeDispatch(task.id, lease, p, key)
+                        repo.authorizeDispatch(task.id, lease, p, key, task)
                     }
                 }
                 TaskKind.VARIANT -> {

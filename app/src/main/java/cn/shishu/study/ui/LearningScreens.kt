@@ -193,7 +193,9 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
                         vm.repo.change { it.copy(reviews = it.reviews.map { r -> if (r.id == current.id) r.copy(itemIds = r.itemIds + replacement.id, skippedIds = (r.skippedIds + id).distinct()) else r }) }
                     } }) { Text("换题") }
                 }
-                MethodPanel(vm,s,item) { open(id) }
+                val attempts = visibleMethodAttempts(s, item.id)
+                MethodPanel(vm,s,item,attempts) { open(id) }
+                if (attempts.isNotEmpty()) TextButton({ open(id) }) { Text("查看原题的作答引文与纠错记录") }
                 var topics by remember(id) { mutableStateOf(emptyList<String>()) }
                 TopicSelection(s, id, topics) { topics = it }
                 Choices(listOf(EvidenceKind.STUCK, EvidenceKind.SELF_UNDERSTOOD, EvidenceKind.INDEPENDENT_CORRECT).map { it.label() }, "") { label -> vm.action {
