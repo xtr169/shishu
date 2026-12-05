@@ -81,7 +81,7 @@ class MethodMasteryTest {
         assertEquals(now,Mastery.estimate(s.copy(methodAttempts=s.methodAttempts.reversed()),method,t))
         assertTrue(now.curve().all { it.value.isFinite() && it.value in 0.0..100.0 }); assertTrue(now.curve().any { it.future })
         assertEquals(60.0,Mastery.decay(60.0,-1.0,3.0),0.0)
-        assertThrows(IllegalArgumentException::class.java) { Mastery.all(s.copy(masteryVersion=2)) }
+        assertThrows(IllegalArgumentException::class.java) { Mastery.all(s.copy(masteryVersion=Mastery.VERSION + 1)) }
     }
     @Test fun catalogPathsAliasesCrossEntryAndMovingKeepIdentity() {
         val s=base(); val p=s.knowledgePoints.first { it.id==method }

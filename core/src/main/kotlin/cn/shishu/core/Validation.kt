@@ -17,6 +17,7 @@ object Validation {
         KnowledgeChanges.validateStored(s)
         val items = ids(s.items.map { it.id }); val media = ids(s.media.map { it.id })
         ids(s.receipts.map { it.id }); Intakes.validate(s)
+        MethodSourceValidation.check(s)
         TranscriptFeedback.validate(s)
         val holds = s.preferences.errorLineHolds; val digest = Regex("[a-f0-9]{64}")
         require(holds.size <= 40_000 && holds.distinctBy { it.itemLine }.size == holds.size && holds.all {

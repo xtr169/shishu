@@ -1,32 +1,35 @@
 package cn.shishu.core
 
 import kotlinx.serialization.Serializable
-import java.security.MessageDigest
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @Serializable enum class MethodOutcome { SUCCESS, BLOCKED, CALCULATION_SLIP, UNASSESSED }
-@Serializable enum class Assistance { INDEPENDENT, HINT, SOLUTION }
+@Serializable enum class Assistance { INDEPENDENT, HINT, SOLUTION, UNKNOWN }
 @Serializable enum class AttemptBasis { SELF_REPORT, WORK_SHOWN }
 @Serializable data class MethodPerformance(val methodId: String, val outcome: MethodOutcome, val assistance: Assistance = Assistance.INDEPENDENT,
-    val basis: AttemptBasis = AttemptBasis.SELF_REPORT, val evidence: String, val confirmed: Boolean = true)
+    val basis: AttemptBasis = AttemptBasis.SELF_REPORT, val evidence: String, val confirmed: Boolean = true, val source: MethodWorkRef? = null)
 @Serializable data class AttemptRevision(val revision: Int, val time: Long, val reason: String, val before: List<MethodPerformance>)
 @Serializable data class MethodAttempt(val id: String = newId(), val itemId: String, val inputVersion: Long,
     val time: Long = now(), val sampleKey: String, val work: String = "", val performances: List<MethodPerformance>,
     val origin: EvidenceOrigin = EvidenceOrigin.SELF_REPORT, val analysisId: String? = null, val excluded: Boolean = false,
-    val revision: Int = 1, val history: List<AttemptRevision> = emptyList())
+    val revision: Int = 1, val history: List<AttemptRevision> = emptyList(), val manualOverride: Boolean = false)
 
 object MethodLearning {
     private fun invalidate(s: Snapshot) = s.copy(messages = Learning.invalidateSummaries(s),
         preferences = s.preferences.copy(contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)))
-    fun record(s: Snapshot, itemId: String, performances: List<MethodPerformance>, work: String = "", time: Long = now(), attemptId: String = newId()): Snapshot {
+    internal fun sampleKey(s: Snapshot, itemId: String) = transcriptDigest(LibraryIndex(LibraryInputs(s)).sampleKeys.getValue(itemId))
+    fun record(s: Snapshot, itemId: String, performances: List<MethodPerformance>, work: String = "", time: Long = now(), attemptId: String = newId(), anotherSitting: Boolean = false): Snapshot {
         val item = s.item(itemId)
         require(s.preferences.memoryEnabled) { "记忆关闭时不记录个人方法表现" }
         require(item.kind == ItemKind.QUESTION && !item.archived && !Captures.blocked(s, itemId)) { "请先完成题目收录；笔记只作整理" }
         require(time in 0..now() && attemptId !in s.preferences.suppressedEventIds) { "尝试时间或排除状态无效" }
-        if(s.methodAttempts.any { it.id == attemptId }) return s // retry of the same local save
-        val key = MessageDigest.getInstance("SHA-256").digest(LibraryIndex(LibraryInputs(s)).sampleKeys.getValue(itemId).toByteArray()).joinToString("") { "%02x".format(it) }
-        val attempt = MethodAttempt(attemptId, itemId, item.inputVersion, time, key, work, performances)
+        require(performances.all { it.source == null }) { "手工补录不能指定自动来源" }
+        val sitting = methodSitting(s, item); val id = if (anotherSitting) attemptId else sitting?.id ?: attemptId
+        require(id !in s.preferences.suppressedEventIds) { "这次作答已主动排除" }
+        if (s.methodAttempts.any { it.id == id }) return s
+        val attempt = MethodAttempt(id, itemId, item.inputVersion, if (!anotherSitting && sitting != null) sitting.time else time,
+            sitting?.sampleKey ?: sampleKey(s, itemId), work, performances)
         require(performances.all { p -> s.knowledgePoints.any { it.id == p.methodId && it.scorable } }) { "只能为活动的具体方法记录新尝试" }
         validateAttempt(s, attempt)
         var next = invalidate(s.copy(methodAttempts = s.methodAttempts + attempt))
@@ -39,7 +42,7 @@ object MethodLearning {
         if (old.performances == performances) return s
         val added = performances.map {it.methodId}.toSet() - old.performances.map {it.methodId}.toSet()
         require(added.all {id->s.knowledgePoints.any {it.id==id && (it.scorable || groupMerge && it.active && it.type==KnowledgeType.METHOD_GROUP)}}) {"新归属必须是活动的具体方法；归档身份不能从旧提议复活"}
-        val next = old.copy(performances = performances, revision = old.revision + 1,
+        val next = old.copy(performances = performances, manualOverride = old.manualOverride || old.origin == EvidenceOrigin.AI_INFERENCE, revision = old.revision + 1,
             history = old.history + AttemptRevision(old.revision, now(), reason, old.performances))
         validateAttempt(s, next)
         var updated = invalidate(s.copy(methodAttempts = s.methodAttempts.map { if(it.id == id) next else it }))
@@ -54,16 +57,16 @@ object MethodLearning {
             a.itemId in itemIds && (a.analysisId == null || s.analyses.any { it.id == a.analysisId && it.itemId == a.itemId })) { "方法尝试来源或版本非法" }
         fun check(ps: List<MethodPerformance>) {
             require(ps.size in 1..12 && ps.map { it.methodId }.distinct().size == ps.size && ps.all { p -> p.methodId in methods && p.evidence.length in 1..2000 &&
-                (p.basis != AttemptBasis.WORK_SHOWN || a.work.isNotBlank() && p.evidence in a.work) }) { "只能记录具体方法；作答依据须逐字来自本次保存过程" }
+                (if (p.source == null) p.basis != AttemptBasis.WORK_SHOWN || a.work.isNotBlank() && p.evidence in a.work
+                else a.origin == EvidenceOrigin.AI_INFERENCE && p.basis == AttemptBasis.WORK_SHOWN && p.evidence == p.source.quote) }) { "只能记录具体方法；作答依据须逐字来自本次保存过程" }
         }
         check(a.performances); a.history.forEach { check(it.before); require(it.reason.length in 1..1000 && it.time >= 0 && it.revision in 1 until a.revision) }
         require(a.history.map { it.revision }.distinct().size == a.history.size)
     }
 }
 
-/** Version 1: intentionally conservative engineering prior, not a calibrated correctness probability. */
 object Mastery {
-    const val VERSION = 1
+    const val VERSION = 2
     const val DAY = 86_400_000L
     const val MIN_H = 0.5
     const val MAX_H = 180.0
@@ -81,13 +84,14 @@ object Mastery {
         val reasons = mutableListOf<String>()
         evidence.sortedWith(compareBy<Pair<MethodAttempt, MethodPerformance>> { it.first.time }.thenBy { it.first.id }).forEach { (a,p) ->
             if (a.time > time) { reasons += "未来时间记录暂不参与"; return@forEach }
-            if (!p.confirmed || p.outcome !in setOf(MethodOutcome.SUCCESS, MethodOutcome.BLOCKED) || p.assistance == Assistance.SOLUTION) return@forEach
+            if (!p.confirmed && p.source == null || p.outcome !in setOf(MethodOutcome.SUCCESS, MethodOutcome.BLOCKED) ||
+                p.assistance !in setOf(Assistance.INDEPENDENT, Assistance.HINT)) return@forEach
             // Same problem within a rolling day is a single opportunity, regardless of click count or recropping.
             val priorSample = lastSample[a.sampleKey]
             if (priorSample != null && elapsedDays(a.time, priorSample) < 1.0) return@forEach
             val gap = if(effective.isEmpty()) 0.0 else elapsedDays(a.time,t0)
             val spacing = (gap / h).coerceIn(0.0, 1.5)
-            val reliability = if(p.basis == AttemptBasis.WORK_SHOWN) 1.0 else 0.6
+            val reliability = if (!p.confirmed) 0.5 else if(p.basis == AttemptBasis.WORK_SHOWN) 1.0 else 0.6
             val cluster = if(effective.isNotEmpty() && gap < 0.25) 0.35 else 1.0
             val repeat = if(priorSample == null) 1.0 else 0.55
             val support = if(p.assistance == Assistance.HINT) 0.55 else 1.0
@@ -102,7 +106,7 @@ object Mastery {
             if(p.outcome == MethodOutcome.BLOCKED) { anchor = minOf(anchor, previous); difficulties += a.sampleKey; h *= 1.0 - 0.10 * weight }
             else {
                 difficulties -= a.sampleKey
-                if(p.assistance == Assistance.INDEPENDENT) independent++
+                if(p.assistance == Assistance.INDEPENDENT && p.confirmed) independent++
                 if(gap >= 0.25) h *= 1.0 + (if(p.assistance == Assistance.INDEPENDENT) 0.55 else 0.10) * spacing * reliability * repeat
             }
             if(effective.isEmpty()) h = if(p.outcome == MethodOutcome.SUCCESS) 3.0 + reliability * support else 2.0 + reliability * 0.5
@@ -118,7 +122,7 @@ object Mastery {
                 effective.isNotEmpty() -> "间隔后不同题独立成功，稳定度增长"
                 else -> "首条有效表现，仍需补充证据"
             }
-            effective += MasteryStep(a.id, a.itemId, a.time, anchor, h, enough, reason, p.outcome, p.basis, weight)
+            effective += MasteryStep(a.id, a.itemId, a.time, anchor, h, enough, if (p.confirmed) reason else "AI 观察（未人工确认，半权）：$reason", p.outcome, p.basis, weight)
         }
         val last = effective.lastOrNull()
         val value = if(last?.enough == true) decay(anchor, elapsedDays(time,t0),h).roundToInt() else null
@@ -146,7 +150,7 @@ data class MasteryEstimate(val methodId: String, val score: Int?, val halfLife: 
 /** Inputs deliberately exclude messages, task deltas and dialogue drafts. Bounded one-generation index. */
 data class MasteryInputs(val points: List<KnowledgePoint>, val attempts: List<MethodAttempt>, val items: List<Item>,
     val analyses: List<ItemAnalysis>, val enabled: Boolean, val suppressed: Set<String>, val version: Int) {
-    constructor(s: Snapshot) : this(s.knowledgePoints,s.methodAttempts,s.items,s.analyses,s.preferences.memoryEnabled,s.preferences.suppressedEventIds,s.masteryVersion)
+    constructor(s: Snapshot) : this(s.knowledgePoints,AutomaticMethods.visible(s),s.items,s.analyses,s.preferences.memoryEnabled,s.preferences.suppressedEventIds,s.masteryVersion)
 }
 class MasteryIndex(private val input: MasteryInputs) {
     private val items = input.items.associateBy { it.id }

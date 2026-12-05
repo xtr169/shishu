@@ -88,7 +88,7 @@ fun now(): Long = System.currentTimeMillis()
     val captures: List<CaptureSession> = emptyList(), val pendingImages: List<PendingImage> = emptyList(),
     val dialogues: List<ReviewDialogue> = emptyList(), val reviewTurns: List<ReviewTurn> = emptyList(),
     val methodLinks: List<ItemMethodLink> = emptyList(), val methodAttempts: List<MethodAttempt> = emptyList(),
-    val masteryVersion: Int = 1,
+    val masteryVersion: Int = Mastery.VERSION,
     val catalogRevision: Long = 0,
     val knowledgeProposals: List<KnowledgeProposal> = emptyList(),
     val knowledgeHistory: List<KnowledgeRevision> = emptyList(),

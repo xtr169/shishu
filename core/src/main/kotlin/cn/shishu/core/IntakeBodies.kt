@@ -7,12 +7,14 @@ object IntakeBodies {
         val task = s.tasks.single { it.id == receipt.taskId }
         val waiting = TaskQueue.update(s, task.copy(status = TaskStatus.NEEDS_CONFIRMATION, stage = TaskStage.APPLY, lease = ""))
         val opened = Dialogues.open(waiting, receipt.sourceId, task.id)
-        val dialogue = opened.dialogues.single { it.sourceTaskId == task.id && it.itemId == receipt.sourceId }
+        val original = opened.dialogues.single { it.sourceTaskId == task.id && it.itemId == receipt.sourceId }
+        val dialogue = original.copy(fields = original.fields.map { if (it.kind == ReviewKind.WORK) it.copy(evidenceAllowed = MethodObservationInput.allowed(s, task) && task.methodScope.isNotEmpty()) else it })
         val bound = receipt.copy(responseDigest = transcriptDigest(task.artifact), targets = dialogue.targets.map { target ->
             val part = proposal.items[target.problem]
-            IntakeTarget(target.itemId, target.problem, part.printedNumber, uncertainty = part.uncertainty)
+            IntakeTarget(target.itemId, target.problem, part.printedNumber, uncertainty = part.uncertainty,
+                methodQuestionKey = if (receipt.methodSitting == null) "" else AutomaticMethods.questionKey(proposal.items, target.problem))
         })
-        val next = Intakes.put(opened, bound)
+        val next = Intakes.put(Dialogues.put(opened, dialogue), bound)
         val preview = TranscriptBatch.verified(next, bound, dialogue)?.preview(dialogue) ?: return next
         return Dialogues.put(next, preview)
     }
@@ -56,7 +58,8 @@ object IntakeBodies {
         val receiptId = item.currentIntakeId ?: item.sourceIds.singleOrNull()?.let { source -> snapshot.items.find { it.id == source }?.currentIntakeId } ?: return snapshot
         if (expectedReceiptId != null && receiptId != expectedReceiptId) return snapshot
         val receipt = snapshot.receipts.singleOrNull { it.id == receiptId } ?: return snapshot
-        val target = receipt.targets.singleOrNull { it.itemId == itemId && it.body == BodyState.SAVED && !it.transcriptChecked } ?: return snapshot
+        val target = receipt.targets.singleOrNull { it.itemId == itemId && it.body == BodyState.SAVED } ?: return snapshot
+        if (target.transcriptChecked) return AutomaticMethods.reconcile(snapshot, receipt.id)
         val dialogue = snapshot.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return snapshot
         val batch = TranscriptBatch.verified(snapshot, receipt, dialogue) ?: return snapshot
         if (!batch.current(target)) return snapshot
@@ -65,7 +68,7 @@ object IntakeBodies {
             (receipt.targets.size > 1 && dialogue.applications.none { it.decisions[body.id] == ReviewState.CORRECT })) return snapshot
         val projected = batch.project(item, target)
         val preview = batch.preview(dialogue, itemId)
-        if (projected == item && preview == dialogue) return snapshot
+        if (projected == item && preview == dialogue) return AutomaticMethods.reconcile(snapshot, receipt.id)
         val next = if (projected == item) snapshot else snapshot.copy(items = snapshot.items.map { if (it != item) it else projected.copy(inputVersion = item.inputVersion + 1, updatedAt = now()) })
         return finishWrite(snapshot, next, receipt, preview, setOf(itemId))
     }
@@ -135,7 +138,7 @@ object IntakeBodies {
             if (proposal.taskId != receipt.taskId || proposal.state != ProposalState.PENDING || !KnowledgeChanges.current(snapshot, proposal)) proposal
             else proposal.copy(sources = proposal.sources.map { if (it.itemId == receipt.sourceId) it.copy(inputVersion = updated.inputVersion, digest = updated.inputDigest) else it })
         })
-        return next
+        return AutomaticMethods.reconcile(next, receipt.id)
     }
 
     fun skip(s: Snapshot, receiptId: String, expectedRevision: Long, targetId: String): Snapshot {

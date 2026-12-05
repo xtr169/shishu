@@ -1,0 +1,93 @@
+package cn.shishu.core
+
+object AutomaticMethods {
+    internal fun questionKey(items: List<OrganizedItem>, index: Int): String {
+        if (items.size == 1) return ""
+        val part = items[index]; val number = part.printedNumber
+        if (number != null && items.count { it.printedNumber == number } == 1) return transcriptDigest("number:$number")
+        fun identity(item: OrganizedItem) = "${item.printedNumber}:${item.text.filterNot(Char::isWhitespace)}"
+        val key = identity(part)
+        return if (items.count { identity(it) == key } == 1) transcriptDigest(key) else ""
+    }
+
+    private fun suppression(id: String, sourceMethod: String) = Dialogues.stable("method-row:$id:$sourceMethod")
+
+    internal fun reconcile(s: Snapshot, receiptId: String): Snapshot {
+        val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return s
+        val rows = MethodEvidence.rows(s, receipt); if (rows.isEmpty()) return s
+        val attempts = s.methodAttempts.associateBy { it.id }.toMutableMap(); var changed = false
+        for (target in receipt.targets) {
+            val sitting = receipt.sittingFor(target) ?: continue
+            val id = sitting.id; val old = attempts[id]; val item = s.items.find { it.id == target.itemId } ?: continue
+            if (id in s.preferences.suppressedEventIds || old?.excluded == true || old != null && (old.performances.none { it.source != null } ||
+                    old.sampleKey != sitting.sampleKey || old.time != sitting.time || old.history.size >= 100)) continue
+            val fresh = rows[item.id].orEmpty().filterNot { suppression(id, it.methodId) in s.preferences.suppressedEventIds }
+            if (fresh.isEmpty()) continue
+            val performances = if (old?.manualOverride != true) fresh else old.performances.map { prior ->
+                val current = fresh.singleOrNull { it.methodId == prior.source?.methodId }
+                when {
+                    current == null -> prior
+                    !prior.confirmed -> current
+                    current.evidence == prior.evidence -> prior.copy(source = current.source)
+                    else -> prior
+                }
+            }
+            if (old != null && old.itemId == item.id && old.performances == performances) continue
+            attempts[id] = if (old == null) MethodAttempt(id, item.id, item.inputVersion, sitting.time, sitting.sampleKey,
+                performances = performances, origin = EvidenceOrigin.AI_INFERENCE)
+            else old.copy(itemId = item.id, inputVersion = item.inputVersion, performances = performances, revision = old.revision + 1,
+                history = old.history + AttemptRevision(old.revision, now(), "依本次已保存的学生原文重验来源", old.performances))
+            changed = true
+        }
+        return if (!changed) s else s.copy(methodAttempts = attempts.values.toList(), messages = Learning.invalidateSummaries(s))
+    }
+
+    fun visible(s: Snapshot, itemId: String? = null): List<MethodAttempt> {
+        if (!s.preferences.memoryEnabled) return emptyList()
+        val cache = mutableMapOf<String, Map<String, List<MethodPerformance>>>()
+        val receipts by lazy { s.receipts.associateBy { it.id } }
+        return s.methodAttempts.mapNotNull { attempt ->
+            if (itemId != null && attempt.itemId != itemId || attempt.excluded || attempt.id in s.preferences.suppressedEventIds) return@mapNotNull null
+            if (attempt.performances.none { it.source != null }) return@mapNotNull attempt
+            val rows = attempt.performances.filter { row ->
+                val ref = row.source ?: return@filter false
+                val receipt = receipts[ref.receiptId] ?: return@filter false
+                val target = receipt.targets.singleOrNull { it.itemId == attempt.itemId } ?: return@filter false
+                val sitting = receipt.sittingFor(target) ?: return@filter false
+                if (sitting.id != attempt.id || sitting.time != attempt.time || sitting.sampleKey != attempt.sampleKey ||
+                    suppression(attempt.id, ref.methodId) in s.preferences.suppressedEventIds) return@filter false
+                val current = cache.getOrPut(receipt.id) { MethodEvidence.rows(s, receipt) }[attempt.itemId].orEmpty().singleOrNull { it.source == ref }
+                current != null && (row == current || row.confirmed && attempt.manualOverride && row.evidence == current.evidence && s.knowledgePoints.any { it.id == row.methodId && it.scorable })
+            }
+            if (rows.isEmpty()) null else attempt.copy(performances = rows, history = emptyList())
+        }
+    }
+
+    private fun checked(s: Snapshot, id: String, revision: Int, originalMethod: String): Pair<MethodAttempt, MethodPerformance> {
+        val attempt = s.methodAttempts.single { it.id == id }
+        require(attempt.revision == revision && attempt.history.size < 100) { "作答记录已变化，请重新核对" }
+        val row = visible(s, attempt.itemId).singleOrNull { it.id == id }?.performances?.singleOrNull { it.source?.methodId == originalMethod }
+        return attempt to requireNotNull(row) { "原文、方法或授权已变化，未改动记录" }
+    }
+
+    fun correct(s: Snapshot, id: String, revision: Int, originalMethod: String, method: String, outcome: MethodOutcome, assistance: Assistance): Snapshot {
+        val (attempt, row) = checked(s, id, revision, originalMethod)
+        require(s.knowledgePoints.any { it.id == method && it.scorable }) { "请选择活动的具体方法" }
+        return MethodLearning.revise(s, id, attempt.performances.map { if (it != row) it else it.copy(methodId = method, outcome = outcome,
+            assistance = assistance, confirmed = true) }, "学生确认或纠正此行方法表现")
+    }
+
+    fun reject(s: Snapshot, id: String, revision: Int, originalMethod: String): Snapshot {
+        val key = suppression(id, originalMethod); if (key in s.preferences.suppressedEventIds) return s
+        val (attempt, row) = checked(s, id, revision, originalMethod)
+        val next = if (attempt.performances.size == 1) MethodLearning.exclude(s, id) else MethodLearning.revise(s, id, attempt.performances - row, "学生否定这条方法观察")
+        return next.copy(preferences = next.preferences.copy(suppressedEventIds = next.preferences.suppressedEventIds + key))
+    }
+
+    internal fun restore(incoming: Snapshot, current: Snapshot): Snapshot {
+        val prior = current.methodAttempts.associateBy { it.id }
+        val attempts = incoming.methodAttempts.map { attempt -> prior[attempt.id]?.takeIf { it.manualOverride || it.excluded ||
+            it.origin != EvidenceOrigin.AI_INFERENCE && attempt.performances.any { row -> row.source != null } } ?: attempt }
+        return MethodObservationInput.revoke(current, incoming.copy(methodAttempts = attempts))
+    }
+}

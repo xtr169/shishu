@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 fun MethodOutcome.label() = when(this) { MethodOutcome.SUCCESS->"方法执行成功";MethodOutcome.BLOCKED->"此方法有卡点";MethodOutcome.CALCULATION_SLIP->"仅计算失误";MethodOutcome.UNASSESSED->"只尝试 / 尚无结论" }
-fun Assistance.label() = when(this) {Assistance.INDEPENDENT->"无提示";Assistance.HINT->"用过提示";Assistance.SOLUTION->"看过解答 / 即时重做"}
+fun Assistance.label() = when(this) {Assistance.INDEPENDENT->"无提示";Assistance.HINT->"用过提示";Assistance.SOLUTION->"看过解答 / 即时重做";Assistance.UNKNOWN->"提示情况未知（不计分）"}
 fun AttemptBasis.label() = if(this==AttemptBasis.WORK_SHOWN) "有保存的作答依据（未经自动阅卷）" else "用户自述（未附作答依据）"
 private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(t))
 

@@ -99,7 +99,8 @@ object Knowledge {
 }
 
 object Migrations {
-    fun upgrade(s: Snapshot): Snapshot {
+    fun upgrade(original: Snapshot): Snapshot {
+        val s = if (original.masteryVersion == 1) original.copy(masteryVersion = Mastery.VERSION) else original
         require(s.schema in 1..7) { "不支持的数据版本 ${s.schema}，请先升级应用" }
         if (s.schema == 7) return s
         val old = if (s.schema >= 5) s else MethodCatalog.migrate(upgradeLegacy(s))

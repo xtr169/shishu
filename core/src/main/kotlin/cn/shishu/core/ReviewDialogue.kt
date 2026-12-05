@@ -6,6 +6,10 @@ import java.util.UUID
 
 /** Pure, transaction-sized transitions. Only apply() writes library/analysis/evidence. */
 object Dialogues {
+    private fun reviewable(s: Snapshot, itemId: String, taskId: String): List<MethodAttempt> {
+        val intake = s.receipts.any { it.taskId == taskId }
+        return AutomaticMethods.visible(s, itemId).filterNot { intake && it.performances.any { row -> row.source != null } }
+    }
     fun stable(key: String): String = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
     fun get(s: Snapshot, id: String) = s.dialogues.first { it.id == id }
     internal fun put(s: Snapshot, d: ReviewDialogue) = s.copy(dialogues = s.dialogues.filterNot { it.id == d.id } + d)
@@ -16,7 +20,7 @@ object Dialogues {
     fun current(s: Snapshot, d: ReviewDialogue): Boolean = d.invalidReason.isBlank() && s.items.any { it.id == d.itemId && !it.archived && it.inputVersion == d.inputVersion } &&
         !Captures.blocked(s, d.itemId) && d.contextEpoch == s.preferences.contextEpoch &&
         TaskQueue.digest(s, d.itemId) == d.inputDigest && (d.targets.size != 1 ||
-            d.fields.mapNotNull { it.attemptId }.toSet() == s.methodAttempts.filter { s.preferences.memoryEnabled && it.itemId == d.itemId && !it.excluded && it.id !in s.preferences.suppressedEventIds }.map { it.id }.toSet()) && d.fields.filter { it.kind == ReviewKind.METHOD_ATTEMPT }.all { f ->
+            d.fields.mapNotNull { it.attemptId }.toSet() == reviewable(s, d.itemId, d.sourceTaskId).map { it.id }.toSet()) && d.fields.filter { it.kind == ReviewKind.METHOD_ATTEMPT }.all { f ->
             s.preferences.memoryEnabled && s.methodAttempts.any { it.id == f.attemptId && it.revision == f.attemptRevision && !it.excluded && it.id !in s.preferences.suppressedEventIds }
         } && images(s, d.itemId) == d.images && d.targets.all { t ->
             if (t.version == null) s.items.none { it.id == t.itemId } else s.items.any { it.id == t.itemId && !it.archived && it.inputVersion == t.version } &&
@@ -74,10 +78,11 @@ object Dialogues {
                 field(ReviewKind.METHODS, i, "$i:methods", ReviewValue(labels = if(single) item.methods else part.methods))
                 field(ReviewKind.KNOWLEDGE, i, "$i:knowledge", ReviewValue(labels = if (single && item.knowledge.isNotEmpty()) item.knowledge else part.knowledge), single && (item.knowledge - item.aiKnowledge.toSet()).isNotEmpty())
             }
-            s.methodAttempts.filter { s.preferences.memoryEnabled && it.itemId == itemId && !it.excluded && it.id !in s.preferences.suppressedEventIds }.forEach { attempt ->
+            reviewable(s, itemId, sourceTask).forEach { attempt ->
+                val observed = attempt.performances.any { it.source != null && !it.confirmed }
                 if (targets.size == 1) add(ReviewField(stable("review:$sourceTask:attempt:${attempt.id}"), ReviewKind.METHOD_ATTEMPT, 0,
-                    ReviewValue(performances = attempt.performances), state = ReviewState.CORRECT, applied = ReviewState.CORRECT,
-                    locked = true, origin = ReviewOrigin.USER_PROVIDED, attemptId = attempt.id, attemptRevision = attempt.revision))
+                    ReviewValue(performances = attempt.performances), state = if (observed) ReviewState.PENDING else ReviewState.CORRECT, applied = if (observed) ReviewState.PENDING else ReviewState.CORRECT,
+                    locked = !observed, origin = if (observed) ReviewOrigin.AI_CANDIDATE else ReviewOrigin.USER_PROVIDED, attemptId = attempt.id, attemptRevision = attempt.revision, evidenceAllowed = observed))
             }
             val receiptBound = s.receipts.any { it.taskId == sourceTask && it.sourceId == itemId }
             p.segments.forEach { segment ->
@@ -156,7 +161,7 @@ object Dialogues {
         val blocked = d.fields.mapNotNull { it.eventId }.filter { it in s.preferences.suppressedEventIds || s.events.any { e -> e.id == it && (e.excluded || e.origin != EvidenceOrigin.AI_INFERENCE) } }
         val text = header + "明确排除/人工修订的来源事件，不能复活：" + codec.encodeToString(blocked) + "\n" + codec.encodeToString(d.copy(applications = emptyList(), draft = "")) +
             "\n具体方法词表（只准改归属，不准写分数/H）：\n" + MethodCatalog.context(s) +
-            "\n本题原始方法尝试（ID、时间、来源、作答保持原值）：\n" + codec.encodeToString(s.methodAttempts.filter { s.preferences.memoryEnabled && it.itemId == d.itemId }) +
+            "\n本题原始方法尝试（ID、时间、来源、作答保持原值）：\n" + codec.encodeToString(reviewable(s, d.itemId, d.sourceTaskId)) +
             "\n本会话完整历史：\n" + codec.encodeToString(s.reviewTurns.filter { it.dialogueId == d.id })
         require(text.length <= OutputPolicy.CONTEXT_CHARS) { "核对上下文超过80000字符；未省略已确认事实或历史。请手动逐项核对，或拆分原资料后重新分析。" }
         return text
@@ -205,7 +210,7 @@ object Dialogues {
                 require(v.copy(performances = emptyList()) == blank && v.performances.size == field.value.performances.size &&
                     v.performances.map { it.methodId }.distinct().size == v.performances.size && v.performances.withIndex().all { (i,p) ->
                         p.methodId.matches(Regex("[a-f0-9-]{36}")) && p.evidence.length in 1..2000 &&
-                            p.basis == field.value.performances[i].basis && p.confirmed == field.value.performances[i].confirmed
+                            p.basis == field.value.performances[i].basis && p.confirmed == field.value.performances[i].confirmed && p.source == field.value.performances[i].source
                     }) { "方法修订不能改来源可靠度/确认权限或新增尝试" }
             }
             ReviewKind.SEGMENT -> {

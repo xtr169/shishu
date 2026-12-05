@@ -78,7 +78,7 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
             if (item == null || field.kind !in transcriptKinds || updated.edits.any { it.change.fieldId == field.id }) field
             else if (field.locked && field.origin == ReviewOrigin.USER_PROVIDED && field.state == field.applied && item.sourceOf(field.kind) == null &&
                 field.value.text == item.transcript(field.kind) && updated.applications.none { field.id in it.decisions })
-                item.transcriptField(field.kind, field.id, requireNotNull(field.problem))
+                item.transcriptField(field.kind, field.id, requireNotNull(field.problem)).copy(evidenceAllowed = field.evidenceAllowed)
             else if (field.locked || field.state != ReviewState.PENDING || field.applied != ReviewState.PENDING) field
             else field.copy(value = ReviewValue(text = item.transcript(field.kind)))
         })

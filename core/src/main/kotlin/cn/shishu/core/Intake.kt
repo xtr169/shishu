@@ -8,13 +8,13 @@ import java.util.Locale
 @Serializable enum class BodyState { PENDING, SAVED, SKIPPED }
 @Serializable data class IntakeTarget(val itemId: String, val position: Int, val printedNumber: String? = null,
     val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList(), val nodeVersions: Map<String,Long> = emptyMap(), val linksSettled: Boolean = false,
-    val transcriptChecked: Boolean = false) {
+    val transcriptChecked: Boolean = false, val methodQuestionKey: String = "") {
     val label get() = printedNumber?.let { "第${it}题" } ?: "本页第 ${position + 1} 处 · 原题号未识别"
 }
 @Serializable data class IntakeReceipt(val id: String, val sourceId: String, val version: Long, val digest: String,
     val images: List<ImageSource>, val taskId: String? = null, val localReason: String = "", val createdAt: Long = now(),
     val targets: List<IntakeTarget> = emptyList(), val directoryAllowed: Boolean = true, val directoryNote: String = "", val revision: Long = 1,
-    val transcriptionAllowed: Boolean = true, val responseDigest: String = "")
+    val transcriptionAllowed: Boolean = true, val responseDigest: String = "", val methodSitting: MethodSitting? = null)
 
 internal fun IntakeReceipt.dispatchStamp() = transcriptDigest("$id:$sourceId:$taskId:$version:$digest:" + images.joinToString(";") { "${it.mediaId}:${it.effectiveMediaId}:${it.cropVersion}" })
 internal fun IntakeReceipt.workStamp(work: String) = transcriptDigest("${dispatchStamp()}\u0000$work")
@@ -28,9 +28,12 @@ object Intakes {
         val queued = if (consent) TaskQueue.enqueue(s, TaskKind.ORGANIZE, item.id, automatic = true) else s
         val task = (queued.tasks - s.tasks.toSet()).singleOrNull()
         require(!consent || task != null) { "相同输入已有整理记录，未重复提交" }
-        val receipt = IntakeReceipt(session.id, item.id, item.inputVersion, TaskQueue.digest(s, item.id), Dialogues.images(s,item.id),
-            task?.id, if (consent) "" else "本次只存本机，未授权自动整理")
         val granted = task != null && item.kind == ItemKind.QUESTION && item.collection != ItemCollection.NOTE && MethodObservationInput.enabled(s)
+        val sitting = if (granted) methodSitting(s, item) ?: s.methodAttempts.lastOrNull { it.itemId == item.id && it.origin != EvidenceOrigin.AI_INFERENCE &&
+            it.work.isNotBlank() && it.work == item.work }?.let { MethodSitting(it.id, it.time, it.sampleKey) }
+            ?: MethodSitting(newId(), session.finishedAt.takeIf { it > 0 } ?: now(), MethodLearning.sampleKey(s, item.id)) else null
+        val receipt = IntakeReceipt(session.id, item.id, item.inputVersion, TaskQueue.digest(s, item.id), Dialogues.images(s,item.id),
+            task?.id, if (consent) "" else "本次只存本机，未授权自动整理", methodSitting = sitting)
         return queued.copy(tasks = if (!granted) queued.tasks else queued.tasks.map { if (it == task) it.copy(methodConsentEpoch = s.preferences.methodConsentEpoch) else it },
             receipts = s.receipts + receipt, items = queued.items.map { if (it.id == item.id) it.copy(currentIntakeId = receipt.id) else it })
     }

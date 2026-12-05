@@ -27,7 +27,11 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
                 else edit?.userProvided == true || f.origin == ReviewOrigin.USER_PROVIDED
             f.copy(value = value, applied = f.state, locked = f.state == ReviewState.CORRECT,
                 legacyActive = f.legacyActive && f.state == ReviewState.CORRECT,
-                evidenceAllowed = f.kind == ReviewKind.ERROR && f.state == ReviewState.CORRECT && (if (local != null) f.evidenceAllowed else s.preferences.memoryEnabled),
+                evidenceAllowed = f.state == ReviewState.CORRECT && when (f.kind) {
+                    ReviewKind.ERROR -> if (local != null) f.evidenceAllowed else s.preferences.memoryEnabled
+                    ReviewKind.WORK, ReviewKind.METHOD_ATTEMPT -> f.evidenceAllowed
+                    else -> false
+                },
                 origin = if (userProvided) ReviewOrigin.USER_PROVIDED else ReviewOrigin.USER_REVIEWED_AI)
         }
     }
@@ -215,7 +219,7 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
             (it.applied in transcriptDenials || change.before != change.after) } }.map { it.fieldId }.toSet()
         if (protect.isNotEmpty()) next = ErrorFeedback.remember(next, d.targets.flatMap { ErrorAttributions.rows(s, it.itemId, committed = true, anchorsOnly = true) }
             .filter { it.fieldId in protect }, operationId)
-        return ErrorEvidence.afterReview(next, updated, fieldIds, allowNew = true, targetIds = targetIds)
+        return AutomaticMethods.reconcile(ErrorEvidence.afterReview(next, updated, fieldIds, allowNew = true, targetIds = targetIds), intake.id)
     }
     return Knowledge.refreshEvaluated(next)
 }

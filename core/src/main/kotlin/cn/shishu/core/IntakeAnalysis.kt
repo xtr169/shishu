@@ -128,8 +128,8 @@ object IntakeDirectory {
         val targets = dialogue.targets.map { target -> if (target.version == null || before.items.none { it.id == target.itemId } || TaskQueue.digest(before, target.itemId) != target.digest) target
             else target.copy(digest = TaskQueue.digest(after, target.itemId)) }
         val task = after.tasks.single { it.id == receipt.taskId }; val digest = TaskQueue.digest(after, receipt.sourceId)
-        return Dialogues.put(TaskQueue.update(after, task.copy(inputDigest = digest)), dialogue.copy(inputDigest = digest, targets = targets,
-            contextEpoch = if (dialogue.contextEpoch == before.preferences.contextEpoch) after.preferences.contextEpoch else dialogue.contextEpoch))
+        return AutomaticMethods.reconcile(Dialogues.put(TaskQueue.update(after, task.copy(inputDigest = digest)), dialogue.copy(inputDigest = digest, targets = targets,
+            contextEpoch = if (dialogue.contextEpoch == before.preferences.contextEpoch) after.preferences.contextEpoch else dialogue.contextEpoch)), receipt.id)
     }
 
     fun continueLocal(s: Snapshot, receiptId: String): Snapshot {
