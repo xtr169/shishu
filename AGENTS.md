@@ -17,7 +17,13 @@
 - 每个有意义且可核验的阶段做一次本地 commit，信息说明变更目的，建议 docs/feat/fix/test/build 前缀。
 - 提交前看 `git diff --check`、`git diff --stat`、`git status`；只 stage 明确相关文件，检查是否含秘密或个人资料。
 - 严禁提交 API keys、环境文件、运行日志、聊天/学习私有数据、数据库、签名私钥、SDK、构建缓存、APK 或大体积依赖；Gradle wrapper jar 例外，可版本化。
-- 不 push、不配置远程、不 force、不 reset --hard、不清理用户文件、不 amend 其他人的提交。可在当前开发分支正常提交。保持末尾工作区可说明且尽量干净。
+- 远程仓库为 `origin` = https://github.com/xtr169/shishu.git，默认分支 `main`。本地与远程必须保持一致：阶段性提交后在 `main` 上 push，结束前用 `git status -sb` 确认无未推送提交。
+- 日常在 `main` 上线性提交即可；确需分支时用完合并回 `main` 并删除该分支，不要把分支长期留在远端。
+- 不 force、不 reset --hard、不清理用户文件、不 amend 其他人的提交。若确需改写已推送的历史，必须先备份并对用户说明影响，取得同意后再做。
+- 提交身份固定为 `xtr169 <72243782+xtr169@users.noreply.github.com>`，不得使用虚构邮箱提交；该地址既关联 GitHub 账号又不暴露真实邮箱。
+- 每个版本定版时同步三处：`app/build.gradle.kts` 的 `versionCode`（+1）与 `versionName`、tag（`vX.Y.Z`）、GitHub Release 标题（`拾数 X.Y.Z`）。`versionCode` 只写进 Release 正文，不写进标题。
+- APK 不进 Git 历史，作为 GitHub Release 资产发布；`.gitignore` 中的 `dist/` 保持忽略。
+- 保持末尾工作区可说明且尽量干净。
 - 提交不得谎称通过未运行的测试。每阶段更新 `docs/PROGRESS.md`，记录完成、运行过的命令与结果、未验证项和下一步。
 
 ## 安全与隐私
