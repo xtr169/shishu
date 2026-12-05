@@ -26,6 +26,27 @@ WorkManager 唯一任务、网络约束、单并发、阶段检查点，超过30
 
 可见正文4 MiB UTF-8、单SSE事件32 MiB、传输64 MiB；到限保留已解析部分并标记不完整。长文每页2400字符，可跳页/看原文。token不是字数、上下文或effort；服务端可能计入隐藏推理，也可能拒绝高额度。输入上下文仍限80000字符，超长自动修订保留全文待人工核验，不重新生成。
 
+## 下载
+
+APK 挂在 [Releases](https://github.com/xtr169/shishu/releases) 页面，按迭代打 tag。手机点开对应版本，下载 `MathStudyApp-<版本>-debug.apk` 即可安装。
+
+| 版本 | 说明 |
+|---|---|
+| [v0.7.0](https://github.com/xtr169/shishu/releases/tag/v0.7.0) | **推荐安装**，最新正式交付，学习流程重构 |
+| [v0.6.1](https://github.com/xtr169/shishu/releases/tag/v0.6.1) | 笔记显示真实模型 ID |
+| [v0.6.0](https://github.com/xtr169/shishu/releases/tag/v0.6.0) | AI 知识层级 |
+| [v0.5.0](https://github.com/xtr169/shishu/releases/tag/v0.5.0) | 方法掌握程度曲线 |
+| [v0.4.1](https://github.com/xtr169/shishu/releases/tag/v0.4.1) | optimized 启动兼容诊断 |
+| [v0.4.0](https://github.com/xtr169/shishu/releases/tag/v0.4.0) | 分析澄清流程 |
+| [v0.3.0](https://github.com/xtr169/shishu/releases/tag/v0.3.0) | 滚动性能与拍题收录 |
+| [v0.2.1](https://github.com/xtr169/shishu/releases/tag/v0.2.1) | 提供商设置与长思考 |
+| [v0.2.0](https://github.com/xtr169/shishu/releases/tag/v0.2.0) | 学习画像 v2 |
+| [v0.1.0](https://github.com/xtr169/shishu/releases/tag/v0.1.0) | 首个可安装版本 |
+
+标了 Pre-release 的两个不要默认下载：[v0.6.0-opt-cand1](https://github.com/xtr169/shishu/releases/tag/v0.6.0-opt-cand1) 是优化包候选，历史 optimized 包有过启动即崩、根因未定位的问题；[v0.8.0-wip](https://github.com/xtr169/shishu/releases/tag/v0.8.0-wip) 只有源码，没有安装包。
+
+每个 release 都附同包 `.sha256`、`INSTALL.md` 和签名记录。安装一律**覆盖更新，不卸载、不清数据**；包名 `cn.shishu.study`，Android 8.0 / API 26 起。
+
 ## 构建与交付
 
 标准环境：JDK17、Android SDK platform34 / build-tools34.0.0。此 ARM/proot 宿主使用项目局部兼容工具链，详见 [构建说明](docs/BUILD.md)。
@@ -39,7 +60,7 @@ tools/package_debug.sh --existing
 
 Android 8.0/API26 起，包名仍为 `cn.shishu.study`，使用原 debug 签名。应直接覆盖更新，**不卸载、不清库**；自行安装前建议导出备份。如果签名不符，保留现有应用并核查原因。未做R8包设备冒烟；[性能验证方法](docs/PERFORMANCE.md)包含合成大库、Perfetto与gfxinfo步骤。
 
-本项目不自动安装、发布或推送。APK、SDK、缓存、密钥和私有资料不入 Git。第一版31项历史测试只证明当时手动整理/单题记忆等核心行为，不能证明第二轮自动化或视觉体验，历史记录在 [第一版报告](docs/TEST_REPORT.md)。
+本项目不自动安装。APK 不推进 Git 历史，而是作为 Release 资产发布。SDK、缓存、密钥和私有资料不入 Git。第一版31项历史测试只证明当时手动整理/单题记忆等核心行为，不能证明第二轮自动化或视觉体验，历史记录在 [第一版报告](docs/TEST_REPORT.md)。
 
 ## 数据与隐私
 
