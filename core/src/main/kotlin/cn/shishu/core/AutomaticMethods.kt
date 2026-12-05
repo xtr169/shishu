@@ -29,8 +29,28 @@ object AutomaticMethods {
         return keys.map { key -> key?.takeIf { keys.count { it == key } == 1 } }
     }
 
-    private fun suppression(id: String, sourceMethod: String) = Dialogues.stable("method-row:$id:$sourceMethod")
+    internal fun suppression(id: String, sourceMethod: String) = Dialogues.stable("method-row:$id:$sourceMethod")
     internal fun held(s: Snapshot, id: String, method: String) = suppression(id, method) in s.preferences.suppressedEventIds
+
+    fun currentSitting(s: Snapshot, itemId: String): String? {
+        if (!MethodObservationInput.enabled(s) || Captures.blocked(s, itemId)) return null
+        val item = s.item(itemId)
+        val receiptId = item.currentIntakeId ?: item.sourceIds.singleOrNull()?.let { source -> s.items.singleOrNull { it.id == source }?.currentIntakeId }
+        val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return null
+        val task = s.tasks.singleOrNull { it.id == receipt.taskId && MethodObservationInput.allowed(s, it) } ?: return null
+        if (task.status == TaskStatus.STALE || !TaskQueue.validInput(s, task)) return null
+        return methodSitting(s, item)?.id
+    }
+
+    internal fun afterHintChange(before: Snapshot, next: Snapshot): Snapshot {
+        if (!MethodObservationInput.enabled(next) || before.events === next.events && before.preferences.suppressedEventIds == next.preferences.suppressedEventIds) return next
+        fun hints(s: Snapshot) = s.events.filter { it.methodSittingId != null && !it.excluded && it.id !in s.preferences.suppressedEventIds && it.hintLevel > 0 }.associateBy { it.id }
+        val prior = hints(before); val after = hints(next)
+        val changed = (prior.keys + after.keys).filter { prior[it] != after[it] }.mapNotNull { (after[it] ?: prior[it])?.methodSittingId }.toSet()
+        if (changed.isEmpty()) return next
+        return next.receipts.filter { receipt -> receipt.targets.any { it.body == BodyState.SAVED && receipt.sittingFor(it)?.id in changed } }
+            .fold(next) { snapshot, receipt -> reconcile(snapshot, receipt.id) }
+    }
 
     internal fun reconcile(s: Snapshot, receiptId: String): Snapshot {
         val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return s
@@ -47,7 +67,7 @@ object AutomaticMethods {
                 val current = fresh.singleOrNull { it.methodId == prior.source?.methodId }
                 when {
                     current == null -> prior
-                    !prior.confirmed -> current
+                    !prior.confirmed && prior.source?.methodId !in old.lockedRows -> current
                     current.evidence == prior.evidence -> prior.copy(source = current.source)
                     else -> prior
                 }
@@ -68,9 +88,14 @@ object AutomaticMethods {
         if (!s.preferences.memoryEnabled) return emptyList()
         val cache = mutableMapOf<String, Map<String, List<MethodPerformance>>>()
         val receipts by lazy { s.receipts.associateBy { it.id } }
+        val items by lazy { s.items.associateBy { it.id } }; val analyses by lazy { s.analyses.associateBy { it.id } }
         return s.methodAttempts.mapNotNull { attempt ->
             if (itemId != null && attempt.itemId != itemId || attempt.excluded || attempt.id in s.preferences.suppressedEventIds) return@mapNotNull null
-            if (attempt.performances.none { it.source != null }) return@mapNotNull attempt
+            val item = items[attempt.itemId] ?: return@mapNotNull null
+            if (item.archived || item.kind != ItemKind.QUESTION || attempt.analysisId != null && analyses[attempt.analysisId]?.let {
+                it.inputVersion == item.inputVersion && it.confidence != Confidence.PENDING && it.sourceCurrent(s) } != true) return@mapNotNull null
+            if (attempt.performances.none { it.source != null }) return@mapNotNull attempt.takeUnless {
+                it.origin == EvidenceOrigin.AI_INFERENCE && it.analysisId == null && !it.manualOverride }
             val rows = attempt.performances.filter { row ->
                 val ref = row.source ?: return@filter attempt.manualOverride && row.confirmed
                 val receipt = receipts[ref.receiptId] ?: return@filter false
@@ -79,9 +104,13 @@ object AutomaticMethods {
                 if (sitting.id != attempt.id || sitting.time != attempt.time || sitting.sampleKey != attempt.sampleKey ||
                     suppression(attempt.id, ref.methodId) in s.preferences.suppressedEventIds) return@filter false
                 val current = cache.getOrPut(receipt.id) { MethodEvidence.rows(s, receipt) }[attempt.itemId].orEmpty().singleOrNull { it.source == ref }
-                current != null && (row == current || row.confirmed && attempt.manualOverride && row.evidence == current.evidence && s.knowledgePoints.any { it.id == row.methodId && it.scorable })
+                current != null && (row == current || (row.confirmed || ref.methodId in attempt.lockedRows) && attempt.manualOverride && row.evidence == current.evidence && s.knowledgePoints.any { it.id == row.methodId && it.scorable })
             }
-            if (rows.isEmpty()) null else attempt.copy(performances = rows, history = emptyList())
+            if (rows.isEmpty()) null else {
+                val refs = rows.mapNotNull { it.source }.toSet()
+                attempt.copy(performances = rows, history = attempt.history.mapNotNull { revision ->
+                    val valid = revision.before.filter { it.source in refs }; if (valid.isEmpty()) null else revision.copy(before = valid) })
+            }
         }
     }
 
@@ -110,7 +139,9 @@ object AutomaticMethods {
         val prior = current.methodAttempts.associateBy { it.id }
         val attempts = incoming.methodAttempts.map { attempt -> prior[attempt.id]?.takeIf { it.manualOverride || it.excluded ||
             it.origin != EvidenceOrigin.AI_INFERENCE && attempt.performances.any { row -> row.source != null } } ?: attempt }
-        return MethodObservationInput.revoke(current, incoming.copy(methodAttempts = attempts))
+        return MethodObservationInput.revoke(current, incoming.copy(methodAttempts = attempts, preferences = incoming.preferences.copy(
+            memoryEnabled = incoming.preferences.memoryEnabled && current.preferences.memoryEnabled,
+            autoMethodEvidence = incoming.preferences.autoMethodEvidence && current.preferences.autoMethodEvidence)))
     }
 
     internal fun invalidateSummaries(before: Snapshot, next: Snapshot): Snapshot {

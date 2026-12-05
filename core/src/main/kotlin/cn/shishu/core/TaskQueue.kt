@@ -82,6 +82,7 @@ object TaskQueue {
             }
         })
         completedCaptures.values.forEach { session -> s = Intakes.finish(s, session) }
+        s = AutomaticMethods.afterHintChange(before, s)
         if (s.items != before.items || s.receipts != before.receipts || s.tasks != before.tasks || s.dialogues != before.dialogues || s.links != before.links ||
             s.preferences != before.preferences || s.events != before.events || s.captures != before.captures || s.pendingImages != before.pendingImages)
             s = ErrorEvidence.withdrawInvalid(s)
@@ -161,7 +162,7 @@ object TaskQueue {
         require(t.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED, TaskStatus.INTERRUPTED, TaskStatus.WAITING_CONFIG)) { "此任务不需要重试；取消任务请重新发起" }
         require(!Captures.blocked(s, t.itemId)) { "请先完成收录" }
         require(validInput(s, t)) { "输入已修改，请发起新任务" }
-        return update(s, t.copy(status = TaskStatus.QUEUED, possiblySent = t.possiblySent && t.stage != TaskStage.REQUEST,
+        return update(s, t.copy(status = TaskStatus.QUEUED, possiblySent = t.possiblySent && t.intakeDispatchStamp.isNotEmpty() && t.stage != TaskStage.REQUEST,
             methodScope = if (t.stage == TaskStage.REQUEST) emptyMap() else t.methodScope,
             attempts = 0, nextAttemptAt = 0, error = "", lease = "", generation = t.generation + 1))
     }

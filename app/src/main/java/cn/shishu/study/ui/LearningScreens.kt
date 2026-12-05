@@ -47,18 +47,19 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
 @Composable fun ColumnScope.TutoringPanel(vm: StudyViewModel, s: Snapshot, item: Item, chat: () -> Unit) {
     val ai by vm.ai.state.collectAsStateWithLifecycle()
     var assessedTopics by remember(item.id) { mutableStateOf(emptyList<String>()) }
-    var hintUsed by remember(item.id) { mutableStateOf(false) }
+    val sitting = remember(s, item.id) { AutomaticMethods.currentSitting(s, item.id) }
+    var hintUsed by remember(item.id, sitting) { mutableStateOf(false) }
     var detail by rememberSaveable(item.id) { mutableStateOf("") }
     var result by rememberSaveable(item.id) { mutableStateOf<EvidenceKind?>(null) }
     TextButton(chat) { Text("查看本题讨论（${s.messages.count { it.itemId == item.id }} 条）") }
     SheetCard("记录这次学习") {
-        Text("一般学习日志不会自动变为方法数值；具体方法请用上方实际表现入口。", style = MaterialTheme.typography.bodySmall)
+        Text("学习日志本身不证明用了哪种方法。方法观察还必须能定位到实际作答步骤。", style = MaterialTheme.typography.bodySmall)
         TopicSelection(s, item.id, assessedTopics) { assessedTopics = it }
-        Row { Checkbox(hintUsed, { hintUsed = it }); Text("这次用过提示", Modifier.padding(top = 12.dp)) }
+        Row { Checkbox(hintUsed, { hintUsed = it }); Text(if (sitting != null) "这次已收录的作答用过提示" else "这次用过提示", Modifier.padding(top = 12.dp)) }
         Field(detail, "本次尝试、卡点或修正依据", { detail = it.take(6000) }, 2)
         Choices(EvidenceKind.entries.map { it.label() }, result?.label().orEmpty()) { label -> result = EvidenceKind.entries.first { it.label() == label } }
         Button({ result?.let { kind -> vm.action {
-            vm.repo.change { Learning.append(it, LearningEvent(itemId = item.id, kind = kind, detail = detail.ifBlank { "用户记录：${kind.label()}" }, topicIds = assessedTopics, hintLevel = if (hintUsed) 1 else 0)) }
+            vm.repo.change { Learning.append(it, LearningEvent(itemId = item.id, kind = kind, detail = detail.ifBlank { "用户记录：${kind.label()}" }, topicIds = assessedTopics, hintLevel = if (hintUsed) 1 else 0), forSitting = sitting.takeIf { hintUsed }) }
             detail = ""; result = null; vm.notice.value = "已记录本次表现，可在学习记忆中修订或排除"
         } } }, enabled = result != null) { Text("保存学习记录") }
         OutlinedButton({ vm.ai.memory(item.id) }, enabled = !ai.running && s.preferences.memoryEnabled) { Text("根据本题事件提出 AI 记忆候选") }

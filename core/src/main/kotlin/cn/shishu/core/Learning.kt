@@ -1,10 +1,12 @@
 package cn.shishu.core
 
 object Learning {
-    fun append(s: Snapshot, e: LearningEvent): Snapshot {
+    fun append(s: Snapshot, e: LearningEvent, forSitting: String? = null): Snapshot {
         s.item(e.itemId)
         require(e.detail.isNotBlank() && e.detail.length <= 6000 && e.hintLevel in 0..10 && s.events.none { it.id == e.id }) { "学习记录内容或 ID 无效" }
-        var next = s.copy(events = s.events + e)
+        require(e.methodSittingId == null && (forSitting == null || forSitting == AutomaticMethods.currentSitting(s, e.itemId) && e.hintLevel > 0 &&
+            e.origin == EvidenceOrigin.SELF_REPORT && e.analysisId == null)) { "作答或授权已变化，不能把提示关联到另一次作答" }
+        var next = s.copy(events = s.events + e.copy(methodSittingId = forSitting))
         if (!s.preferences.memoryEnabled || e.excluded) return next
         if (s.memories.any { it.itemId == e.itemId && it.userEdited }) return next
         val evidence = next.evidenceEvents().filter { it.itemId == e.itemId }.sortedBy { it.time }.takeLast(8)

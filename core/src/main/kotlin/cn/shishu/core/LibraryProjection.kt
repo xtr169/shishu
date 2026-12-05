@@ -1,5 +1,11 @@
 package cn.shishu.core
 
+internal fun Item.sampleIdentity(hashes: List<String>): String = when {
+    hashes.isNotEmpty() && sourceIds.isEmpty() -> "images:" + hashes.distinct().sorted().joinToString()
+    text.isNotBlank() -> "text:" + normalize(text).replace(Regex("\\s+"), "")
+    else -> "item:$id"
+}
+
 /** One bounded, replaceable generation. Never retains message bodies or task artifacts. Build off the UI thread. */
 data class LibraryInputs(
     val items: List<Item>, val media: List<Media>, val links: List<ItemMedia>,
@@ -50,10 +56,7 @@ class LibraryIndex(val inputs: LibraryInputs) {
     val eventsByTopic = if (inputs.memoryEnabled) evidence.flatMap { e -> e.topicIds.map { it to e } }.groupBy({ it.first }, { it.second }) else emptyMap()
     private val currentAnalyses = inputs.analyses.filter { it.inputVersion == items[it.itemId]?.inputVersion && (it.sourceItemId == null || items[it.sourceItemId]?.inputVersion == it.sourceVersion) }.associateBy { it.itemId }
     val sampleKeys = items.mapValues { (id, item) ->
-        val hashes = links[id].orEmpty().mapNotNull { media[it.mediaId]?.sha256 }.distinct().sorted()
-        when { hashes.isNotEmpty() && item.sourceIds.isEmpty() -> "images:" + hashes.joinToString()
-            item.text.isNotBlank() -> "text:" + normalize(item.text).replace(Regex("\\s+"), "")
-            else -> "item:$id" }
+        item.sampleIdentity(links[id].orEmpty().mapNotNull { media[it.mediaId]?.sha256 })
     }
     val assessments = inputs.points.associate { it.id to Assessments.fromEvidence(it.id, eventsByTopic[it.id].orEmpty(), sampleKeys) }
     val rows = inputs.items.associate { item ->

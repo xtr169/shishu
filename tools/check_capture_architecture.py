@@ -16,7 +16,8 @@ assert worker.count('TaskImages.imageData') == 3  # organization, review, and al
 assert 'AnalysisPipeline.request(s, task, api, key, images, delta)' in worker
 analysis = (core / 'AnalysisPipeline.kt').read_text()
 assert 'ImageInputs.fullText(s,itemId)' in analysis and 'KnowledgeRequests.context' in analysis
-assert 'requestText(s,task.itemId,task)' in analysis and 'api.complete(provider,key,Prompts.automaticAnalysis()' in analysis
+assert 'requestText(s,task.itemId,task)' in analysis and 'api.complete(provider,key,Prompts.automaticAnalysis(methodScope.isNotEmpty())' in analysis
+assert 'val methodScope = MethodObservationInput.scope(s, task)' in analysis and 'MethodObservationInput.checkpoint' in (core/'TaskResults.kt').read_text()
 assert 'OutputPolicy.CONTEXT_CHARS' in analysis
 assert 'Captures.finish' in vm and 'Channel<suspend () -> Unit>' in vm
 assert 'vm::selectImportCollection' in (app/'ui/SettingsScreen.kt').read_text() and 'selectImportCollection(collection: ItemCollection) = captureAction' in vm

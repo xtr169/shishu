@@ -167,6 +167,8 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
     Text(if (row.confirmed) "学生已核对方法表现" else "AI 观察 · 未经学生确认",color=MaterialTheme.colorScheme.secondary)
     Text("${ref.image?.let { "学生作答片段 · 裁剪 v${it.cropVersion}" } ?: "手填作答"} · 题目 v${ref.targetVersion}",style=MaterialTheme.typography.bodySmall)
     MathText(ref.quote); Text("AI 当时的依据：${ref.reason}", style=MaterialTheme.typography.bodySmall)
+    if (ref.hintEventId != null) Text("原观察的帮助依据：同次学习记录已勾选用过提示。",style=MaterialTheme.typography.bodySmall)
+    else if (ref.assistanceQuote.isNotBlank()) Text("原观察的帮助依据：「${ref.assistanceQuote}」",style=MaterialTheme.typography.bodySmall)
     Row { TextButton({edit=true}) {Text("核对 / 纠正此行")}; TextButton({reject=true}) {Text("不成立")} }
     if (edit) AlertDialog(onDismissRequest={edit=false},title={Text("核对这条实际表现")},text={ Column {
         MathText(ref.quote); TextButton({picking=true}) { Text("方法：${s.knowledgePoints.find { it.id == method }?.name}") }

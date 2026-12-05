@@ -390,3 +390,6 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 离线运行 03、01、02 与 `MethodMasteryTest` 四套核心回归及 `:app:compileDebugKotlin`，39/39 通过。已验证实际入账、文本负例、零追加请求及重开；下一步核验多题图、重裁、人工处置与隐私界面。未做设备验收。
 - 方法页分开显示可用关联与真实作答。可核对引文、逐行纠正／否定、另记新作答；本地方法核对不会创建题目分析或发请求。多题重排沿用原题身份，教师纠正撤出回放，人工优先和排除随备份保留。
 - 首次全量运行发现未派发的旧请求在关闭记忆后仍持有租约；已收紧为仅容许派发过的回应脱敏保存，未修改旧安全断言。修复后 `:core:test` 定向运行 `I12AutoMethodPerformanceTest`、`TaskQueueTest`、`MethodStorageDialogueTest`，32/32 通过（本项 16 项），`:app:compileDebugKotlin` 通过。下一步全量复跑与交接。
+- 收尾：学生可在同次学习记录中明示用过提示；撤回后重新按原文判断，不从「没点提示」推断独立。补录与重新作答分开，按行保护人工接管，保留学生原稿。用合成记录验过旧回放版本迁移，不从旧档补造观察。
+- 最终离线运行 `:core:test :app:compileDebugKotlin :app:testDebugUnitTest`：45 套、343 项核心测试全部通过（本项 19 项；零失败／错误／跳过），Android Debug Kotlin 编译成功；应用单测任务为 `NO-SOURCE`。运行 `tools/check_{background,capture,dialogue,knowledge,mastery}_architecture.py` 五项架构检查以及 `tools/check_privacy.py`，均通过。
+- 验收与限制见 `docs/iteration12/03-mastery.md`。未做真机、ART、触控、实拍或真实模型验收；未打包、创建标签、推送或发布。下一步由宿主独立验收并快进同步，本项不启动 04 或 09。

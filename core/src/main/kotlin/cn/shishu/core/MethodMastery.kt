@@ -1,6 +1,7 @@
 package cn.shishu.core
 
 import kotlinx.serialization.Serializable
+import java.lang.ref.WeakReference
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -13,12 +14,16 @@ import kotlin.math.roundToInt
 @Serializable data class MethodAttempt(val id: String = newId(), val itemId: String, val inputVersion: Long,
     val time: Long = now(), val sampleKey: String, val work: String = "", val performances: List<MethodPerformance>,
     val origin: EvidenceOrigin = EvidenceOrigin.SELF_REPORT, val analysisId: String? = null, val excluded: Boolean = false,
-    val revision: Int = 1, val history: List<AttemptRevision> = emptyList(), val manualOverride: Boolean = false, val newSitting: Boolean = false)
+    val revision: Int = 1, val history: List<AttemptRevision> = emptyList(), val manualOverride: Boolean = false, val newSitting: Boolean = false,
+    val lockedRows: Set<String> = emptySet())
 
 object MethodLearning {
     private fun invalidate(s: Snapshot) = s.copy(messages = Learning.invalidateSummaries(s),
         preferences = s.preferences.copy(contextEpoch = maxOf(now(), s.preferences.contextEpoch + 1)))
-    internal fun sampleKey(s: Snapshot, itemId: String) = transcriptDigest(LibraryIndex(LibraryInputs(s)).sampleKeys.getValue(itemId))
+    internal fun sampleKey(s: Snapshot, itemId: String): String {
+        val images = s.links.filter { it.itemId == itemId }.map { it.mediaId }.toSet()
+        return transcriptDigest(s.item(itemId).sampleIdentity(s.media.filter { it.id in images }.map { it.sha256 }))
+    }
     fun record(s: Snapshot, itemId: String, performances: List<MethodPerformance>, work: String = "", time: Long = now(), attemptId: String = newId(), anotherSitting: Boolean = false): Snapshot {
         val item = s.item(itemId)
         require(s.preferences.memoryEnabled) { "记忆关闭时不记录个人方法表现" }
@@ -53,10 +58,14 @@ object MethodLearning {
         if (old.performances == performances) return s
         val added = performances.map {it.methodId}.toSet() - old.performances.map {it.methodId}.toSet()
         require(added.all {id->s.knowledgePoints.any {it.id==id && (it.scorable || groupMerge && it.active && it.type==KnowledgeType.METHOD_GROUP)}}) {"新归属必须是活动的具体方法；归档身份不能从旧提议复活"}
-        val next = old.copy(performances = performances, manualOverride = old.manualOverride || old.origin == EvidenceOrigin.AI_INFERENCE, revision = old.revision + 1,
+        val retained = performances.mapNotNull { it.source?.methodId }.toSet()
+        val removed = old.performances.mapNotNull { it.source?.methodId }.toSet() - retained
+        val locks = old.lockedRows.intersect(retained) + performances.filterNot { it in old.performances }.mapNotNull { it.source?.methodId }
+        val next = old.copy(performances = performances, manualOverride = old.manualOverride || old.origin == EvidenceOrigin.AI_INFERENCE, lockedRows = locks, revision = old.revision + 1,
             history = old.history + AttemptRevision(old.revision, now(), reason, old.performances))
         validateAttempt(s, next)
-        var updated = invalidate(s.copy(methodAttempts = s.methodAttempts.map { if(it.id == id) next else it }))
+        var updated = invalidate(s.copy(methodAttempts = s.methodAttempts.map { if(it.id == id) next else it },
+            preferences = s.preferences.copy(suppressedEventIds = s.preferences.suppressedEventIds + removed.map { AutomaticMethods.suppression(id,it) })))
         (performances.map { it.methodId } - old.performances.map { it.methodId }.toSet()).forEach { updated = MethodCatalog.link(updated,old.itemId,it,true) }
         return updated
     }
@@ -78,6 +87,7 @@ object MethodLearning {
                 else a.origin == EvidenceOrigin.AI_INFERENCE && p.basis == AttemptBasis.WORK_SHOWN && p.evidence == p.source.quote) }) { "只能记录具体方法；作答依据须逐字来自本次保存过程" }
         }
         check(a.performances); a.history.forEach { check(it.before); require(it.reason.length in 1..1000 && it.time >= 0 && it.revision in 1 until a.revision) }
+        require(a.lockedRows.all { id -> a.manualOverride && a.performances.any { it.source?.methodId == id } }) { "方法行接管标识无效" }
         require(a.history.map { it.revision }.distinct().size == a.history.size)
     }
 }
@@ -185,8 +195,15 @@ class MasteryIndex(private val input: MasteryInputs) {
 }
 class MasteryProjector {
     private var input: MasteryInputs? = null; private var index: MasteryIndex? = null
+    private var checked = WeakReference<Snapshot>(null)
     var builds = 0; private set
-    fun update(s: Snapshot): MasteryIndex { val next = MasteryInputs(s)
+    fun update(s: Snapshot): MasteryIndex {
+        val prior = checked.get(); checked = WeakReference(s)
+        if (prior != null && prior.preferences === s.preferences && prior.items === s.items && prior.knowledgePoints === s.knowledgePoints &&
+            prior.methodAttempts === s.methodAttempts && prior.analyses === s.analyses && prior.masteryVersion == s.masteryVersion && prior.events === s.events &&
+            prior.links === s.links && prior.media === s.media && prior.receipts === s.receipts && prior.dialogues === s.dialogues && prior.tasks === s.tasks &&
+            prior.captures === s.captures && prior.pendingImages === s.pendingImages) return requireNotNull(index)
+        val next = MasteryInputs(s)
         if(next != input) { input = next; index = MasteryIndex(next); builds++ }; return requireNotNull(index)
     }
 }

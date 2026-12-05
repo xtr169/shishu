@@ -40,6 +40,7 @@ fun now(): Long = System.currentTimeMillis()
     val time: Long = now(), val excluded: Boolean = false, val hintLevel: Int = 0,
     val topicIds: List<String> = emptyList(), val origin: EvidenceOrigin = EvidenceOrigin.SELF_REPORT,
     val analysisId: String? = null, val inputVersion: Long? = null,
+    val methodSittingId: String? = null,
 )
 @Serializable data class Memory(
     val id: String = newId(), val itemId: String, val text: String, val eventIds: List<String>,

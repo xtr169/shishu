@@ -75,9 +75,9 @@ class I12AutoMethodPerformanceTest {
 
     @Test fun onlyAnExecutedStepSurvivesScopeAuthorAndBodyChecks() {
         val original = proposal(); val row = original.methodObservations.single()
-        val initial = start(work = "$step\n可用配方法，也可构造平方。\n答案是2。")
+        val initial = start(work = "$step\n可用配方法，也可构造平方。\n答案是2。\n我用配方法得出x=2。")
         val bad = listOf(row.copy(methodId = group.id), row.copy(methodId = newId()), row.copy(methodId = other.id),
-            row.copy(quote = "答案是2。"), row.copy(quote = "可用配方法，也可构造平方。", methodId = other.id), row.copy(printedNumber = "8"))
+            row.copy(quote = "答案是2。"), row.copy(quote = "可用配方法，也可构造平方。", methodId = other.id), row.copy(methodId = other.id, quote = "我用配方法得出x=2。"), row.copy(printedNumber = "8"))
         for (invalid in bad) {
             val saved = finish(dispatch(initial), codec.encodeToString(original.copy(methodObservations = listOf(invalid))))
             assertEquals(body, saved.items.single().text); assertTrue(saved.methodAttempts.isEmpty())
@@ -212,6 +212,8 @@ class I12AutoMethodPerformanceTest {
                 val fixed = AutomaticMethods.correct(saved, original.id, original.revision, split.id, other.id, MethodOutcome.UNASSESSED, Assistance.UNKNOWN)
                 assertEquals(fixed.methodAttempts, KnowledgeRestoration.prepare(staged.snapshot, fixed).methodAttempts)
                 val denied = MethodLearning.exclude(fixed, original.id, delete = true); val restored = KnowledgeRestoration.prepare(staged.snapshot, denied)
+                val optedOut = KnowledgeRestoration.prepare(staged.snapshot, denied.copy(preferences = denied.preferences.copy(memoryEnabled = false, autoMethodEvidence = false)))
+                assertFalse(optedOut.preferences.memoryEnabled); assertFalse(optedOut.preferences.autoMethodEvidence)
                 val enabled = tx(restored) { it.copy(preferences = it.preferences.copy(autoConsent = true, autoAnalysis = true)) }
                 assertTrue(AutomaticMethods.visible(enabled).isEmpty()); assertTrue(original.id in enabled.preferences.suppressedEventIds); assertTrue(Mastery.estimate(enabled, split.id)!!.steps.isEmpty())
             }
@@ -269,5 +271,34 @@ class I12AutoMethodPerformanceTest {
         assertTrue(AutomaticMethods.visible(withdrawn).isEmpty()); assertEquals(withdrawn, IntakeBodies.reuseSaved(withdrawn, saved.items.single().id))
         val cached = saved.copy(methodAttempts = emptyList()); val rebound = IntakeBodies.reuseSaved(cached, saved.items.single().id)
         assertEquals(saved.methodAttempts.single().id, rebound.methodAttempts.single().id); assertEquals(saved.tasks, rebound.tasks)
+    }
+
+    @Test fun onlyExplicitHintUsageOnThisSittingChangesTheLocalReplay() {
+        val saved = finish(dispatch(start()), codec.encodeToString(proposal())); val attempt = saved.methodAttempts.single()
+        val log = LearningEvent(itemId = attempt.itemId, kind = EvidenceKind.ATTEMPT, detail = "演算时用过提示", hintLevel = 1)
+        val unbound = tx(saved) { Learning.append(it, log) }; assertEquals(Assistance.UNKNOWN, AutomaticMethods.visible(unbound).single().performances.single().assistance)
+        assertThrows(IllegalArgumentException::class.java) { Learning.append(saved, log, forSitting = newId()) }
+        val linked = tx(saved) { Learning.append(it, log, forSitting = attempt.id) }; val row = AutomaticMethods.visible(linked).single().performances.single()
+        assertEquals(Assistance.HINT, row.assistance); assertEquals(log.id, row.source!!.hintEventId); assertEquals(.275, Mastery.estimate(linked, split.id)!!.steps.single().weight, 1e-9)
+        val without = tx(linked) { Learning.excludeEvent(it, log.id) }; assertEquals(Assistance.UNKNOWN, AutomaticMethods.visible(without).single().performances.single().assistance)
+        assertEquals(attempt.time, without.methodAttempts.single().time); assertTrue(Mastery.estimate(without, split.id)!!.steps.isEmpty())
+    }
+
+    @Test fun supplementAndExplicitRedoDoNotTurnOneDayIntoMultipleEffectiveOpportunities() {
+        val saved = finish(dispatch(start(work = "我独立完成\n$step")), codec.encodeToString(proposal())); val attempt = saved.methodAttempts.single()
+        val extra = MethodPerformance(other.id, MethodOutcome.UNASSESSED, Assistance.UNKNOWN, evidence = "我还尝试了配方")
+        val plus = tx(saved) { MethodLearning.record(it, attempt.itemId, listOf(extra)) }; assertEquals(1, plus.methodAttempts.size)
+        assertEquals(setOf(other.id,split.id), AutomaticMethods.visible(plus).single().performances.map { it.methodId }.toSet())
+        assertEquals(plus, MethodLearning.record(plus, attempt.itemId, listOf(extra))); assertEquals(plus, IntakeBodies.reuseSaved(plus, attempt.itemId))
+        val redo = tx(plus) { MethodLearning.record(it, attempt.itemId, listOf(MethodPerformance(split.id, MethodOutcome.SUCCESS, evidence = "重新做了一遍")), anotherSitting = true) }
+        assertEquals(2, redo.methodAttempts.size); assertEquals(1, redo.methodAttempts.map { it.sampleKey }.distinct().size); assertEquals(1, Mastery.estimate(redo, split.id)!!.steps.size)
+    }
+
+    @Test fun legacyMasteryVersionReopensWithoutInferringNewEvidence() {
+        val initial = Snapshot(items = listOf(Item(text = body)), knowledgePoints = listOf(split)); val legacy = MethodLearning.record(initial, initial.items.single().id,
+            listOf(MethodPerformance(split.id, MethodOutcome.SUCCESS, evidence = "我完成了这一步"))).copy(masteryVersion = 1)
+        val reopened = RecordCodec.decode(RecordCodec.encode(legacy)); assertEquals(Mastery.VERSION, reopened.masteryVersion)
+        assertEquals(legacy.methodAttempts, reopened.methodAttempts); assertEquals(.6, Mastery.estimate(reopened, split.id)!!.steps.single().weight, 1e-9)
+        assertTrue(reopened.tasks.isEmpty()); assertNull(Mastery.estimate(reopened, split.id)!!.score)
     }
 }

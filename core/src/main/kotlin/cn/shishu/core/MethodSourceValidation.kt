@@ -12,6 +12,12 @@ internal object MethodSourceValidation {
                 (it.methodBodyKey.isEmpty() && it.methodQuestionKey == null || digest.matches(it.methodBodyKey)) } &&
                 receipt.targets.mapNotNull { it.methodQuestionKey }.let { it.distinct().size == it.size }) { "原题身份冲突" }
         }
+        if (s.events.any { it.methodSittingId != null }) {
+            val bindings = s.receipts.flatMap { receipt -> receipt.targets.mapNotNull { target -> receipt.sittingFor(target)?.let { target.itemId to it.id } } +
+                listOfNotNull(receipt.methodSitting?.let { receipt.sourceId to it.id }) }.toSet()
+            require(s.events.all { it.methodSittingId == null || (it.itemId to it.methodSittingId) in bindings && it.analysisId == null &&
+                it.origin in setOf(EvidenceOrigin.SELF_REPORT, EvidenceOrigin.USER_CORRECTION) }) { "提示记录与作答不符" }
+        }
         val checked = mutableSetOf<Pair<String, MethodWorkRef>>()
         for (attempt in s.methodAttempts) {
             for (row in (attempt.performances.asSequence() + attempt.history.asSequence().flatMap { it.before.asSequence() })) {
@@ -26,7 +32,8 @@ internal object MethodSourceValidation {
                     ref.analysisId == dialogue.targets[target.position].analysisId && ref.methodId in methods && ref.sourceVersion in receipt.version..dialogue.inputVersion &&
                     ref.targetVersion in 1..(dialogue.targets[target.position].version ?: 0) &&
                     listOf(ref.sourceDigest, ref.targetDigest, ref.textDigest).all(digest::matches) && ref.offset in 0..60_000 && ref.quote.length in 2..2000 &&
-                    ref.reason.length in 4..1000 && row.basis == AttemptBasis.WORK_SHOWN) { "方法引文来源、位置或版本不合法" }
+                    ref.reason.length in 4..1000 && ref.assistanceQuote.length <= 160 && (ref.hintEventId == null || MethodObservationInput.uuid.matches(ref.hintEventId)) &&
+                    row.basis == AttemptBasis.WORK_SHOWN) { "方法引文来源、位置或版本不合法" }
                 val field = requireNotNull(dialogue.fields.singleOrNull { it.id == ref.fieldId }) { "缺少方法来源字段" }
                 fun agrees(value: ReviewValue): Boolean {
                     val text = if (ref.image == null) {

@@ -19,7 +19,7 @@ object MathPolicy {
 }
 
 object Prompts {
-    const val VERSION = "2026-11-v8"
+    const val VERSION = "2026-12-method-observations"
     private fun read(name: String) = requireNotNull(Prompts::class.java.getResourceAsStream("/prompts/$name.md")) { "提示词资源缺失" }.bufferedReader().use { it.readText() }
     fun automaticAnalysis(methods: Boolean = false): String = read("base") + "\n\n" + read("auto_analysis") + "\n\n" + read("knowledge") +
         if (methods) "\n\n" + read("method_observations") else ""
