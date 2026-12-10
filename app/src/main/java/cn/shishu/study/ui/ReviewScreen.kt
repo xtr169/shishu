@@ -40,7 +40,8 @@ private fun ReviewState.label() = when(this) {
     var selection by remember(id) { mutableStateOf(emptySet<String>()) }
     var editing by remember(id) { mutableStateOf<ReviewField?>(null) }
     var unlocking by remember(id) { mutableStateOf<ReviewField?>(null) }
-    var applying by remember(id) { mutableStateOf<Pair<String, Long>?>(null) }
+    var applying by remember(id) { mutableStateOf<ReviewConfirmation?>(null) }
+    var saving by remember(id) { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var showImages by remember { mutableStateOf(false) }
     val current = backgroundValue(false, s.items, s.links, s.captures, s.preferences.contextEpoch, d) { Dialogues.current(s, d) }
@@ -49,7 +50,8 @@ private fun ReviewState.label() = when(this) {
     val tasks = backgroundValue(emptyList<StudyTask>(), s.tasks, id) { s.tasks.filter { it.dialogueId == id }.sortedByDescending { it.createdAt } }
     val active = tasks.firstOrNull { it.status !in TaskQueue.terminal }
     val raw = backgroundValue<Message?>(null, s.messages, tasks) { s.messages.filter { m -> tasks.any { it.responseId == m.id } }.lastOrNull() }
-    val history = backgroundValue(emptyList<Pair<ReviewApplication, ReviewChange>>(), d.applications) { d.applications.flatMap { a -> a.changes.map { a to it } } }
+    val history = backgroundValue(emptyList<Pair<ReviewApplication, String>>(), d.applications) { d.applications.asReversed().flatMap { app -> app.requestedIds.map { app to it } } }
+    val latest = backgroundValue(emptyMap<String, ReviewResult>(), d.applications) { buildMap { d.applications.forEach { putAll(it.results) } } }
     fun verdict(f: ReviewField, state: ReviewState) { vm.captureAction {
         vm.repo.change { Dialogues.decide(it, id, f.id, state) }; selection = selection + f.id
     } }
@@ -101,13 +103,15 @@ private fun ReviewState.label() = when(this) {
             block("apply") {
                 Text("AI提议 ${d.edits.size} 项 · 待应用选择 ${selection.size} 项", style = MaterialTheme.typography.titleMedium)
                 Text("每项先选认可、有误或不确定，再应用。未选项保持原值；有误/不确定的错因会退出有效证据。", style = MaterialTheme.typography.bodySmall)
-                Button({ applying = newId() to d.revision }, enabled = current && selection.isNotEmpty()) { Text("核对选中范围并应用") }
+                d.applications.lastOrNull()?.let { Text("上次确认：${it.summary()}") }
+                Button({ applying = ReviewConfirmation.freeze(d, selection) }, enabled = current && selection.isNotEmpty()) { Text("核对选中范围并应用") }
             }
             items(rows, key = { it.field.id }, contentType = { it.field.kind }) { row ->
                 val f = row.field
                 SheetCard("${f.problemIndex()?.plus(1)?.let { "本页第${it}处 · " }.orEmpty()}${f.kind.label()}") {
                     Row { Checkbox(f.id in selection, { chosen -> selection = if(chosen) selection + f.id else selection - f.id }, enabled = current)
-                        Text("${f.state.label()} · ${if(f.locked) "已保护，修改前需解锁" else "可继续核对"}", Modifier.padding(top = 12.dp)) }
+                        Text("当前选择：${f.state.label()} · ${if(f.locked) "已保护，修改前需解锁" else "可继续核对"}", Modifier.padding(top = 12.dp)) }
+                    latest[f.id]?.let { result -> Text("上次确认：${result.label()} · ${result.reason}", style = MaterialTheme.typography.bodySmall) }
                     val sourceLabel = when (f.origin) {
                         ReviewOrigin.USER_PROVIDED -> "用户提供"
                         ReviewOrigin.USER_REVIEWED_AI -> "用户核对的AI候选"
@@ -139,10 +143,15 @@ private fun ReviewState.label() = when(this) {
             if(d.edits.isNotEmpty()) block("pending-link") { Button({ tab = "核对项" }) { Text("查看 ${d.edits.size} 项变化并逐项确认") } }
         } else {
             if(history.isEmpty()) block("empty-history") { EmptyState("尚未应用修订", "对话与草稿不会改变长期评估。") }
-            items(history, key = { "${it.first.id}:${it.second.fieldId}" }, contentType = { "review-history" }) { (application, change) ->
-                SheetCard("候选 v${application.revision} · ${application.decisions[change.fieldId]?.label()}") {
-                    Text("${d.fields.find { it.id == change.fieldId }?.kind?.label()} · ${application.origins[change.fieldId]?.let { if(it == ReviewOrigin.USER_PROVIDED) "用户提供" else "用户核对AI候选" }}", style = MaterialTheme.typography.labelMedium)
-                    ReviewValueText(s,change.before); Text("↓"); ReviewValueText(s,change.after); Text(change.reason)
+            items(history, key = { "${it.first.id}:${it.second}" }, contentType = { "review-history" }) { (application, fieldId) ->
+                val result = application.results[fieldId]
+                SheetCard("${d.fields.find { it.id == fieldId }?.kind?.label()} · ${result?.label() ?: "旧记录，无写入明细"}") {
+                    Text("候选 v${application.revision} · 当时选择：${(application.intent[fieldId] ?: application.decisions[fieldId])?.label()}", style = MaterialTheme.typography.labelMedium)
+                    result?.let { Text(it.reason) }
+                    application.changes.find { it.fieldId == fieldId }?.let { change ->
+                        Text(if (application.origins[fieldId] == ReviewOrigin.USER_PROVIDED) "用户提供" else "核对记录")
+                        ReviewValueText(s,change.before); if (change.before != change.after) { Text("↓"); ReviewValueText(s,change.after) }; Text(change.reason)
+                    }
                 }
             }
         }
@@ -150,16 +159,22 @@ private fun ReviewState.label() = when(this) {
     unlocking?.let { f -> Confirm("解锁这项人工确认？", "仅解除此项保护。当前资料仍保留，新的提议仍需你明确应用。", { unlocking = null }) {
         vm.captureAction { vm.repo.change { Dialogues.unlock(it, id, f.id) }; unlocking = null }
     } }
-    applying?.let { (operation, revision) ->
-        val selected = d.fields.filter { it.id in selection }
-        AlertDialog(onDismissRequest = { applying = null }, title = { Text("应用选中的 ${selected.size} 项？") }, text = {
+    applying?.let { request ->
+        val selected = d.fields.filter { it.id in request.fieldIds }
+        AlertDialog(onDismissRequest = { if (!saving) applying = null }, title = { Text("应用选中的 ${selected.size} 项？") }, text = {
             LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Text("只回写以下项目，并撤销不再成立的AI证据、重算知识与复习。未选项不会一并认可。") }
+                item { Text(if (request.revision != d.revision) "候选已变化，请返回重新核对。" else "只确认以下项目；有冲突的关联将保留待处理。确认在本机完成，不发送请求。") }
                 items(selected, key = { it.id }) { f -> Text("${f.problemIndex()?.plus(1)?.let { "本页第${it}处 · " }.orEmpty()}${f.kind.label()}：${f.state.label()}") }
             }
         }, confirmButton = { TextButton({
-            vm.captureAction { vm.repo.change { Dialogues.apply(it, id, operation, revision, selection) }; selection = emptySet(); applying = null; vm.notice.value = "选中修订已应用，评估已按有效证据更新" }
-        }) { Text("确认应用这些项目") } }, dismissButton = { TextButton({ applying = null }) { Text("继续核对") } })
+            if (!saving) {
+                saving = true
+                vm.captureAction { try {
+                    val receipt = vm.repo.applyReview(request)
+                    selection = selection - receipt.decisions.keys; applying = null; vm.notice.value = receipt.summary()
+                } finally { saving = false } }
+            }
+        }, enabled = !saving && current && request.revision == d.revision) { Text("确认应用这些项目") } }, dismissButton = { TextButton({ applying = null }, enabled = !saving) { Text("继续核对") } })
     }
     editing?.let { f -> ReviewEditor(s, d, f, { editing = null }) { value -> vm.captureAction {
         vm.repo.change { Dialogues.edit(it, id, f.id, value) }; selection = selection + f.id; editing = null

@@ -46,6 +46,10 @@ class StudyRepository(val context: Context) {
         check(ready) { "资料正在加载，请稍后" }
         commit(transform(mutable.value))
     } }
+    suspend fun applyReview(request: ReviewConfirmation): ReviewApplication = withContext(Dispatchers.IO) { mutex.withLock {
+        check(ready) { "资料正在加载，请稍后" }
+        request.submit({ mutable.value }, ::commit)
+    } }
     suspend fun readStudentWork(itemId: String) = localReading { IntakeBodies.reuseSaved(it, itemId) }
     suspend fun readTranscriptPreview(dialogueId: String) = localReading { IntakeBodies.refreshPreview(it, dialogueId) }
     private suspend fun localReading(read: (Snapshot) -> Snapshot) = withContext(Dispatchers.IO) { mutex.withLock {
