@@ -90,7 +90,7 @@ object IntakeBodies {
         require(ids.isNotEmpty() && selected.size == ids.size && operation.matches(Regex("[a-f0-9-]{36}"))) { "请选择这次收录中的题" }
         val existing = s.dialogues.single { it.itemId == receipt.sourceId && it.sourceTaskId == receipt.taskId }
         existing.applications.find { it.id == operation }?.let { prior ->
-            require(prior.changes.map { it.fieldId }.toSet() == selected.map { text(existing,it.position).id }.toSet()) { "这次保存标识已用于其他范围" }
+            require(prior.requestedIds == selected.map { text(existing,it.position).id }.toSet()) { "这次保存标识已用于其他范围" }
         }
         if (selected.all { it.body == BodyState.SAVED }) return SavedBodies(s, selected.map { s.item(it.itemId).id })
         require(selected.none { it.body == BodyState.SAVED }) { "请选择尚未保存的正文；已存题不必重复加入" }

@@ -238,7 +238,7 @@ object KnowledgeChanges {
         moved.forEach { require(height(it) <= MAX_DEPTH) { "新增/移动后的后代超过32层，请简化结构" } }
         // Renames follow IDs. Archived labels stay as historical text but never recreate a node.
         val knowledgeByItem=s.knowledgeLinks.groupBy {it.itemId};val methodsByItem=s.methodLinks.groupBy {it.itemId}
-        next = next.copy(items = next.items.map { item ->
+        if (changedIds.isNotEmpty()) next = next.copy(items = next.items.map { item ->
             fun renamed(labels: List<String>, ids: Set<String>) = labels.map { label ->
                 val old = original.values.singleOrNull { it.id in ids && Knowledge.matches(it, label) }
                 old?.let { points[it.id]?.let { p -> if(p.supersededBy.size == 1) points[p.supersededBy.single()]?.name else p.name } } ?: label

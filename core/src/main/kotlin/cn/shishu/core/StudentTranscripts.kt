@@ -85,8 +85,8 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
     }
 
     companion object {
-        fun verified(snapshot: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue, forErrors: Boolean = false): TranscriptBatch? {
-            if (!receipt.transcriptionAllowed || !snapshot.preferences.autoConsent || !snapshot.preferences.autoAnalysis || !forErrors && receipt.images.isEmpty()) return null
+        fun verified(snapshot: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue, forErrors: Boolean = false, textOnly: Boolean = false): TranscriptBatch? {
+            if (!receipt.transcriptionAllowed || !snapshot.preferences.autoConsent || !snapshot.preferences.autoAnalysis || !forErrors && !textOnly && receipt.images.isEmpty()) return null
             val task = snapshot.tasks.singleOrNull { it.id == receipt.taskId && it.id == dialogue.sourceTaskId && it.itemId == receipt.sourceId } ?: return null
             val source = snapshot.items.singleOrNull { it.id == receipt.sourceId } ?: return null
             if (forErrors && (!task.possiblySent || task.intakeDispatchStamp != receipt.dispatchStamp() || receipt.responseDigest.isEmpty())) return null

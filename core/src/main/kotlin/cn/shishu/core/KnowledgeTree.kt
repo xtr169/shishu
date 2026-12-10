@@ -54,13 +54,20 @@ object KnowledgeRestoration {
         val removedKnowledge=current.knowledgeLinks.filter { it.itemId in itemIds && it.knowledgeId in byId && it.userEdited && !it.active }
         val removedMethods=current.methodLinks.filter { it.itemId in itemIds && it.methodId in byId && it.userEdited && !it.active }
         val suppressed=incoming.preferences.suppressedEventIds + current.preferences.suppressedEventIds
-        val s=incoming.copy(items=TranscriptFeedback.restore(incoming,current), knowledgePoints=byId.values.toList(),receipts=incoming.receipts.map { it.copy(directoryAllowed=false, transcriptionAllowed=false) },
+        val localReceipts = current.receipts.associateBy { it.id }
+        val rejected = current.knowledgeProposals.filter { it.state == ProposalState.REJECTED }.associateBy { it.id }
+        val s=incoming.copy(items=TranscriptFeedback.restore(incoming,current), knowledgePoints=byId.values.toList(),receipts=incoming.receipts.map { receipt ->
+            val local = localReceipts[receipt.id]?.takeIf { it.sourceId == receipt.sourceId && it.taskId == receipt.taskId }
+            receipt.copy(directoryAllowed=false, transcriptionAllowed=false, targets = receipt.targets.map { target ->
+                val holds = local?.targets?.find { it.itemId == target.itemId }?.deniedLinks.orEmpty()
+                target.copy(deniedLinks = (holds.keys + target.deniedLinks.keys).associateWith { holds[it].orEmpty() + target.deniedLinks[it].orEmpty() })
+            }) },
             knowledgeLinks=(removedKnowledge+incoming.knowledgeLinks).distinctBy { Triple(it.itemId,it.knowledgeId,it.role) },
             methodLinks=(removedMethods+incoming.methodLinks).distinctBy { it.itemId to it.methodId },
             events=incoming.events.map { if(it.id in suppressed) it.copy(excluded=true) else it },
             memories=incoming.memories.filterNot { it.eventIds.any(suppressed::contains) },
             knowledgeHistory=(incoming.knowledgeHistory+history).distinctBy {it.id},
-            knowledgeProposals=(incoming.knowledgeProposals+proposals).distinctBy {it.id}.map {if(it.state==ProposalState.PENDING)it.copy(state=ProposalState.STALE,result="从备份恢复；请重新提出要求，未自动联网")else it},
+            knowledgeProposals=(incoming.knowledgeProposals+proposals).distinctBy {it.id}.map {rejected[it.id] ?: if(it.state==ProposalState.PENDING)it.copy(state=ProposalState.STALE,result="从备份恢复；请重新提出要求，未自动联网")else it},
             preferences=incoming.preferences.copy(suppressedEventIds=suppressed,contextEpoch=maxOf(time,current.preferences.contextEpoch+1,incoming.preferences.contextEpoch+1),autoAnalysis=false,autoConsent=false),
             tasks=incoming.tasks.map {if(it.status !in TaskQueue.terminal)it.copy(status=TaskStatus.PAUSED,lease="",error="从备份恢复；需明确重新发起，不自动联网")else it})
         return CatalogState.changed(incoming,ErrorEvidence.withdrawInvalid(ErrorFeedback.restore(AutomaticMethods.restore(s,current),current))).also(Validation::snapshot)

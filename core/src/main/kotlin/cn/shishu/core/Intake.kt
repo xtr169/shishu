@@ -8,13 +8,15 @@ import java.util.Locale
 @Serializable enum class BodyState { PENDING, SAVED, SKIPPED }
 @Serializable data class IntakeTarget(val itemId: String, val position: Int, val printedNumber: String? = null,
     val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList(), val nodeVersions: Map<String,Long> = emptyMap(), val linksSettled: Boolean = false,
-    val transcriptChecked: Boolean = false, val methodQuestionKey: String? = null, val methodBodyKey: String = "") {
+    val transcriptChecked: Boolean = false, val methodQuestionKey: String? = null, val methodBodyKey: String = "",
+    val linkBindings: Map<ReviewKind, Map<String, String>> = emptyMap(), val deniedLinks: Map<ReviewKind, Set<String>> = emptyMap()) {
     val label get() = printedNumber?.let { "第${it}题" } ?: "本页第 ${position + 1} 处 · 原题号未识别"
 }
 @Serializable data class IntakeReceipt(val id: String, val sourceId: String, val version: Long, val digest: String,
     val images: List<ImageSource>, val taskId: String? = null, val localReason: String = "", val createdAt: Long = now(),
     val targets: List<IntakeTarget> = emptyList(), val directoryAllowed: Boolean = true, val directoryNote: String = "", val revision: Long = 1,
-    val transcriptionAllowed: Boolean = true, val responseDigest: String = "", val methodSitting: MethodSitting? = null)
+    val transcriptionAllowed: Boolean = true, val responseDigest: String = "", val methodSitting: MethodSitting? = null,
+    val directoryScope: Map<String, Long>? = null)
 
 internal fun IntakeReceipt.dispatchStamp() = transcriptDigest("$id:$sourceId:$taskId:$version:$digest:" + images.joinToString(";") { "${it.mediaId}:${it.effectiveMediaId}:${it.cropVersion}" })
 internal fun IntakeReceipt.workStamp(work: String) = transcriptDigest("${dispatchStamp()}\u0000$work")
@@ -57,10 +59,13 @@ object Intakes {
                 (receipt.responseDigest.isEmpty() || receipt.responseDigest.matches(Regex("[a-f0-9]{64}"))) && receipt.revision >= 1 &&
                 receipt.localReason.length <= 300 && receipt.directoryNote.length <= 1000 && (receipt.taskId == null || tasks[receipt.taskId]?.let { it.kind == TaskKind.ORGANIZE && it.itemId == receipt.sourceId } == true)) { "收录版本或任务无效" }
             require(receipt.images.size <= 100 && receipt.images.all { it.mediaId in media && it.effectiveMediaId in media && it.cropVersion >= 0 }) { "回执图片引用无效" }
+            require(receipt.directoryScope?.let { scope -> scope.size <= KnowledgeChanges.MAX_NODES && scope.all { (id, version) -> id.matches(Regex("[a-f0-9-]{36}")) && version > 0 } } != false)
             require(receipt.targets.size <= 12 && receipt.targets.map { it.position } == receipt.targets.indices.toList() && receipt.targets.all { target ->
                 target.itemId == (if (receipt.targets.size == 1) receipt.sourceId else Dialogues.stable("review-child:${receipt.taskId}:${receipt.sourceId}:${target.position}")) &&
                     (target.printedNumber == null || target.printedNumber.matches(Regex("[0-9]{1,4}"))) && target.uncertainty.length <= 3000 &&
                     target.nodeIds.size <= 40 && target.nodeVersions.keys == target.nodeIds.toSet() && target.nodeVersions.values.all { it >= 1 } && target.nodeIds.all { it.matches(Regex("[a-f0-9-]{36}")) } &&
+                    target.linkBindings.all { (kind, refs) -> kind.isLink && refs.size <= 20 && refs.all { (label,id) -> label.length in 1..60 && id in target.nodeIds } } &&
+                    target.deniedLinks.all { (kind, refs) -> kind.isLink && refs.size <= 2000 && refs.all { it.length in 1..60 } } &&
                     (target.itemId == receipt.sourceId || items[target.itemId]?.let { receipt.sourceId in it.sourceIds } != false)
             }) { "收录目标超出当次资料范围" }
         }

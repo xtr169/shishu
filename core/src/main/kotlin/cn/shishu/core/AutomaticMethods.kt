@@ -52,16 +52,18 @@ object AutomaticMethods {
             .fold(next) { snapshot, receipt -> reconcile(snapshot, receipt.id) }
     }
 
-    internal fun reconcile(s: Snapshot, receiptId: String): Snapshot {
+    internal fun reconcile(s: Snapshot, receiptId: String, existingOnly: Boolean = false): Snapshot {
         val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return s
         val rows = MethodEvidence.rows(s, receipt); if (rows.isEmpty()) return s
         val attempts = s.methodAttempts.associateBy { it.id }.toMutableMap(); var changed = false
         for (target in receipt.targets) {
             val sitting = receipt.sittingFor(target) ?: continue
             val id = sitting.id; val old = attempts[id]; val item = s.items.find { it.id == target.itemId } ?: continue
+            if (existingOnly && old == null) continue
             if (id in s.preferences.suppressedEventIds || old?.excluded == true || old != null && (old.performances.none { it.source != null } ||
                     old.sampleKey != sitting.sampleKey || old.time != sitting.time || old.history.size >= 100)) continue
             val fresh = rows[item.id].orEmpty().filterNot { suppression(id, it.methodId) in s.preferences.suppressedEventIds }
+                .filter { !existingOnly || old?.performances.orEmpty().any { prior -> prior.source?.methodId == it.methodId } }
             if (fresh.isEmpty()) continue
             val performances = if (old?.manualOverride != true) fresh else old.performances.map { prior ->
                 val current = fresh.singleOrNull { it.methodId == prior.source?.methodId }

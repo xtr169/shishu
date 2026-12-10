@@ -20,6 +20,7 @@ class ReviewDialogueTest {
                     confidence = if (low) Confidence.PENDING else Confidence.SUPPORTED, segmentIds = if (image) listOf(segment.id) else emptyList(), problemIndex = 0) })
             var s = Snapshot(items = listOf(item), media = if (image) listOf(media) else emptyList(),
                 links = if (image) listOf(ItemMedia(item.id, media.id, effectiveMediaId = media.id, choice = ImageChoice.WHOLE)) else emptyList())
+            if (image) s = Knowledge.sync(s.copy(items = listOf(item.copy(knowledge = listOf("函数零点"), aiKnowledge = listOf("函数零点")))), item.id)
             s = TaskQueue.enqueue(s, TaskKind.ORGANIZE, item.id)
             val id = s.tasks.single().id
             s = TaskQueue.claim(s, id, "source-lease")
@@ -27,6 +28,7 @@ class ReviewDialogueTest {
             s = TaskQueue.claim(s, id, "apply-lease")
             // Existing evidence scenarios explicitly confirm the synthetic analysis; new low-confidence flows stay pending.
             s = if(!low && !image && !multi) AnalysisPipeline.apply(s,id,"apply-lease",confirmed=true) else TaskResults.finish(s, id, "apply-lease")
+            if (image) s.knowledgeProposals.singleOrNull { it.state == ProposalState.PENDING }?.let { s = KnowledgeActions.accept(s, it.id) }
             return if (s.analyses.isEmpty()) tx(s) { Dialogues.open(it, item.id, taskId = id) }
                 else tx(s) { Dialogues.open(it, item.id, analysisId = s.analyses.single().id) }
         }
@@ -216,8 +218,8 @@ class ReviewDialogueTest {
         assertEquals(TopicState.INSUFFICIENT, Assessments.all(s).single().state)
     }
     @Test fun wholeDismissalCannotBeRevivedThroughAnOldUnappliedDialogue() {
-        var s = fixture(); val errors = s.dialogues.single().fields.filter { it.kind == ReviewKind.ERROR }
-        s = applyFields(s, listOf(field(s, ReviewKind.KNOWLEDGE).id))
+        var s = fixture(image = true); val errors = s.dialogues.single().fields.filter { it.kind == ReviewKind.ERROR }
+        s = applyFields(s, listOf(field(s, ReviewKind.SEGMENT).id)); assertTrue(s.events.isEmpty())
         val d = s.dialogues.single()
         s = tx(s) { AnalysisPipeline.dismiss(it, it.analyses.single().id, "整次归因不成立") }
         s = tx(s) { Dialogues.renew(it, d.id) }

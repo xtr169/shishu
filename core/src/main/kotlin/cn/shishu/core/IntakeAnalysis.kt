@@ -68,16 +68,18 @@ object IntakeDirectory {
         var unresolved = false
         val targets = receipt.targets.map { target ->
             val part = analysis.items[target.position]
+            val bindings = mutableMapOf<ReviewKind, MutableMap<String,String>>()
             val refs = (part.knowledge.map { it to false } + part.methods.map { it to true }).mapNotNull { (label, method) ->
                 fun matches(node: NodeRef) = node.id == label || node.ref == label || node.names.any { normalize(it) == normalize(label) }
                 val matching = nodes.filter(::matches)
                 val hit = matching.singleOrNull { it.active && it.method == method }
-                if (hit != null) hit else if (declared == null && matching.isEmpty() && !label.startsWith('@') && !label.matches(Regex("[a-f0-9-]{36}"))) {
+                val resolved = if (hit != null) hit else if (declared == null && matching.isEmpty() && !label.startsWith('@') && !label.matches(Regex("[a-f0-9-]{36}"))) {
                     val add = KnowledgeChange(KnowledgeOperation.ADD, "资料正文中的明确标签", sources, localId = "@label${changes.size}", node = NodeDraft(label, if (method) KnowledgeType.CANDIDATE else KnowledgeType.CONCEPT))
                     changes += add; addition(add); nodes.last()
                 } else { unresolved = true; null }
+                resolved?.also { bindings.getOrPut(if (method) ReviewKind.METHODS else ReviewKind.KNOWLEDGE) { mutableMapOf() }[label] = it.id }
             }.distinctBy { it.id }
-            target.copy(nodeIds = refs.map { it.id }, nodeVersions = refs.associate { it.id to it.revision })
+            target.copy(nodeIds = refs.map { it.id }, nodeVersions = refs.associate { it.id to it.revision }, linkBindings = bindings)
         }
         changes.indices.forEach { index ->
             val change = changes[index]
@@ -95,7 +97,7 @@ object IntakeDirectory {
             if (changes.none { it.operation == KnowledgeOperation.LINK && it.ref == ref && it.itemId == receipt.sourceId })
                 changes += KnowledgeChange(KnowledgeOperation.LINK, "该题明确涉及", sources, ref = ref, itemId = receipt.sourceId)
         }
-        var next = Intakes.put(s, receipt.copy(targets = targets, directoryNote = if (unresolved) "部分关联缺少唯一节点依据，没有猜测" else ""))
+        var next = Intakes.put(s, receipt.copy(targets = targets, directoryScope = allowed.associate { it.id to it.revision }, directoryNote = if (unresolved) "部分关联缺少唯一节点依据，没有猜测" else ""))
         if (changes.isNotEmpty()) {
             val reply = declared?.copy(changes = changes) ?: KnowledgeReply(changes, confidence = analysis.confidence)
             next = KnowledgeChanges.receive(next, task, reply)
@@ -117,6 +119,7 @@ object IntakeDirectory {
     internal fun apply(s: Snapshot, proposal: KnowledgeProposal, confirmed: Boolean): Snapshot {
         val receipt = s.receipts.singleOrNull { proposal.taskId != null && it.taskId == proposal.taskId } ?: return KnowledgeChanges.apply(s, proposal.id, confirmed)
         require(proposal.state==ProposalState.PENDING && receipt.directoryAllowed) { "旧目录决定不可再应用" }
+        require(!ReviewLinks.denied(s, receipt, proposal)) { "这道题已明确否定本次关联，整批未写入" }
         val impact = KnowledgeChanges.preview(s, proposal)
         if (waiting(s, proposal)) {
             require(confirmed)
@@ -138,9 +141,13 @@ object IntakeDirectory {
     fun continueLocal(s: Snapshot, receiptId: String): Snapshot {
         val receipt = s.receipts.single { it.id == receiptId }; var next = s
         if (!receipt.directoryAllowed || !s.preferences.autoAnalysis || !s.preferences.autoConsent || s.item(receipt.sourceId).currentIntakeId != receipt.id) return s
+        val dialogue = s.dialogues.singleOrNull { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId } ?: return s
         val primary = s.knowledgeProposals.find { it.id == Dialogues.stable("knowledge-proposal:${receipt.taskId}") }
         if (primary != null && primary.state != ProposalState.APPLIED) {
             if (primary.state != ProposalState.PENDING || !KnowledgeChanges.current(s, primary) || waiting(s, primary)) return s
+            if (ReviewLinks.denied(s, receipt, primary)) return KnowledgeChanges.reject(s, primary.id)
+            if (primary.reply.changes.any { change -> change.operation == KnowledgeOperation.LINK && receipt.targets.any { target -> target.itemId == change.itemId &&
+                    listOf(ReviewKind.KNOWLEDGE, ReviewKind.METHODS).any { ReviewLinks.managed(dialogue, target.position, it) } } }) return s
             val preview = KnowledgeChanges.preview(s, primary)
             if (primary.agreedImpact != null && primary.agreedImpact != preview.signature()) return s.copy(knowledgeProposals = s.knowledgeProposals.map {
                 if (it == primary) it.copy(agreedImpact = null, result = "影响范围已变，请重新决定") else it })
@@ -154,7 +161,8 @@ object IntakeDirectory {
             if (next.knowledgeProposals.any { it.id == id }) continue
             val bound = next.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }.targets[target.position]
             if (bound.version != item.inputVersion || bound.digest != TaskQueue.digest(next, item.id) || Captures.blocked(next, item.id)) continue
-            val missing = target.nodeIds.filter { nodeId -> next.knowledgePoints.any { it.id == nodeId && it.active && it.revision == target.nodeVersions[nodeId] } &&
+            val missing = target.nodeIds.filter { nodeId -> next.knowledgePoints.any { it.id == nodeId && it.active && it.revision == target.nodeVersions[nodeId] &&
+                !target.denies(it) && !ReviewLinks.managed(dialogue, target.position, it.reviewKind) } &&
                 next.knowledgeLinks.none { it.itemId == item.id && it.knowledgeId == nodeId && it.role == LinkRole.INVOLVED && it.active } && next.methodLinks.none { it.itemId == item.id && it.methodId == nodeId && it.active } }
             finished += target.itemId
             if (missing.isEmpty()) continue
