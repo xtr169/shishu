@@ -71,7 +71,7 @@ object IntakeDirectory {
             val bindings = mutableMapOf<ReviewKind, MutableMap<String,String>>()
             val refs = (part.knowledge.map { it to false } + part.methods.map { it to true }).mapNotNull { (label, method) ->
                 fun matches(node: NodeRef) = node.id == label || node.ref == label || node.names.any { normalize(it) == normalize(label) }
-                val matching = nodes.filter(::matches)
+                val matching = nodes.filter { it.id == label || it.ref == label }.ifEmpty { nodes.filter(::matches) }
                 val hit = matching.singleOrNull { it.active && it.method == method }
                 val resolved = if (hit != null) hit else if (declared == null && matching.isEmpty() && !label.startsWith('@') && !label.matches(Regex("[a-f0-9-]{36}"))) {
                     val add = KnowledgeChange(KnowledgeOperation.ADD, "资料正文中的明确标签", sources, localId = "@label${changes.size}", node = NodeDraft(label, if (method) KnowledgeType.CANDIDATE else KnowledgeType.CONCEPT))
@@ -123,7 +123,7 @@ object IntakeDirectory {
         val impact = KnowledgeChanges.preview(s, proposal)
         if (waiting(s, proposal)) {
             require(confirmed)
-            return s.copy(knowledgeProposals = s.knowledgeProposals.map { if (it.id == proposal.id) it.copy(agreedImpact = impact.signature(), result = "已同意，待相应题保存；尚未更改目录") else it })
+            return s.copy(knowledgeProposals = s.knowledgeProposals.map { if (it.id == proposal.id) it.copy(agreedImpact = impact.signature(), reviewDeferred = false, awaitsBodyOnly = false, result = "已同意，待相应题保存；尚未更改目录") else it })
         }
         return rebind(s, KnowledgeChanges.apply(s, proposal.id, confirmed), receipt)
     }
@@ -146,8 +146,8 @@ object IntakeDirectory {
         if (primary != null && primary.state != ProposalState.APPLIED) {
             if (primary.state != ProposalState.PENDING || !KnowledgeChanges.current(s, primary) || waiting(s, primary)) return s
             if (ReviewLinks.denied(s, receipt, primary)) return KnowledgeChanges.reject(s, primary.id)
-            if (primary.reply.changes.any { change -> change.operation == KnowledgeOperation.LINK && receipt.targets.any { target -> target.itemId == change.itemId &&
-                    listOf(ReviewKind.KNOWLEDGE, ReviewKind.METHODS).any { ReviewLinks.managed(dialogue, target.position, it) } } }) return s
+            if (primary.reviewDeferred) return s
+            if (primary.agreedImpact == null && ReviewLinks.managesProposal(s, receipt, dialogue, primary)) return ReviewLinks.requireDirectoryDecision(s, receipt, dialogue)
             val preview = KnowledgeChanges.preview(s, primary)
             if (primary.agreedImpact != null && primary.agreedImpact != preview.signature()) return s.copy(knowledgeProposals = s.knowledgeProposals.map {
                 if (it == primary) it.copy(agreedImpact = null, result = "影响范围已变，请重新决定") else it })

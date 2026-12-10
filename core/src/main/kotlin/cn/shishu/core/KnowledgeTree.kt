@@ -67,7 +67,8 @@ object KnowledgeRestoration {
             events=incoming.events.map { if(it.id in suppressed) it.copy(excluded=true) else it },
             memories=incoming.memories.filterNot { it.eventIds.any(suppressed::contains) },
             knowledgeHistory=(incoming.knowledgeHistory+history).distinctBy {it.id},
-            knowledgeProposals=(incoming.knowledgeProposals+proposals).distinctBy {it.id}.map {rejected[it.id] ?: if(it.state==ProposalState.PENDING)it.copy(state=ProposalState.STALE,result="从备份恢复；请重新提出要求，未自动联网")else it},
+            knowledgeProposals=(incoming.knowledgeProposals+proposals).distinctBy {it.id}.map { proposal -> rejected[proposal.id]?.let { proposal.copy(state=ProposalState.REJECTED,result=it.result,decidedAt=it.decidedAt) }
+                ?: if(proposal.state==ProposalState.PENDING)proposal.copy(state=ProposalState.STALE,result="从备份恢复；请重新提出要求，未自动联网")else proposal},
             preferences=incoming.preferences.copy(suppressedEventIds=suppressed,contextEpoch=maxOf(time,current.preferences.contextEpoch+1,incoming.preferences.contextEpoch+1),autoAnalysis=false,autoConsent=false),
             tasks=incoming.tasks.map {if(it.status !in TaskQueue.terminal)it.copy(status=TaskStatus.PAUSED,lease="",error="从备份恢复；需明确重新发起，不自动联网")else it})
         return CatalogState.changed(incoming,ErrorEvidence.withdrawInvalid(ErrorFeedback.restore(AutomaticMethods.restore(s,current),current))).also(Validation::snapshot)

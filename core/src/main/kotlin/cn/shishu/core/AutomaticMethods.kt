@@ -52,11 +52,16 @@ object AutomaticMethods {
             .fold(next) { snapshot, receipt -> reconcile(snapshot, receipt.id) }
     }
 
-    internal fun reconcile(s: Snapshot, receiptId: String, existingOnly: Boolean = false): Snapshot {
+    internal fun reconcile(s: Snapshot, receiptId: String, onlyExistingFor: Set<String>? = null): Snapshot {
         val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return s
         val rows = MethodEvidence.rows(s, receipt); if (rows.isEmpty()) return s
+        val dialogue = s.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }
+        val reviewedIds = dialogue.applications.flatMap { app -> app.results.filterValues { it.disposition == ReviewDisposition.WRITTEN }.keys }.toSet()
+        val reviewed = dialogue.fields.filter { it.id in reviewedIds && (it.kind.isLink || it.kind in setOf(ReviewKind.TEXT, ReviewKind.TITLE, ReviewKind.WORK, ReviewKind.SEGMENT)) }.mapNotNull { it.problemIndex() }.toSet()
         val attempts = s.methodAttempts.associateBy { it.id }.toMutableMap(); var changed = false
         for (target in receipt.targets) {
+            if (onlyExistingFor != null && target.itemId !in onlyExistingFor) continue
+            val existingOnly = onlyExistingFor != null || target.position in reviewed
             val sitting = receipt.sittingFor(target) ?: continue
             val id = sitting.id; val old = attempts[id]; val item = s.items.find { it.id == target.itemId } ?: continue
             if (existingOnly && old == null) continue

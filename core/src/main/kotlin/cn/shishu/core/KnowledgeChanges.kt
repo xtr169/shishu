@@ -25,8 +25,9 @@ import kotlinx.serialization.encodeToString
     val createdAt: Long = now(), val decidedAt: Long? = null, val result: String = "等待预览与确认", val previousId: String? = null,
     val agreedImpact: String? = null, val awaitsBodyOnly: Boolean = false,
     val cleanupIds: List<String> = emptyList(), // Program-owned local cleanup scope, never accepted from a model reply.
+    val reviewDeferred: Boolean = false,
 )
-val KnowledgeProposal.needsDecision get() = state == ProposalState.PENDING && agreedImpact == null && !awaitsBodyOnly
+val KnowledgeProposal.needsDecision get() = state == ProposalState.PENDING && (reviewDeferred || agreedImpact == null && !awaitsBodyOnly)
 @Serializable data class KnowledgeRevision(
     val id: String = newId(), val proposalId: String, val time: Long = now(), val revision: Long,
     val before: List<KnowledgePoint>, val after: List<KnowledgePoint>, val itemCount: Int, val attemptCount: Int,
@@ -110,7 +111,7 @@ object KnowledgeChanges {
             if (old.id == p.previousId && old.state == ProposalState.PENDING) old.copy(state = ProposalState.REJECTED, result = "已有后续修订提案，未应用本版", decidedAt = now()) else old
         } + p)
     }
-    fun preview(s: Snapshot, p: KnowledgeProposal): KnowledgeImpact {
+    fun preview(s: Snapshot, p: KnowledgeProposal, preserveActive: Boolean = false): KnowledgeImpact {
         validateReply(p.reply)
         require(current(s, p)) { "提案来源或目录版本已改变，请重新整理" }
         if(p.cleanupIds.isNotEmpty()) {
@@ -158,6 +159,8 @@ object KnowledgeChanges {
                 if(point.type == KnowledgeType.CANDIDATE) safe = false
                 if (target != null && target.body != BodyState.SAVED) return@forEach
                 val isMethod = point.type in setOf(KnowledgeType.METHOD,KnowledgeType.METHOD_GROUP,KnowledgeType.CANDIDATE)
+                if (preserveActive && (if (isMethod) next.methodLinks.any { it.itemId == c.itemId && it.methodId == id && it.active }
+                        else next.knowledgeLinks.any { it.itemId == c.itemId && it.knowledgeId == id && it.role == LinkRole.INVOLVED && it.active })) return@forEach
                 next = next.copy(items=next.items.map { item -> if(item.id != c.itemId) item else {
                     val labels = ((if(isMethod) item.methods else item.knowledge) + point.name).distinct()
                     require(labels.size <= 20) { "资料关联标签超过20项，请缩小本次关联范围" }
@@ -238,7 +241,7 @@ object KnowledgeChanges {
         moved.forEach { require(height(it) <= MAX_DEPTH) { "新增/移动后的后代超过32层，请简化结构" } }
         // Renames follow IDs. Archived labels stay as historical text but never recreate a node.
         val knowledgeByItem=s.knowledgeLinks.groupBy {it.itemId};val methodsByItem=s.methodLinks.groupBy {it.itemId}
-        if (changedIds.isNotEmpty()) next = next.copy(items = next.items.map { item ->
+        if (!preserveActive || changedIds.isNotEmpty()) next = next.copy(items = next.items.map { item ->
             fun renamed(labels: List<String>, ids: Set<String>) = labels.map { label ->
                 val old = original.values.singleOrNull { it.id in ids && Knowledge.matches(it, label) }
                 old?.let { points[it.id]?.let { p -> if(p.supersededBy.size == 1) points[p.supersededBy.single()]?.name else p.name } } ?: label
@@ -272,12 +275,13 @@ object KnowledgeChanges {
         MethodCatalog.validate(next)
         return next
     }
-    fun apply(s: Snapshot, id: String, userConfirmed: Boolean = false): Snapshot {
+    fun apply(s: Snapshot, id: String, userConfirmed: Boolean = false, preserveActive: Boolean = false): Snapshot {
         val p = s.knowledgeProposals.first { it.id == id }
         if(p.state == ProposalState.APPLIED) return s
         require(p.state == ProposalState.PENDING) { "此提案已拒绝或失效" }
         require(!IntakeDirectory.waiting(s, p)) { "待相应题保存，整批目录尚未写入" }
-        val impact = preview(s, p)
+        s.receipts.singleOrNull { p.taskId != null && it.taskId == p.taskId }?.let { require(it.directoryAllowed && !ReviewLinks.denied(s, it, p)) { "当次目录权限已撤回或关联已明确否定" } }
+        val impact = preview(s, p, preserveActive)
         require(userConfirmed || impact.safe && (p.automatic && s.preferences.autoAnalysis && s.preferences.autoConsent ||
             !p.automatic && s.tasks.any { it.id == p.taskId && it.kind == TaskKind.ORGANIZE })) { "此变更须预览整批影响并由用户确认" }
         val changedIds = impact.after.map { it.id }.toSet()

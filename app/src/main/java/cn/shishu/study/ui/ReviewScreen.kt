@@ -119,10 +119,10 @@ private fun ReviewState.label() = when(this) {
                         ReviewOrigin.AI_CANDIDATE -> "AI候选，尚非人工事实"
                     }
                     Text("来源：$sourceLabel", style = MaterialTheme.typography.labelSmall)
-                    if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,f.value) else if(f.kind==ReviewKind.METHODS) Text(f.value.labels.joinToString("、") { MethodCatalog.resolve(s.knowledgePoints,it)?.name ?: it }.ifBlank { "（空）" }) else MathText(row.before)
+                    if(f.kind in setOf(ReviewKind.METHOD_ATTEMPT, ReviewKind.METHODS, ReviewKind.KNOWLEDGE)) ReviewValueText(s,f.value) else MathText(row.before)
                     row.edit?.let { edit ->
                         HorizontalDivider(); Text("待应用：旧值 ↑ → 新值 ↓", color = MaterialTheme.colorScheme.primary)
-                        if(f.kind==ReviewKind.METHOD_ATTEMPT) MethodReviewText(s,edit.change.after) else if(f.kind==ReviewKind.METHODS) Text(edit.change.after.labels.joinToString("、") { MethodCatalog.resolve(s.knowledgePoints,it)?.name ?: it }) else MathText(row.after.orEmpty()); Text(edit.change.reason, style = MaterialTheme.typography.bodySmall)
+                        if(f.kind in setOf(ReviewKind.METHOD_ATTEMPT, ReviewKind.METHODS, ReviewKind.KNOWLEDGE)) ReviewValueText(s,edit.change.after) else MathText(row.after.orEmpty()); Text(edit.change.reason, style = MaterialTheme.typography.bodySmall)
                         if (f.locked && edit.change.after != f.value) Text("与人工确认内容冲突：请先明确解锁，再核对新值。", color = MaterialTheme.colorScheme.error)
                         TextButton({ vm.captureAction { vm.repo.change { Dialogues.discardEdit(it, id, f.id) } } }, enabled = current) { Text("丢弃这条提议") }
                     }
@@ -234,7 +234,7 @@ private fun ReviewState.label() = when(this) {
 }
 @Composable private fun ReviewValueText(s:Snapshot,value:ReviewValue) {
     if(value.performances.isNotEmpty()) MethodReviewText(s,value)
-    else if(value.labels.isNotEmpty()) Text(value.labels.joinToString("、") { MethodCatalog.resolve(s.knowledgePoints,it)?.name ?: it })
+    else if(value.labels.isNotEmpty()) Text(value.labels.joinToString("、") { label -> s.knowledgePoints.find { it.id == label }?.let { "${it.name}（${it.id.take(8)}）" } ?: label })
     else MathText(value.readable())
 }
 @Composable private fun MethodReviewText(s:Snapshot,value:ReviewValue) {

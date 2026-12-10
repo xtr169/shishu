@@ -2,6 +2,8 @@ package cn.shishu.core
 
 import kotlinx.serialization.Serializable
 
+internal val reviewOperationId = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
+
 @Serializable enum class ReviewKind { TITLE, TEXT, WORK, ANNOTATION, KNOWLEDGE, SEGMENT, ERROR, METHODS, METHOD_ATTEMPT }
 @Serializable enum class ReviewState { PENDING, CORRECT, REJECTED, UNSURE }
 @Serializable enum class ReviewOrigin { AI_CANDIDATE, USER_PROVIDED, USER_REVIEWED_AI, EXISTING }

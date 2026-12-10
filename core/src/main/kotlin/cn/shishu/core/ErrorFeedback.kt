@@ -79,9 +79,14 @@ object ErrorFeedback {
             val fields = saved.fields.map { field -> if (field.id !in protected) field else prior.fields.single { it.id == field.id }.copy(
                 evidenceAllowed = false, legacyActive = false) }
             val history = prior.applications.mapNotNull { app ->
-                val changes = app.changes.filter { it.fieldId in protected }; if (changes.isEmpty()) null else app.copy(changes = changes,
-                    intent = app.intent.filterKeys(protected::contains), results = app.results.filterKeys(protected::contains),
-                    origins = app.origins.filterKeys(protected::contains), decisions = app.decisions.filterKeys(protected::contains))
+                val changes = app.changes.filter { it.fieldId in protected }
+                if (changes.isEmpty()) null else if (changes.size == app.changes.size) app else {
+                    val intent = app.intent.ifEmpty { app.decisions }
+                    app.copy(changes = changes, intent = intent, results = intent.mapValues { (id, _) ->
+                        if (id in protected && id in app.decisions) app.results[id] ?: ReviewResult(ReviewDisposition.RECORDED, "保留本机人工错因记录，无旧版写入明细")
+                        else ReviewResult(ReviewDisposition.BLOCKED, "恢复时仅保留明确保护的错因；未重做此项")
+                    }, origins = app.origins.filterKeys(protected::contains), decisions = app.decisions.filterKeys(protected::contains))
+                }
             }
             val known = saved.applications.map { it.id }.toSet()
             saved.copy(fields = fields, applications = saved.applications + history.filterNot { it.id in known }, revision = maxOf(saved.revision, prior.revision),
