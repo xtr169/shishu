@@ -22,8 +22,13 @@ import kotlinx.serialization.Serializable
     val inputVersion: Long, val inputDigest: String, val revision: Long, val images: List<ImageSource>,
     val message: String, val changes: List<ReviewChange>, val unresolved: List<String>)
 @Serializable data class ReviewEdit(val change: ReviewChange, val userProvided: Boolean = false, val taskId: String? = null)
+@Serializable enum class ReviewDisposition { WRITTEN, UNCHANGED, RECORDED, BLOCKED }
+@Serializable data class ReviewResult(val disposition: ReviewDisposition, val reason: String)
 @Serializable data class ReviewApplication(val id: String, val time: Long = now(), val revision: Long,
-    val changes: List<ReviewChange>, val decisions: Map<String, ReviewState>, val origins: Map<String, ReviewOrigin>)
+    val changes: List<ReviewChange>, val decisions: Map<String, ReviewState>, val origins: Map<String, ReviewOrigin>,
+    val intent: Map<String, ReviewState> = emptyMap(), val results: Map<String, ReviewResult> = emptyMap()) {
+    val requestedIds get() = intent.keys.ifEmpty { decisions.keys }
+}
 @Serializable data class ReviewTarget(val problem: Int, val itemId: String, val analysisId: String,
     val version: Long? = null, val digest: String = "")
 @Serializable data class ReviewDialogue(

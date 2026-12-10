@@ -46,7 +46,8 @@ class ReviewValidationTest {
         val c = ReviewChange(error.id, error.value, error.value.copy(error = error.value.error!!.copy(segmentIds = listOf(newId()))), "未知引用")
         assertThrows(Exception::class.java) { Dialogues.checkReply(s, s.tasks.last(), r.copy(changes = listOf(c))) }
         val field = field(s, ReviewKind.KNOWLEDGE)
-        listOf(ReviewValue(text = "混入非法字段", labels = listOf("函数零点")), ReviewValue(labels = List(21) { "知识$it" }), ReviewValue(labels = listOf("重复", "重复"))).forEach {
+        Dialogues.validateValue(s.dialogues.single(), field, ReviewValue(labels = listOf("重复", "重复")))
+        listOf(ReviewValue(text = "混入非法字段", labels = listOf("函数零点")), ReviewValue(labels = List(21) { "知识$it" }), ReviewValue(labels = List(21) { "重复" }), ReviewValue(labels = listOf(" "))).forEach {
             assertThrows(Exception::class.java) { Dialogues.validateValue(s.dialogues.single(), field, it) }
         }
     }

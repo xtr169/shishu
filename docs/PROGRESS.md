@@ -393,3 +393,7 @@ navigation-fix.log的223项/Android编译通过；navigation-identity-final.log�
 - 收尾：学生可在同次学习记录中明示用过提示；撤回后重新按原文判断，不从「没点提示」推断独立。补录与重新作答分开，按行保护人工接管，保留学生原稿。用合成记录验过旧回放版本迁移，不从旧档补造观察。
 - 最终离线运行 `:core:test :app:compileDebugKotlin :app:testDebugUnitTest`：45 套、343 项核心测试全部通过（本项 19 项；零失败／错误／跳过），Android Debug Kotlin 编译成功；应用单测任务为 `NO-SOURCE`。运行 `tools/check_{background,capture,dialogue,knowledge,mastery}_architecture.py` 五项架构检查以及 `tools/check_privacy.py`，均通过。
 - 验收与限制见 `docs/iteration12/03-mastery.md`。未做真机、ART、触控、实拍或真实模型验收；未打包、创建标签、推送或发布。下一步由宿主独立验收并快进同步，本项不启动 04 或 09。
+
+## 迭代 12 · 04 逐项核对与关联
+
+- 分开保存请求范围与落定决定；旧回执不补造结果。同一操作标识只接受原修订号与范围。离线运行 `:core:test --tests '*I12AutoMethodPerformanceTest' --tests '*ReviewValidationTest'`：首次发现旧断言将重复标签当作无效；改为按集合核对，仍拒绝超限、空名称、跨类型和伪造引用，复跑通过。同次方法的原结果重放保留，另断言其他修订号被拒。下一步接入真实关联裁决、按钮和持久回执。

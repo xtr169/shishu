@@ -228,7 +228,9 @@ class I12AutoMethodPerformanceTest {
         assertThrows(IllegalArgumentException::class.java) { Dialogues.edit(opened, d.id, field.id, field.value.copy(performances = listOf(observed.copy(source = ref.copy(quote = "伪引文"))))) }
         val marked = Dialogues.decide(opened, d.id, field.id, ReviewState.CORRECT); val operation = newId()
         val corrected = tx(marked) { Dialogues.apply(it, d.id, operation, it.dialogues.last().revision, setOf(field.id)) }
-        assertEquals(corrected, Dialogues.apply(corrected, d.id, operation, d.revision, setOf(field.id))); assertEquals(saved.items, corrected.items); assertEquals(saved.analyses, corrected.analyses)
+        assertEquals(corrected, Dialogues.apply(corrected, d.id, operation, marked.dialogues.last().revision, setOf(field.id)))
+        assertThrows(IllegalArgumentException::class.java) { Dialogues.apply(corrected, d.id, operation, d.revision, setOf(field.id)) }
+        assertEquals(saved.items, corrected.items); assertEquals(saved.analyses, corrected.analyses)
         assertEquals(1, corrected.methodAttempts.size); assertEquals(attempt.time, corrected.methodAttempts.single().time); assertEquals(1.0, Mastery.estimate(corrected, split.id)!!.steps.single().weight, 1e-9)
         assertEquals(saved.tasks.size, corrected.tasks.size)
         val off = tx(corrected) { it.copy(preferences = it.preferences.copy(autoMethodEvidence = false)) }; assertTrue(AutomaticMethods.visible(off).isEmpty())

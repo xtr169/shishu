@@ -4,7 +4,7 @@ package cn.shishu.core
 fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long, fieldIds: Set<String>): Snapshot {
     val existing = get(s, id)
     existing.applications.find { it.id == operationId }?.let { prior ->
-        require(prior.decisions.keys == fieldIds) { "这次应用标识已用于其他范围" }; return s
+        require(prior.revision == revision && prior.requestedIds == fieldIds) { "这次应用标识已用于其他版本或范围" }; return s
     }
     return applyDecisions(s, checked(s, id), operationId, revision, fieldIds)
 }

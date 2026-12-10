@@ -80,6 +80,7 @@ object ErrorFeedback {
                 evidenceAllowed = false, legacyActive = false) }
             val history = prior.applications.mapNotNull { app ->
                 val changes = app.changes.filter { it.fieldId in protected }; if (changes.isEmpty()) null else app.copy(changes = changes,
+                    intent = app.intent.filterKeys(protected::contains), results = app.results.filterKeys(protected::contains),
                     origins = app.origins.filterKeys(protected::contains), decisions = app.decisions.filterKeys(protected::contains))
             }
             val known = saved.applications.map { it.id }.toSet()

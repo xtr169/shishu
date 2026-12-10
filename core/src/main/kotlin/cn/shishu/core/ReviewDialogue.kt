@@ -92,7 +92,7 @@ object Dialogues {
                     val id = stable("review:$sourceTask:$itemId:$i:${kind.name.lowercase()}")
                     add(if (single) item.transcriptField(kind, id, i) else ReviewField(id, kind, i, ReviewValue()))
                 }
-                field(ReviewKind.METHODS, i, "$i:methods", ReviewValue(labels = if(single) item.methods else part.methods))
+                field(ReviewKind.METHODS, i, "$i:methods", ReviewValue(labels = if(single && item.methods.isNotEmpty()) item.methods else part.methods))
                 field(ReviewKind.KNOWLEDGE, i, "$i:knowledge", ReviewValue(labels = if (single && item.knowledge.isNotEmpty()) item.knowledge else part.knowledge), single && (item.knowledge - item.aiKnowledge.toSet()).isNotEmpty())
             }
             reviewable(s, itemId, sourceTask).forEach { attempt ->
@@ -219,7 +219,7 @@ object Dialogues {
                 val limit = when(field.kind) { ReviewKind.TITLE -> 300; ReviewKind.ANNOTATION -> 30000; else -> 60000 }
                 require(v.copy(text = "") == blank && v.text.length <= limit) { "文字字段类型或长度非法" }
             }
-            ReviewKind.KNOWLEDGE, ReviewKind.METHODS -> require(v.copy(labels = emptyList()) == blank && v.labels.size <= 20 && v.labels.distinct().size == v.labels.size && v.labels.all { it.length in 1..60 && it.isNotBlank() }) { "知识关联类型、数量或名称非法" }
+            ReviewKind.KNOWLEDGE, ReviewKind.METHODS -> require(v.copy(labels = emptyList()) == blank && v.labels.size <= 20 && v.labels.all { it.length in 1..60 && it.isNotBlank() }) { "知识关联类型、数量或名称非法" }
             ReviewKind.METHOD_ATTEMPT -> {
                 require(v.copy(performances = emptyList()) == blank && v.performances.size in 1..12 && v.performances.size == field.value.performances.size &&
                     v.performances.map { it.methodId }.distinct().size == v.performances.size && v.performances.withIndex().all { (i,p) ->
@@ -261,9 +261,12 @@ object Dialogues {
         d.edits.forEach { e -> val f = d.fields.first { it.id == e.change.fieldId }; require(e.change.before == f.value && e.change.reason.length in 1..2000); validateValue(d, f, e.change.after) }
         require(d.fields.mapNotNull { it.eventId }.distinct().size == d.fields.count { it.eventId != null }) { "错因事件ID重复" }
         d.applications.forEach { a ->
-            require(a.id.matches(Regex("[a-f0-9-]{36}")) && a.revision in 1..d.revision && a.changes.size in 1..100 &&
+            require(a.id.matches(Regex("[a-f0-9-]{36}")) && a.revision in 1..d.revision && a.requestedIds.size in 1..100 &&
                 a.changes.map { it.fieldId }.distinct().size == a.changes.size && a.decisions.keys == a.changes.map { it.fieldId }.toSet() &&
                 a.origins.keys == a.decisions.keys && a.decisions.values.none { it == ReviewState.PENDING }) { "应用历史结构非法" }
+            require(a.intent.keys == a.results.keys && (a.intent.isEmpty() || a.intent.all { (id, state) ->
+                d.fields.any { it.id == id } && state != ReviewState.PENDING && a.results.getValue(id).reason.length in 1..500
+            } && a.decisions == a.intent.filterKeys { a.results.getValue(it).disposition != ReviewDisposition.BLOCKED })) { "确认范围与实际处理结果不一致" }
             a.changes.forEach { c -> val field = d.fields.first { it.id == c.fieldId }
                 val historical = if (field.kind == ReviewKind.METHOD_ATTEMPT) field.copy(value = c.before) else field
                 validateValue(d, historical, c.before); validateValue(d, historical, c.after) }
