@@ -118,8 +118,9 @@ object TaskQueue {
     }
     fun owns(s: Snapshot, taskId: String, lease: String): Boolean = s.tasks.any { it.id == taskId && it.lease == lease &&
         it.status == TaskStatus.RUNNING && !Captures.blocked(s, it.itemId) && validInput(s, it) && (!it.automatic || s.preferences.autoAnalysis && s.preferences.autoConsent) }
-    fun claim(s: Snapshot, id: String, lease: String, time: Long = now()): Snapshot {
+    fun claim(s: Snapshot, id: String, lease: String, time: Long = now(), expectedGeneration: Int? = null, expectedStage: TaskStage? = null): Snapshot {
         val t = s.tasks.firstOrNull { it.id == id } ?: return s
+        if (expectedGeneration != null && t.generation != expectedGeneration || expectedStage != null && t.stage != expectedStage) return s
         if (t.status == TaskStatus.WAITING_NETWORK || t.automatic && (!s.preferences.autoConsent || !s.preferences.autoAnalysis) || Captures.blocked(s, t.itemId) || t.status !in runnable || t.nextAttemptAt > time || !validInput(s, t)) return s
         val network = t.stage in setOf(TaskStage.REQUEST, TaskStage.CHECK)
         if (network && t.attempts >= t.maxAttempts) return update(s, t.copy(status = TaskStatus.FAILED, error = "已到重试上限，请手动确认后重试"))
@@ -168,7 +169,7 @@ object TaskQueue {
     }
     fun fail(s: Snapshot, id: String, lease: String, error: String, retryable: Boolean, time: Long = now()): Snapshot {
         if (!owns(s, id, lease)) return s
-        val t = s.tasks.first { it.id == id }; val retry = retryable && !t.possiblySent && !t.manualRetry && !error.contains("超时") && t.attempts < t.maxAttempts
+        val t = s.tasks.first { it.id == id }; val retry = retryable && !t.possiblySent && !t.manualRetry && !error.contains("超时") && t.attempts < t.maxAttempts && s.receipts.none { it.taskId == id }
         return update(s, t.copy(status = if (retry) TaskStatus.INTERRUPTED else TaskStatus.FAILED, error = error.take(2000), lease = "",
             updatedAt = time, nextAttemptAt = if (retry) time + 30_000L * (1L shl (t.attempts - 1).coerceIn(0, 4)) else 0)).let { next ->
             next.copy(messages = next.messages.map { if (it.id == t.responseId) it.copy(status = "请求中断 · 内容不完整") else it })

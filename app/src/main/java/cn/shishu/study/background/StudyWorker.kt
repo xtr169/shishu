@@ -22,7 +22,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
             val lease = newId()
             var execution = repo.state.value
             // Capture the exact claim snapshot atomically: edits during a run affect the next run.
-            repo.change { TaskQueue.claim(it, id, lease).also { claimed -> execution = claimed } }
+            repo.change { TaskQueue.claim(it, id, lease, expectedGeneration = before.generation, expectedStage = before.stage).also { claimed -> execution = claimed } }
             if (!TaskQueue.owns(repo.state.value, id, lease)) {
                 return@stage if (repo.state.value.tasks.any { it.id == id && it.status in TaskQueue.runnable }) Result.retry() else Result.success()
             }

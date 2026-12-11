@@ -73,7 +73,7 @@ object IntakeBodies {
         val receipt = snapshot.receipts.single { it.id == receiptId }
         if (!receipt.defaultAdoption) return snapshot
         val dialogue = snapshot.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }
-        val material = receipt.targets.filter { it.body == BodyState.SAVED }.mapNotNull { target -> snapshot.items.find { it.id == target.itemId } }
+        val material = receipt.targets.filter { it.body == BodyState.SAVED && it.mergedInto == null }.mapNotNull { target -> snapshot.items.find { it.id == target.itemId } }
         val used = material.flatMap { item -> transcriptKinds.flatMap { item.sourceOf(it)?.pieces.orEmpty() } }.map { it.fieldId }.toSet()
         val local = dialogue.fields.filter { field -> field.value.segment?.let { segment ->
             field.kind == ReviewKind.SEGMENT && field.id !in used && field.applied !in transcriptDenials &&

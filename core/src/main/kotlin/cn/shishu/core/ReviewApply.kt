@@ -3,6 +3,7 @@ package cn.shishu.core
 /** Applied once under the repository mutex and Room transaction; no IO/model call inside. */
 fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long, fieldIds: Set<String>): Snapshot {
     val existing = get(s, id)
+    require(s.receipts.none { it.revisions.any { row -> row.id == operationId } }) { "此标识已用于收录修订" }
     require(s.dialogues.none { other -> other.id != id && other.applications.any { it.id == operationId } }) { "这次应用标识已用于其他会话" }
     existing.applications.find { it.id == operationId }?.let { prior ->
         require(prior.revision == revision && prior.requestedIds == fieldIds) { "这次应用标识已用于其他版本或范围" }; return s
@@ -164,7 +165,10 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
         if (batch != null && intakeTarget != null && (target.problem in bodyTargets || target.problem in segmentTargets))
             item = batch.project(item, intakeTarget, fields, pendingEdits, unresolvedFields, fieldIds)
         val oldLinks = next.links.filter { it.itemId == target.itemId }
+        val incoming = selected.filter { it.kind == ReviewKind.SEGMENT && it.applied == ReviewState.CORRECT && problem(it) == target.problem }.mapNotNull { it.value.segment?.mediaId }.toSet()
         val baseLinks = when {
+            prior != null && intake != null && intakeTarget != null && target.itemId != intake.sourceId && incoming.isNotEmpty() ->
+                oldLinks + IntakeBodies.childImages(s, intake, fields, intakeTarget, item).filter { link -> link.mediaId in incoming && oldLinks.none { it.mediaId == link.mediaId } }
             prior != null -> oldLinks
             intake != null && intakeTarget != null -> IntakeBodies.childImages(s, intake, fields, intakeTarget, item)
             else -> s.links.filter { it.itemId == d.itemId }.map { it.copy(itemId = target.itemId, segments = emptyList()) }
@@ -181,7 +185,9 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
             prior.workSource != item.workSource || prior.annotationSource != item.annotationSource)
         if (changedInput) item = item.copy(inputVersion = item.inputVersion + 1)
         val unresolved = own.any { !it.kind.isLink && it.applied in setOf(ReviewState.PENDING, ReviewState.UNSURE) }
-        item = item.copy(updatedAt = now(), needsCheck = unresolved, uncertainty = if (unresolved) "核对中：仍有未解决分项" else "逐项核对完成；数学结论仍需检验")
+        item = if (intake?.defaultAdoption == true) item.copy(updatedAt = now(), needsCheck = false,
+            uncertainty = if (target.problem in bodyTargets) "" else item.uncertainty) else item.copy(updatedAt = now(), needsCheck = unresolved,
+            uncertainty = if (unresolved) "核对中：仍有未解决分项" else "逐项核对完成；数学结论仍需检验")
         next = next.copy(items = next.items.filterNot { it.id == item.id } + item, links = next.links.filterNot { it.itemId == item.id } + links)
         val segmentFields = own.filter { it.kind == ReviewKind.SEGMENT }
         val segments = segmentFields.map { f -> requireNotNull(f.value.segment).copy(problemIndex = 0,
@@ -280,8 +286,8 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
         images = images(next, d.itemId), revision = d.revision + 1, targets = targets, fields = fields,
         edits = d.edits.filterNot { it.change.fieldId in completed }, unresolved = d.unresolved - completed,
         applications = d.applications + application())
-    val updated = (batch?.takeIf { fieldIds.isNotEmpty() }?.preview(applied) ?: applied).let { preview ->
-        if (intake == null || fieldIds.isEmpty()) preview else preview.withSavedTranscripts(next, intake.targets.filter { it.body == BodyState.SAVED || it.position in bodyTargets }.map { it.itemId }.toSet())
+    val updated = (batch?.takeIf { fieldIds.isNotEmpty() }?.preview(applied, affected = targetIds) ?: applied).let { preview ->
+        if (intake == null || fieldIds.isEmpty()) preview else preview.withSavedTranscripts(next, intake.targets.filter { it.itemId in targetIds && (it.body == BodyState.SAVED || it.position in bodyTargets) }.map { it.itemId }.toSet())
     }
     if (fieldIds.isNotEmpty() || linked.isNotEmpty()) next.tasks.firstOrNull { it.id == d.sourceTaskId }?.let { task ->
         val catalog = if (intake == null && task.catalogRevision == s.catalogRevision && linked.isNotEmpty()) next.catalogRevision else task.catalogRevision
@@ -306,6 +312,7 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
         next = AutomaticMethods.reconcile(ErrorEvidence.afterReview(next, updated, fieldIds, allowNew = true, targetIds = targetIds), intake.id, onlyExistingFor = targetIds)
     }
     next = ReviewLinks.rebase(s, if (fieldIds.isEmpty()) next else Knowledge.refreshEvaluated(next), d)
+    if (intake != null && fieldIds.isNotEmpty()) next = IntakeBodies.localize(next, intake.id)
     return if (intake == null || bodyTargets.isEmpty() && links.isEmpty()) next else ReviewLinks.requireDirectoryDecision(next, intake, updated)
 }
 

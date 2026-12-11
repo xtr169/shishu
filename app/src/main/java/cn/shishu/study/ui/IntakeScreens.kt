@@ -16,7 +16,7 @@ import java.io.File
 
 @Composable internal fun ReceiptLinks(receipt: IntakeReceipt, s: Snapshot, open: (String)->Unit) {
     val items = LocalLibrary.current.index.items
-    receipt.targets.filter { it.body == BodyState.SAVED && it.itemId != receipt.sourceId }.forEach { target ->
+    receipt.targets.filter { it.body == BodyState.SAVED && (it.itemId != receipt.sourceId || receipt.targets.size > 1) && it.mergedInto == null }.forEach { target ->
         val item = items[target.itemId]
         if (item != null) TextButton({open(item.id)},modifier=Modifier.fillMaxWidth()) { Text("${target.label} · ${IntakeProjector.title(item)}  →") }
         else Text("${target.label} · ${if(s.items.any { it.id==target.itemId }) "正在载入" else "已移除"}")
@@ -29,6 +29,7 @@ import java.io.File
     SheetCard(if(receipt?.targets.orEmpty().size>1) "原始页 · 收录回执" else "收录回执") {
         Text(view.summary,style=MaterialTheme.typography.titleMedium)
         if(receipt!=null) ReceiptLinks(receipt,s,open)
+        view.revisionAnchor?.let { anchor -> TextButton({go(Place.REVISION,anchor)}) { Text("修订 · 内容、作者或分题") } }
         if (receipt?.targets?.isNotEmpty() == true && view.action != IntakeAction.CHECK)
             TextButton({go(Place.RECEIPT,receipt.id)}) { Text("查看原页片段与核对记录") }
         when(view.action) {
@@ -59,10 +60,10 @@ import java.io.File
 @Composable fun ReceiptScreen(vm:StudyViewModel,s:Snapshot,id:String,open:(String)->Unit) {
     val receipt=s.receipts.find { it.id==id } ?: run { Page {EmptyState("这次收录已删除","请返回来处。")};return }
     val dialogue=receipt.taskId?.let { taskId -> s.dialogues.singleOrNull { it.sourceTaskId==taskId && it.itemId==receipt.sourceId } }
-    LaunchedEffect(dialogue?.id) { if (dialogue != null) vm.captureAction { vm.repo.readTranscriptPreview(dialogue.id) } }
     val view=LocalLibrary.current.intakes[receipt.sourceId]; val go=LocalStudyOpen.current
     val current=s.item(receipt.sourceId).currentIntakeId==id && !Captures.blocked(s,receipt.sourceId) && dialogue?.invalidReason.isNullOrEmpty()
     val pending=receipt.targets.filter { it.body==BodyState.PENDING }
+    var showUnassigned by rememberSaveable(id) { mutableStateOf(!receipt.defaultAdoption) }
     var selected by rememberSaveable(id){mutableStateOf(arrayListOf<String>())};var seen by rememberSaveable(id){mutableLongStateOf(-1)}
     var editing by remember(id){mutableStateOf<ReviewField?>(null)};var value by remember {mutableStateOf("")}
     val single=pending.singleOrNull();val ids=if(single!=null) { if(dialogue!=null && IntakeBodies.eligible(dialogue,IntakeBodies.text(dialogue,single.position))) setOf(single.itemId) else emptySet() } else selected.filter { id -> pending.any { it.itemId==id } }.toSet()
@@ -75,10 +76,15 @@ import java.io.File
             block("result") {
                 Text(if(current && view?.receipt==receipt) view.summary else if(current) "正在读回执…" else "历史回执 · 只读",style=MaterialTheme.typography.headlineSmall)
                 ReceiptLinks(receipt,s,open); SourceImages(s,receipt)
+                if(current && dialogue!=null) TextButton({go(Place.REVISION,receipt.sourceId)}) { Text("修订") }
+                if (dialogue != null && receipt.localSegments.isNotEmpty()) ExpandSection("原页未辨明的片段", "保留原文，不作学习证据") {
+                    dialogue.fields.filter { it.id in receipt.localSegments }.forEach { Text(it.value.readable()) }
+                }
+                if (receipt.defaultAdoption && pending.isNotEmpty()) TextButton({showUnassigned=!showUnassigned}) { Text(if(showUnassigned) "收起未明范围" else "查看或手动整理未明范围") }
                 if(!current && dialogue!=null && receipt.targets.singleOrNull()?.body==BodyState.SAVED) SheetCard("本次收录保存的正文") {MathText(IntakeBodies.text(dialogue,0).value.text)}
                 if(receipt.targets.size<=1)TextButton({open(receipt.sourceId)}){Text("查看保存的资料")}
             }
-            if(dialogue!=null) items(receipt.targets.filter { it.body!=BodyState.SAVED },key={it.itemId}) { target ->
+            if(dialogue!=null && showUnassigned) items(receipt.targets.filter { it.body!=BodyState.SAVED },key={it.itemId}) { target ->
                 val field=IntakeBodies.text(dialogue,target.position); val body=IntakeBodies.shown(dialogue,field).text
                 SheetCard(target.label) {
                     MathText(body); if(target.uncertainty.isNotBlank()) Text(target.uncertainty,color=MaterialTheme.colorScheme.tertiary)
@@ -108,7 +114,7 @@ import java.io.File
                 if(dialogue!=null) TextButton({go(Place.DIALOGUE,dialogue.id)}){Text("逐项反馈 · 作答、批注与错因")}
             }
         } }
-        if(current && dialogue!=null && pending.isNotEmpty()) Surface(tonalElevation=3.dp){Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
+        if(showUnassigned && current && dialogue!=null && pending.isNotEmpty()) Surface(tonalElevation=3.dp){Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
             Text("随正文保存能归属本题的原文，学生作答与教师批注分开；不代表人工核验或确认错因。",style=MaterialTheme.typography.bodySmall)
             Button(::save,Modifier.fillMaxWidth(),enabled=ids.isNotEmpty() && (single!=null || seen==dialogue.revision)) { Text(if(single!=null) "保存这道题" else "保存已选的 ${ids.size} 道题") }
             if(single==null && selected.isNotEmpty() && seen!=dialogue.revision)Text("预览有变化，请重新选择范围")

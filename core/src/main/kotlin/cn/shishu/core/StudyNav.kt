@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable enum class Place(val label: String) {
     HOME("首页"), LIBRARY("题库"), KNOWLEDGE("知识"), REVIEW("复习"), PROGRESS("整理进度"), SETTINGS("设置"),
     ITEM("学习资料"), SOURCE("原始来源"), RECEIPT("收录回执"), NODE("知识详情"), PROPOSAL("目录建议"), HISTORY("目录历史"), DIALOGUE("逐项核对"),
-    CHAT("学习助手"), CAPTURE("收录"), CROP("裁剪图片"), MEMORY("学习记忆"), DATA("数据与备份"), REMOVED("资料已移除");
+    CHAT("学习助手"), CAPTURE("收录"), CROP("裁剪图片"), MEMORY("学习记忆"), DATA("数据与备份"), REMOVED("资料已移除"), REVISION("修订");
     companion object { val roots = listOf(HOME, LIBRARY, KNOWLEDGE, REVIEW, PROGRESS, SETTINGS) }
 }
 @Serializable data class Address(val place: Place, val id: String? = null)

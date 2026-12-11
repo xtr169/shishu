@@ -35,4 +35,14 @@ for name in ['MainActivity.kt', 'StudyViewModel.kt', 'ui/StudyApp.kt', 'ui/Captu
 assert 'Captures.reserve' in repo and 'Captures.copied' in repo and 'Captures.confirmImage' in repo
 assert 'referencedMedia()' in repo and 'MIGRATION_2_3' in repo
 assert 'Captures.fromBackup' in repo
+result = (app/'ui/IntakeScreens.kt').read_text()
+details = (app/'ui/LibraryScreens.kt').read_text()
+revision = (app/'ui/IntakeRevisionScreen.kt').read_text()
+assert 'nav=nav.endCapture(id,' in ui and 'IntakeSummary(s,item,edit,open)' in details
+assert 'view.revisionAnchor' in result and 'go(Place.REVISION,anchor)' in result and 'ReceiptLinks(receipt,s,open)' in result
+assert 'Place.REVISION -> IntakeRevisionScreen' in ui and 'IntakeRevisions.forItem(snapshot, itemId)' in revision
+assert 'IntakeCorrection(receipt.id, revision, anchor, change, operation)' in revision and 'vm.repo.correctIntake(request)' in revision
+assert 'suspend fun correctIntake(request: IntakeCorrection)' in repo and 'request.submit({ mutable.value }, ::commit)' in repo
+assert all(name not in details + result + revision for name in ['reuseSaved(', 'readStudentWork(', 'readTranscriptPreview(', 'IntakeAnalysis.apply('])
+assert 'expectedGeneration = before.generation, expectedStage = before.stage' in worker
 print('PASS: static capture business events, app-owned ordered saves, centralized draft gate and shared crop upload path (not Android lifecycle verification)')

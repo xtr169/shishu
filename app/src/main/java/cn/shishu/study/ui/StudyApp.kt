@@ -137,6 +137,7 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
                                     Place.DIALOGUE -> ReviewScreen(vm,snapshot,requireNotNull(id),open)
                                     Place.SOURCE -> snapshot.receipts.find { it.id==id }?.let { receipt -> Page { Text("收录时的原始页 · 只读");SourceImages(snapshot,receipt,true);TextButton({go(Place.RECEIPT,receipt.id)}){Text("查看这次回执")} } } ?: MissingPage(back)
                                     Place.RECEIPT -> ReceiptScreen(vm,snapshot,requireNotNull(id),open)
+                                    Place.REVISION -> IntakeRevisionScreen(vm,snapshot,requireNotNull(id),open)
                                     Place.ITEM -> snapshot.items.find { it.id == id }?.let { item -> DetailScreen(vm,snapshot,item,open,{edit(item.id)},pick,take,{nav=nav.back()},topic,{go(Place.PROGRESS,null)},{go(Place.CHAT,item.id)}) {
                                         TutoringPanel(vm,snapshot,item){go(Place.CHAT,item.id)}; VariantPanel(vm,item,open)
                                     } } ?: MissingPage(back)

@@ -9,14 +9,16 @@ import java.util.Locale
 @Serializable data class IntakeTarget(val itemId: String, val position: Int, val printedNumber: String? = null,
     val body: BodyState = BodyState.PENDING, val uncertainty: String = "", val nodeIds: List<String> = emptyList(), val nodeVersions: Map<String,Long> = emptyMap(), val linksSettled: Boolean = false,
     val transcriptChecked: Boolean = false, val methodQuestionKey: String? = null, val methodBodyKey: String = "",
-    val linkBindings: Map<ReviewKind, Map<String, String>> = emptyMap(), val deniedLinks: Map<ReviewKind, Set<String>> = emptyMap()) {
+    val linkBindings: Map<ReviewKind, Map<String, String>> = emptyMap(), val deniedLinks: Map<ReviewKind, Set<String>> = emptyMap(),
+    val splitFrom: String? = null, val mergedInto: String? = null) {
     val label get() = printedNumber?.let { "第${it}题" } ?: "本页第 ${position + 1} 处 · 原题号未识别"
 }
 @Serializable data class IntakeReceipt(val id: String, val sourceId: String, val version: Long, val digest: String,
     val images: List<ImageSource>, val taskId: String? = null, val localReason: String = "", val createdAt: Long = now(),
     val targets: List<IntakeTarget> = emptyList(), val directoryAllowed: Boolean = true, val directoryNote: String = "", val revision: Long = 1,
     val transcriptionAllowed: Boolean = true, val responseDigest: String = "", val methodSitting: MethodSitting? = null,
-    val directoryScope: Map<String, Long>? = null, val defaultAdoption: Boolean = false, val localSegments: Set<String> = emptySet())
+    val directoryScope: Map<String, Long>? = null, val defaultAdoption: Boolean = false, val localSegments: Set<String> = emptySet(),
+    val revisions: List<IntakeEditRecord> = emptyList())
 
 internal fun IntakeReceipt.dispatchStamp() = transcriptDigest("$id:$sourceId:$taskId:$version:$digest:" + images.joinToString(";") { "${it.mediaId}:${it.effectiveMediaId}:${it.cropVersion}" })
 internal fun IntakeReceipt.workStamp(work: String) = transcriptDigest("${dispatchStamp()}\u0000$work")
@@ -48,6 +50,7 @@ object Intakes {
         require(bound.distinct().size == bound.size && s.items.all { it.currentIntakeId == null || receipts[it.currentIntakeId]?.sourceId == it.id }) { "回执来源绑定错误" }
         val dialogues=s.dialogues.groupBy { it.sourceTaskId to it.itemId }
         s.receipts.forEach { receipt ->
+            IntakeRevisions.validate(s, receipt)
             if(receipt.targets.isNotEmpty()) {
                 val dialogue=dialogues[receipt.taskId to receipt.sourceId]?.singleOrNull()
                 require(dialogue!=null && dialogue.images==receipt.images && dialogue.targets.map { it.itemId }==receipt.targets.map { it.itemId } &&
@@ -62,7 +65,7 @@ object Intakes {
             require(receipt.images.size <= 100 && receipt.images.all { it.mediaId in media && it.effectiveMediaId in media && it.cropVersion >= 0 }) { "回执图片引用无效" }
             require(receipt.directoryScope?.let { scope -> scope.size <= KnowledgeChanges.MAX_NODES && scope.all { (id, version) -> id.matches(Regex("[a-f0-9-]{36}")) && version > 0 } } != false)
             require(receipt.targets.size <= 12 && receipt.targets.map { it.position } == receipt.targets.indices.toList() && receipt.targets.all { target ->
-                target.itemId == (if (receipt.targets.size == 1) receipt.sourceId else Dialogues.stable("review-child:${receipt.taskId}:${receipt.sourceId}:${target.position}")) &&
+                target.itemId == (if (target.position == 0 && receipt.targets.drop(1).all { it.splitFrom != null }) receipt.sourceId else Dialogues.stable("review-child:${receipt.taskId}:${receipt.sourceId}:${target.position}")) &&
                     (target.printedNumber == null || target.printedNumber.matches(Regex("[0-9]{1,4}"))) && target.uncertainty.length <= 3000 &&
                     target.nodeIds.size <= 40 && target.nodeVersions.keys == target.nodeIds.toSet() && target.nodeVersions.values.all { it >= 1 } && target.nodeIds.all { it.matches(Regex("[a-f0-9-]{36}")) } &&
                     target.linkBindings.all { (kind, refs) -> kind.isLink && refs.size <= 20 && refs.all { (label,id) -> label.length in 1..60 && id in target.nodeIds } } &&
@@ -75,7 +78,8 @@ object Intakes {
 
 enum class IntakeAction { READ, EDIT, CHECK, SETTINGS, PROGRESS, DIRECTORY }
 data class IntakeView(val summary: String, val action: IntakeAction = IntakeAction.READ, val caption: String = "查看资料",
-    val receipt: IntakeReceipt? = null, val openIds: List<String> = emptyList(), val attention: Boolean = false, val proposalId: String? = null)
+    val receipt: IntakeReceipt? = null, val openIds: List<String> = emptyList(), val attention: Boolean = false, val proposalId: String? = null,
+    val revisionAnchor: String? = null)
 
 object IntakeProjector {
     fun title(item: Item, target: IntakeTarget? = null): String {
@@ -91,7 +95,7 @@ object IntakeProjector {
         val suggestions = s.knowledgeProposals.filter { it.taskId!=null && it.needsDecision }.groupBy { it.taskId }
         return items.mapValues { (id, item) ->
             val receipt = receipts[item.currentIntakeId]; val task = tasks[receipt?.taskId]; val targets = receipt?.targets.orEmpty()
-            val remaining = targets.filter { it.body == BodyState.PENDING }; val saved = targets.filter { it.body == BodyState.SAVED }; val skipped = targets.count { it.body == BodyState.SKIPPED }
+            val remaining = targets.filter { it.body == BodyState.PENDING }; val saved = targets.filter { it.body == BodyState.SAVED && it.mergedInto == null }; val skipped = targets.count { it.body == BodyState.SKIPPED }
             val ids = saved.map { it.itemId }.filter { it in items }; val missing = saved.size - ids.size
             val counts = listOfNotNull("已存 ${ids.size} 道", if (remaining.isNotEmpty()) "${remaining.size} 道待核对" else null, if (skipped > 0) "跳过 $skipped 道" else null, if (missing > 0) "已移除 $missing 道" else null).joinToString("，")
             val local = if (item.kind == ItemKind.NOTE) "笔记已存" else if (!receipt?.images.isNullOrEmpty()) "原图已存" else "资料已存"
@@ -118,7 +122,9 @@ object IntakeProjector {
                 else -> IntakeView("$local · ${task.status.displayName()}", IntakeAction.PROGRESS, "查看处理详情", receipt, attention = task.status == TaskStatus.FAILED)
             }
             val suggestion = suggestions[receipt?.taskId]?.firstOrNull()
-            if (body.action == IntakeAction.READ && suggestion != null && receipt?.defaultAdoption != true) body.copy(action=IntakeAction.DIRECTORY,caption="查看目录建议",attention=true,proposalId=suggestion.id) else body
+            val view = if (body.action == IntakeAction.READ && suggestion != null && receipt?.defaultAdoption != true) body.copy(action=IntakeAction.DIRECTORY,caption="查看目录建议",attention=true,proposalId=suggestion.id) else body
+            val owner = receipt ?: children[id]
+            if (!item.archived && owner?.targets?.isNotEmpty() == true && items[owner.sourceId]?.currentIntakeId == owner.id) view.copy(revisionAnchor = id) else view
         }
     }
 }

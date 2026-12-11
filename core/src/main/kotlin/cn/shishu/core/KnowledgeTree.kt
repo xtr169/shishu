@@ -55,6 +55,14 @@ object KnowledgeRestoration {
         val removedMethods=current.methodLinks.filter { it.itemId in itemIds && it.methodId in byId && it.userEdited && !it.active }
         val suppressed=incoming.preferences.suppressedEventIds + current.preferences.suppressedEventIds
         val localReceipts = current.receipts.associateBy { it.id }
+        for (local in current.receipts.filter { it.revisions.isNotEmpty() && it.sourceId in itemIds }) {
+            val saved = incoming.receipts.singleOrNull { it.id == local.id }
+            require(saved?.revisions?.take(local.revisions.size) == local.revisions) { "备份缺少本机已保存的收录修订；未替换现有资料" }
+        }
+        for (prior in current.dialogues.filter { it.itemId in itemIds }) {
+            val protected = prior.applications.filter { app -> app.results.values.any { it.disposition == ReviewDisposition.BLOCKED } && app.decisions.isNotEmpty() }
+            if (protected.isNotEmpty()) require(incoming.dialogues.find { it.id == prior.id }?.applications?.containsAll(protected) == true) { "备份缺少本机逐项反馈的部分写入回执，未替换资料" }
+        }
         val rejected = current.knowledgeProposals.filter { it.state == ProposalState.REJECTED }.associateBy { it.id }
         val s=incoming.copy(items=TranscriptFeedback.restore(incoming,current), knowledgePoints=byId.values.toList(),receipts=incoming.receipts.map { receipt ->
             val local = localReceipts[receipt.id]?.takeIf { it.sourceId == receipt.sourceId && it.taskId == receipt.taskId }

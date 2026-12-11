@@ -94,7 +94,6 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     val bodyTab = if (note) "笔记" else "题目"
     val analysisTab = if (note) "整理结果" else "错因分析"
     var answer by rememberSaveable(item.id) { mutableStateOf(false) }; var tab by rememberSaveable(item.id, bodyTab) { mutableStateOf(bodyTab) }
-    LaunchedEffect(item.id) { vm.captureAction { vm.repo.readStudentWork(item.id) } }
     val index = LocalLibrary.current.index
     val itemLinks = index.links[item.id].orEmpty()
     val events = remember(s.events, item.id) { s.events.filter { it.itemId == item.id }.sortedByDescending { it.time } }
@@ -109,6 +108,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
             }
             when(tab) {
                 bodyTab -> {
+                    block("receipt") { IntakeSummary(s,item,edit,open) }
                     block("body") {
                     if (item.needsCheck && item.currentIntakeId==null && item.sourceProblemIndex==null) SmallTag("待核验 · 请对照原图")
                     if (item.uncertainty.isNotBlank()) Text(item.uncertainty, style = MaterialTheme.typography.bodySmall)
@@ -124,7 +124,6 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
 
                     }
                     }
-                    block("receipt") { IntakeSummary(s,item,edit,open) }
                     block("details") {
                     TextButton(edit) { Text(if (note) "编辑笔记" else "编辑资料") }
                     if (index.rows[item.id]?.points.orEmpty().isNotEmpty()) SheetCard("涉及的知识") {
@@ -148,7 +147,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                         if (item.originalText.isNotBlank() && item.originalText != item.text) MathText("原始输入：\n${item.originalText}")
                         item.sourceIds.forEach { id -> TextButton({ open(id) }) { Text("原始来源：${s.item(id).title}") } }
                         (item.relatedIds + s.items.filter { item.id in it.relatedIds }.map { it.id }).distinct().forEach { id -> TextButton({ open(id) }) { Text("关联：${s.item(id).title}") } }
-                        if (!item.archived) Row { TextButton({ operation = "split" }) { Text("拆分") }; TextButton({ operation = "merge" }) { Text("合并") } }
+                        if (!item.archived && LocalLibrary.current.intakes[item.id]?.revisionAnchor == null) Row { TextButton({ operation = "split" }) { Text("拆分") }; TextButton({ operation = "merge" }) { Text("合并") } }
                         TextButton({ deleting = true }) { Text("删除资料", color = MaterialTheme.colorScheme.error) }
                     }
                 }

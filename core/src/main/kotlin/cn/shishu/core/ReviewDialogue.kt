@@ -40,7 +40,8 @@ object Dialogues {
             val fields = d.fields.filter { it.kind == ReviewKind.METHOD_ATTEMPT }; val byId = attempts.associateBy { it.id }
             fields.size == byId.size && fields.all { field -> byId[field.attemptId]?.let { it.revision == field.attemptRevision && it.performances == field.value.performances } == true }
         }) && images(s, d.itemId) == d.images && d.targets.all { t ->
-            if (t.version == null) s.items.none { it.id == t.itemId } else s.items.any { it.id == t.itemId && !it.archived && it.inputVersion == t.version } &&
+            if (t.version == null) s.items.none { it.id == t.itemId } else s.items.any { item -> item.id == t.itemId && item.inputVersion == t.version && (!item.archived ||
+                s.receipts.any { it.taskId == d.sourceTaskId && it.targets.getOrNull(t.problem)?.mergedInto != null }) } &&
                 !Captures.blocked(s, t.itemId) && TaskQueue.digest(s, t.itemId) == t.digest
         }
     internal fun checked(s: Snapshot, id: String) = get(s, id).also {
@@ -250,9 +251,10 @@ object Dialogues {
             d.applications.map { it.id }.distinct().size == d.applications.size) { "核对会话结构或数量非法" }
         require(d.itemId in s.items.map { it.id } && d.targets.all { d.invalidReason.isNotBlank() || it.version == null || s.items.any { i -> i.id == it.itemId } } &&
             d.images.all { source -> s.media.any { it.id == source.mediaId } && s.media.any { it.id == source.effectiveMediaId } }) { "核对来源不存在" }
-        require(d.targets.all { t -> t.itemId == d.itemId && d.targets.size == 1 || t.itemId == stable("review-child:${d.sourceTaskId}:${d.itemId}:${t.problem}") }) { "核对目标超出来源范围" }
+        val singleOrigin = d.targets.size == 1 || s.receipts.any { it.taskId == d.sourceTaskId && it.sourceId == d.itemId && it.targets.size == d.targets.size && it.targets.drop(1).all { target -> target.splitFrom != null } }
+        require(d.targets.all { t -> t.itemId == d.itemId && t.problem == 0 && singleOrigin || t.itemId == stable("review-child:${d.sourceTaskId}:${d.itemId}:${t.problem}") }) { "核对目标超出来源范围" }
         require(d.targets.all { t -> s.analyses.none { it.id == t.analysisId && (it.itemId != t.itemId || it.taskId != d.sourceTaskId) } }) { "分析目标不匹配" }
-        require(d.fields.all { f -> if (f.kind != ReviewKind.METHOD_ATTEMPT) f.attemptId == null && f.attemptRevision == null else d.targets.size == 1 &&
+        require(d.fields.all { f -> if (f.kind != ReviewKind.METHOD_ATTEMPT) f.attemptId == null && f.attemptRevision == null else singleOrigin &&
             f.attemptId != null && (f.attemptRevision ?: 0) >= 1 && (d.invalidReason.isNotBlank() || s.methodAttempts.none { it.id == f.attemptId && it.itemId != d.itemId }) } &&
             d.fields.mapNotNull { it.attemptId }.let { it.distinct().size == it.size }) { "方法尝试超出来源范围" }
         require(d.fields.all { f -> f.eventId == null || f.kind == ReviewKind.ERROR && s.events.none { e -> e.id == f.eventId && e.itemId !in d.targets.map { it.itemId } } }) { "事件超出核对范围" }

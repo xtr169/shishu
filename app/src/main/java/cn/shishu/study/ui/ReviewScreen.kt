@@ -34,7 +34,6 @@ private fun ReviewState.label() = when(this) {
                 TextButton({ openItem(d.itemId) }) { Text("返回题目和学生原文") } }; return
         }
     }
-    LaunchedEffect(id) { vm.captureAction { vm.repo.readTranscriptPreview(id) } }
     var tab by rememberSaveable(id) { mutableStateOf("核对项") }
     var draft by rememberSaveable(id) { mutableStateOf(d.draft) }
     var selection by remember(id) { mutableStateOf(emptySet<String>()) }

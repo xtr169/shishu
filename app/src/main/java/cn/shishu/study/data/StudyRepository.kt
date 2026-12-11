@@ -50,14 +50,9 @@ class StudyRepository(val context: Context) {
         check(ready) { "资料正在加载，请稍后" }
         request.submit({ mutable.value }, ::commit)
     } }
-    suspend fun readStudentWork(itemId: String) = localReading { IntakeBodies.reuseSaved(it, itemId) }
-    suspend fun readTranscriptPreview(dialogueId: String) = localReading { IntakeBodies.refreshPreview(it, dialogueId) }
-    private suspend fun localReading(read: (Snapshot) -> Snapshot) = withContext(Dispatchers.IO) { mutex.withLock {
-        if (ready) {
-            val before = mutable.value
-            val next = read(before)
-            if (next !== before) commit(next)
-        }
+    suspend fun correctIntake(request: IntakeCorrection): IntakeEditRecord = withContext(Dispatchers.IO) { mutex.withLock {
+        check(ready) { "资料正在加载，请稍后" }
+        request.submit({ mutable.value }, ::commit)
     } }
     suspend fun saveBodies(receiptId: String, revision: Long, selected: Set<String>, operation: String): List<String> = withContext(Dispatchers.IO) { mutex.withLock {
         check(ready)

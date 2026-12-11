@@ -4,6 +4,7 @@
 
 - 已将有派发凭据的当前收录接到多题正文写入器；AI 来源、人工决定与独立目录提案分别保存。未明分界、替换响应与跨题证据仍有负例。
 - 基线离线 `:core:test --tests '*IntakeFlowTest'` 通过。改动后首次 `:core:test --rerun` 实跑 354 项，20 项失败；针对旧手选前提和缺少真实派发的测试已调整，最终回归与学生路径见 `docs/iteration12/05-defaults.md`。不涉及 APK 或真机。
+- 结果和单题均已接到「修订」；题号与分题使用稳定资料身份，作者和归属更正复用逐项写入器。离线 `:app:compileDebugKotlin` 通过。定向 `:core:test --tests '*I12DefaultAdoptionTest' --tests '*I12ReviewLinkBoundaryTest'` 通过（6 项新用例和原 12 项），实测 SQLite 重开、真实环回请求、局部撤证、回滚保护和备份。接下来补边界并跑全量门禁。
 
 ## 第十轮 · 0.6.1（仅笔记归类和任务模型显示）
 

@@ -13,7 +13,7 @@ object IntakeAnalysis {
         val document = codec.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()).jsonObject
         val payload = (document - "knowledgeChanges" - "errors" - "methodObservations").toMutableMap()
         (payload["segments"] as? JsonArray)?.let { segments ->
-            val digest = transcriptDigest(raw)
+            val digest = transcriptDigest(segments.toString())
             payload["segments"] = JsonArray(segments.mapIndexed { index, value ->
                 if (value is JsonObject && "id" !in value) JsonObject(value + ("id" to JsonPrimitive(Dialogues.stable("segment:$digest:$index")))) else value
             })

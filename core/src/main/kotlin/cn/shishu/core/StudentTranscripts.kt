@@ -19,7 +19,7 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
     fun current(target: IntakeTarget): Boolean {
         val bound = dialogue.targets.getOrNull(target.position) ?: return false
         val prior = snapshot.items.singleOrNull { it.id == target.itemId }
-        return bound.itemId == target.itemId && target.body != BodyState.SKIPPED && bound.version == prior?.inputVersion &&
+        return bound.itemId == target.itemId && target.body != BodyState.SKIPPED && target.mergedInto == null && bound.version == prior?.inputVersion &&
             (prior == null || !prior.archived && !Captures.blocked(snapshot, prior.id) && bound.digest == TaskQueue.digest(snapshot, prior.id) &&
                 (prior.id == receipt.sourceId || prior.sourceIds == listOf(receipt.sourceId) && prior.currentIntakeId == null))
     }
@@ -69,8 +69,8 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
         return item
     }
 
-    fun preview(updated: ReviewDialogue, only: String? = null): ReviewDialogue {
-        val previews = receipt.targets.filter { (only == null || it.itemId == only) && current(it) }.associate { target ->
+    fun preview(updated: ReviewDialogue, only: String? = null, affected: Set<String>? = null): ReviewDialogue {
+        val previews = receipt.targets.filter { (only == null || it.itemId == only) && (affected == null || it.itemId in affected) && current(it) }.associate { target ->
             val base = snapshot.items.find { it.id == target.itemId } ?: Item(id = target.itemId)
             target.position to project(base, target, updated.fields, updated.edits, updated.unresolved, updated.applications.lastOrNull()?.decisions?.keys.orEmpty())
         }
@@ -103,7 +103,7 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
                 receipt.targets.map { it.itemId } != dialogue.targets.map { it.itemId }) return null
             if (receipt.responseDigest.isNotEmpty() && receipt.responseDigest != transcriptDigest(task.artifact)) return null
             val raw = runCatching { IntakeAnalysis.decode(task.artifact).first }.getOrNull() ?: return null
-            if (raw.items.size != receipt.targets.size || raw.segments.any { segment -> receipt.images.none { it.mediaId == segment.mediaId } }) return null
+            if (raw.items.size != receipt.targets.count { it.splitFrom == null } || raw.segments.any { segment -> receipt.images.none { it.mediaId == segment.mediaId } }) return null
             val firstValues = dialogue.applications.flatMap { it.changes }.asReversed().associate { it.fieldId to it.before }
             if (receipt.responseDigest.isEmpty() && receipt.targets.any { target ->
                     val field = IntakeBodies.text(dialogue, target.position)
