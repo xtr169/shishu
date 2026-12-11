@@ -61,7 +61,7 @@ private fun ReviewState.label() = when(this) {
             Text("来源输入 v${d.inputVersion} · 候选 v${d.revision} · ${d.fields.count { it.applied == ReviewState.CORRECT }}项已认可 · ${d.fields.count { it.applied == ReviewState.REJECTED }}项已否定", style = MaterialTheme.typography.bodySmall)
             Text("发送只生成提议。选择具体项目并确认应用后，才更新资料、分析与有效证据。数学判断仍需核验，自述看懂不等于独立做对。", style = MaterialTheme.typography.bodySmall)
             if (d.sourceNotes.isNotEmpty()) ExpandSection("来源中的待核验说明", "与原候选一起保留") { MathText(d.sourceNotes.joinToString("\n")) }
-            if (d.targets.size > 1) Text("这是多题页：按题号局部保存子题；原始页及尚未解决项保留，错因不复制给其他题。", color = MaterialTheme.colorScheme.tertiary)
+            if (d.targets.size > 1) Text("这是多题页。可在结果中打开已收的题；这里仅处理选中的反馈。原页保留，错因不复制给其他题。", color = MaterialTheme.colorScheme.tertiary)
             FlowRow {
                 TextButton({ openItem(d.itemId) }) { Text("查看来源资料") }
                 if (d.images.isNotEmpty()) TextButton({ showImages = !showImages }) { Text(if(showImages) "收起有效图片" else "对照有效裁剪图") }

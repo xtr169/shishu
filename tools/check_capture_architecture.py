@@ -41,6 +41,7 @@ revision = (app/'ui/IntakeRevisionScreen.kt').read_text()
 assert 'nav=nav.endCapture(id,' in ui and 'IntakeSummary(s,item,edit,open)' in details
 assert 'view.revisionAnchor' in result and 'go(Place.REVISION,anchor)' in result and 'ReceiptLinks(receipt,s,open)' in result
 assert 'Place.REVISION -> IntakeRevisionScreen' in ui and 'IntakeRevisions.forItem(snapshot, itemId)' in revision
+assert 'IntakeRevisions.writable(snapshot, receipt, dialogue)' in revision and 'writable(snapshot, receipt, dialogue)' in (core/'IntakeRevisions.kt').read_text()
 assert 'IntakeCorrection(receipt.id, revision, anchor, change, operation)' in revision and 'vm.repo.correctIntake(request)' in revision
 assert 'suspend fun correctIntake(request: IntakeCorrection)' in repo and 'request.submit({ mutable.value }, ::commit)' in repo
 assert all(name not in details + result + revision for name in ['reuseSaved(', 'readStudentWork(', 'readTranscriptPreview(', 'IntakeAnalysis.apply('])

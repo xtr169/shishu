@@ -6,13 +6,22 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
 
     fun originalSegmentId(field: ReviewField) = field.value.segment?.id?.takeIf { originals[field.id]?.id == it }
 
-    fun originalStudentPiece(field: ReviewField, position: Int, image: ImageSource): Boolean {
+    fun originalStudentPiece(field: ReviewField, position: Int, image: ImageSource) = originals[field.id]?.problemIndex == position && studentSource(field, position, image)
+
+    fun relocatedStudentPiece(field: ReviewField, position: Int, image: ImageSource): Boolean {
+        if (originals[field.id]?.problemIndex == position || field.applied != ReviewState.CORRECT || field.origin != ReviewOrigin.USER_PROVIDED || !studentSource(field, position, image)) return false
+        val edit = dialogue.applications.lastOrNull { field.id in it.decisions } ?: return false
+        return receipt.revisions.any { it.id == edit.id && it.kind == IntakeEditKind.FIELD } && edit.changes.any {
+            it.fieldId == field.id && it.after == field.value && it.before.segment?.problemIndex != position && it.before.segment?.belongsTo(ReviewKind.WORK) == true }
+    }
+
+    private fun studentSource(field: ReviewField, position: Int, image: ImageSource): Boolean {
         val segment = field.value.segment ?: return false
         val original = originals[field.id] ?: return false
         return (image.mediaId to ReviewKind.WORK) !in blockedImages && field.state !in transcriptDenials && field.applied !in transcriptDenials &&
             field.id !in dialogue.unresolved && dialogue.edits.none { it.change.fieldId == field.id } && image in receipt.images &&
             segment.mediaId == image.mediaId && segment.cropVersion == image.cropVersion && segment.problemIndex == position &&
-            original.problemIndex == position && original.text == segment.text && original.belongsTo(ReviewKind.WORK) && segment.belongsTo(ReviewKind.WORK) &&
+            original.text == segment.text && original.belongsTo(ReviewKind.WORK) && segment.belongsTo(ReviewKind.WORK) &&
             original.hasTranscriptBasis() && segment.hasTranscriptBasis() && original.confidence == Confidence.SUPPORTED && segment.confidence != Confidence.PENDING
     }
 

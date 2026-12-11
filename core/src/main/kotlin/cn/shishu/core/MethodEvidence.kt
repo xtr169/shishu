@@ -23,7 +23,7 @@ internal fun methodSitting(s: Snapshot, item: Item): MethodSitting? {
 }
 
 internal object MethodEvidence {
-    private data class Piece(val fieldId: String, val segmentId: String?, val image: ImageSource?, val text: String, val eligible: Boolean)
+    private data class Piece(val fieldId: String, val segmentId: String?, val image: ImageSource?, val text: String, val eligible: Boolean, val relocated: Boolean = false)
     private val thirdParty = Regex("教师|老师(的)?(批注|订正|解答|示范)|批注[：:]|参考(答案|解答)|答案解析|作者不明|他人作答|例题[：:]")
     private val example = Regex("^\\s*[【\\[]?\\s*(?:课堂|教材|典型)?(?:例题|示例|例\\s*[0-9一二三四五六七八九十])")
     private val attributionNumber = Regex("第\\s*([0-9]{1,4})\\s*题")
@@ -91,8 +91,9 @@ internal object MethodEvidence {
         val parts = refs.map { ref ->
             val field = fields[ref.fieldId] ?: return emptyList(); val segment = field.value.segment ?: return emptyList()
             val numbers = attributionNumber.findAll(segment.attribution).map { it.groupValues[1] }.toSet()
-            Piece(field.id, batch.originalSegmentId(field), ref.image, segment.text, ref.image in images && batch.originalStudentPiece(field, target.position, ref.image) &&
-                (numbers.isEmpty() || numbers == setOf(target.printedNumber)) && !Regex("可能|疑似|无法确认|归属不明").containsMatchIn(segment.attribution) && !thirdParty.containsMatchIn(segment.text))
+            val relocated = batch.relocatedStudentPiece(field, target.position, ref.image)
+            Piece(field.id, batch.originalSegmentId(field), ref.image, segment.text, ref.image in images && (batch.originalStudentPiece(field, target.position, ref.image) || relocated) &&
+                (numbers.isEmpty() || numbers == setOf(target.printedNumber)) && !Regex("可能|疑似|无法确认|归属不明").containsMatchIn(segment.attribution) && !thirdParty.containsMatchIn(segment.text), relocated)
         }
         return parts.takeIf { it.joinToString("\n") { part -> part.text } == item.work }.orEmpty()
     }
@@ -116,7 +117,7 @@ internal object MethodEvidence {
                 if (target.body != BodyState.SAVED || target.uncertainty.isNotBlank() || receipt.sittingFor(target) == null || !batch.current(target)) continue
                 val item = s.items.singleOrNull { it.id == target.itemId && it.kind == ItemKind.QUESTION && it.collection != ItemCollection.NOTE } ?: continue
                 if (item.id != receipt.sourceId && item.sourceProblemIndex != target.position) continue
-                val part = batch.raw.items[target.position]; val bound = dialogue.targets[target.position]
+                val part = batch.raw.items.getOrNull(target.position) ?: continue; val bound = dialogue.targets[target.position]
                 val body = IntakeBodies.text(dialogue, target.position); val lane = dialogue.fields.single { it.problem == target.position && it.kind == ReviewKind.WORK }
                 if (target.methodQuestionKey != keys[target.position] || target.methodBodyKey != AutomaticMethods.bodyKey(part) ||
                     listOf(part.title, part.text, item.title).any(example::containsMatchIn) || item.reason in setOf("笔记", "例题", "课堂重点") ||
@@ -134,6 +135,7 @@ internal object MethodEvidence {
                     val piece = pieces.singleOrNull { row.quote in it.text } ?: return@mapNotNull null
                     val offset = piece.text.indexOf(row.quote)
                     if (!piece.eligible || piece.segmentId != row.segmentId || offset != piece.text.lastIndexOf(row.quote)) return@mapNotNull null
+                    if (piece.relocated && (row.printedNumber == null || item.text.lineSequence().map { it.trim() }.none { it.length >= 3 && operation.containsMatchIn(it) && it in row.reason })) return@mapNotNull null
                     val excerpt = piece.text.substring(piece.text.lastIndexOf('\n', (offset - 1).coerceAtLeast(0)).let { it + 1 },
                         piece.text.indexOf('\n', offset + row.quote.length).let { if (it < 0) piece.text.length else it })
                     if (!used(point, excerpt, row, vocabulary)) return@mapNotNull null
@@ -143,7 +145,7 @@ internal object MethodEvidence {
                         row.outcome == MethodOutcome.SUCCESS && obstacle.containsMatchIn(row.quote) -> MethodOutcome.UNASSESSED
                         else -> row.outcome
                     }
-                    val (assistance, statement) = help(pieces.filter { it.eligible }.joinToString("\n") { it.text }, row.assistanceQuote)
+                    val (assistance, statement) = help(pieces.filter { it.eligible && (!it.relocated || it == piece) }.joinToString("\n") { it.text }, row.assistanceQuote)
                     val hint = hints[item.id to receipt.sittingFor(target)?.id]?.takeIf { assistance != Assistance.SOLUTION && assistance != Assistance.HINT }
                     val ref = MethodWorkRef(receipt.id, item.id, bound.analysisId, piece.fieldId, row.methodId, row.segmentId, piece.image,
                         dialogue.inputVersion, dialogue.inputDigest, item.inputVersion, bound.digest, transcriptDigest(piece.text), offset, row.quote, row.reason,

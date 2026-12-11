@@ -12,9 +12,11 @@ import kotlinx.serialization.encodeToString
 }
 
 @Serializable enum class IntakeEditKind(val label: String) { FIELD("修正内容或归属"), NUMBER("改题号"), SPLIT("拆题"), MERGE("合题"), UNDO("还原修订") }
+@Serializable data class IntakeFieldDecision(val applied: ReviewState, val origin: ReviewOrigin, val locked: Boolean,
+    val aiFilled: Boolean? = null, val uncertainty: String? = null, val transcript: TranscriptSource? = null)
 @Serializable data class IntakeEditRecord(val id: String, val revision: Long, val kind: IntakeEditKind, val payloadDigest: String,
     val anchor: String, val affected: List<String>, val other: String? = null, val previousNumber: String? = null,
-    val number: String? = null, val inverseOf: String? = null, val time: Long = now())
+    val number: String? = null, val inverseOf: String? = null, val time: Long = now(), val before: Map<String, IntakeFieldDecision> = emptyMap())
 
 @Serializable data class IntakeCorrection(val receiptId: String, val revision: Long, val anchor: String, val change: IntakeChange, val operationId: String = newId()) {
     suspend fun submit(read: () -> Snapshot, commit: suspend (Snapshot) -> Unit): IntakeEditRecord {
@@ -34,24 +36,49 @@ object IntakeRevisions {
         return snapshot.receipts.find { it.id == receiptId && it.targets.isNotEmpty() && (itemId == it.sourceId || it.targets.any { target -> target.itemId == itemId }) }
     }
 
+    fun writable(snapshot: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue): Boolean {
+        val task = snapshot.tasks.singleOrNull { it.id == receipt.taskId } ?: return false
+        return receipt.transcriptionAllowed && task.possiblySent && task.intakeDispatchStamp == receipt.dispatchStamp() &&
+            receipt.responseDigest == transcriptDigest(task.artifact) && TranscriptBatch.verified(snapshot, receipt, dialogue, textOnly = true) != null
+    }
+
     internal fun validate(snapshot: Snapshot, receipt: IntakeReceipt) {
         val history = receipt.revisions
         if (history.isEmpty()) { require(receipt.targets.none { it.splitFrom != null || it.mergedInto != null }); return }
         val dialogue = snapshot.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }
         val targets = receipt.targets.associateBy { it.itemId }; val seen = mutableSetOf<String>()
+        val merged = mutableMapOf<String, String>()
         require(history.size <= 300 && history.zipWithNext().all { (first, second) -> first.revision < second.revision })
         for (entry in history) {
             require(reviewOperationId.matches(entry.id) && seen.add(entry.id) && entry.payloadDigest.matches(Regex("[a-f0-9]{64}")) && entry.revision in 1 until dialogue.revision &&
                 (entry.anchor == receipt.sourceId || entry.anchor in targets) && entry.affected.isNotEmpty() && entry.affected.size <= 12 && entry.affected.distinct() == entry.affected &&
                 entry.affected.all { it in targets } && (entry.other == null || entry.other in entry.affected) && entry.time >= 0)
             number(entry.previousNumber); number(entry.number)
+            val application = dialogue.applications.find { it.id == entry.id }
+            require(entry.before.all { (id, prior) ->
+                val field = dialogue.fields.singleOrNull { it.id == id }; val change = application?.changes?.singleOrNull { it.fieldId == id }
+                prior.applied !in transcriptDenials && change != null && field != null && (prior.aiFilled == null || field.kind in setOf(ReviewKind.TEXT, ReviewKind.TITLE)) &&
+                    (prior.uncertainty == null || field.kind == ReviewKind.TEXT && prior.uncertainty.length <= 3000) &&
+                    (prior.transcript == null || field.kind in transcriptKinds && (prior.transcript.origin != TranscriptOrigin.AUTOMATIC || prior.transcript.digest == transcriptDigest(change.before.text)))
+            })
             if (entry.kind == IntakeEditKind.UNDO) require(entry.inverseOf != entry.id && entry.inverseOf in seen) else require(entry.inverseOf == null)
             if (entry.kind in setOf(IntakeEditKind.FIELD, IntakeEditKind.SPLIT, IntakeEditKind.MERGE)) require(dialogue.applications.any { it.id == entry.id && it.revision == entry.revision && it.changes.isNotEmpty() })
+            when (entry.kind) {
+                IntakeEditKind.SPLIT -> require(targets[entry.other]?.splitFrom == entry.anchor)
+                IntakeEditKind.MERGE -> { require(entry.anchor !in merged && entry.other !in merged); merged[entry.anchor] = requireNotNull(entry.other) }
+                IntakeEditKind.UNDO -> history.single { it.id == entry.inverseOf }.let { prior ->
+                    if (prior.kind == IntakeEditKind.MERGE) require(merged.remove(prior.anchor) == prior.other)
+                    if (prior.kind == IntakeEditKind.SPLIT) merged[requireNotNull(prior.other)] = prior.anchor
+                }
+                else -> Unit
+            }
         }
         for (target in receipt.targets) {
+            require(target.mergedInto == merged[target.itemId]) { "合题去向与修订历史不一致" }
             target.splitFrom?.let { source -> require(targets.getValue(source).position < target.position && history.any { it.kind == IntakeEditKind.SPLIT && it.anchor == source && it.other == target.itemId }) }
             target.mergedInto?.let { destination -> require(target.itemId != receipt.sourceId && destination != target.itemId && destination in targets &&
-                targets.getValue(destination).mergedInto == null && history.any { target.itemId in it.affected && destination in it.affected }) }
+                targets.getValue(destination).mergedInto == null && snapshot.items.find { it.id == target.itemId }?.archived != false &&
+                history.any { target.itemId in it.affected && destination in it.affected }) }
         }
     }
 
@@ -61,9 +88,7 @@ object IntakeRevisions {
         require(reviewOperationId.matches(request.operationId) && snapshot.receipts.none { it.revisions.any { row -> row.id == request.operationId } } &&
             snapshot.dialogues.none { it.applications.any { row -> row.id == request.operationId } } && receipt.revisions.size < 300) { "操作标识冲突或历史已满" }
         val dialogue = snapshot.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }
-        val task = snapshot.tasks.single { it.id == receipt.taskId }
-        require(dialogue.revision == request.revision && receipt.transcriptionAllowed && task.intakeDispatchStamp == receipt.dispatchStamp() && task.possiblySent &&
-            receipt.responseDigest == transcriptDigest(task.artifact) && TranscriptBatch.verified(snapshot, receipt, dialogue, textOnly = true) != null) { "原页、修订、裁剪或授权已变化；没有写入" }
+        require(dialogue.revision == request.revision && writable(snapshot, receipt, dialogue)) { "原页、修订、裁剪或授权已变化；没有写入" }
         return Writer(snapshot, receipt, dialogue, request).run(digest)
     }
 
@@ -197,21 +222,28 @@ object IntakeRevisions {
                 is IntakeChange.Undo -> { undo(change.operation); IntakeEditKind.UNDO }
             }
             val staged = Intakes.put(Dialogues.put(snapshot, dialogue), receipt)
+            val prior = dialogue.fields.filter { it.id in values }.associate { field ->
+                val item = field.problem?.let { position -> snapshot.items.find { it.id == receipt.targets[position].itemId } }
+                field.id to IntakeFieldDecision(field.applied, field.origin, field.locked,
+                    when (field.kind) { ReviewKind.TEXT -> item?.aiFilledText; ReviewKind.TITLE -> item?.aiFilledTitle; else -> null },
+                    item?.uncertainty?.takeIf { field.kind == ReviewKind.TEXT }, if (field.kind in transcriptKinds) item?.sourceOf(field.kind) else null)
+            }
             val result = if (values.isEmpty()) {
                 require(kind == IntakeEditKind.NUMBER || inverse?.kind == IntakeEditKind.NUMBER) { "内容没有变化" }
                 Dialogues.put(staged, dialogue.copy(revision = dialogue.revision + 1))
             } else {
                 val prepared = dialogue.copy(fields = dialogue.fields.map { if (it.id in values) it.copy(locked = false, state = ReviewState.CORRECT) else it },
                     edits = dialogue.edits + values.map { (id, value) -> ReviewEdit(ReviewChange(id, dialogue.fields.single { it.id == id }.value, value, kind.label), userProvided = true) })
-                Dialogues.applyDecisions(staged, prepared, request.operationId, request.revision, values.keys)
+                Dialogues.applyDecisions(staged, prepared, request.operationId, request.revision, values.keys, restoring = inverse?.before.orEmpty().filterKeys { it in values })
             }
             var next = result; var stored = result.receipts.single { it.id == receipt.id }
             archive?.let { (source, destination) ->
                 next = next.copy(items = next.items.map { if (it.id == source) it.copy(archived = true) else it })
                 stored = stored.copy(targets = stored.targets.map { if (it.itemId == source) it.copy(mergedInto = destination) else it })
             }
-            val row = IntakeEditRecord(request.operationId, request.revision, kind, digest, request.anchor, affected.toList(), other, numberBefore, numberAfter, inverse?.id)
-            return IntakeBodies.localize(Intakes.put(next, stored.copy(revision = stored.revision + 1, revisions = stored.revisions + row)), stored.id)
+            val row = IntakeEditRecord(request.operationId, request.revision, kind, digest, request.anchor, affected.toList(), other, numberBefore, numberAfter, inverse?.id, before = prior)
+            val localized = IntakeBodies.localize(Intakes.put(next, stored.copy(revision = stored.revision + 1, revisions = stored.revisions + row)), stored.id)
+            return AutomaticMethods.reconcile(localized, stored.id, onlyExistingFor = affected, revisedSegments = dialogue.fields.filter { it.kind == ReviewKind.SEGMENT && it.id in prior }.mapTo(mutableSetOf()) { it.id })
         }
     }
 }

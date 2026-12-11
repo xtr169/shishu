@@ -20,12 +20,12 @@ import cn.shishu.study.StudyViewModel
     var focus by rememberSaveable(receipt.id) { mutableStateOf(itemId) }
     val target = choices.find { it.itemId == focus } ?: choices.firstOrNull()
     val item = target?.let { binding -> snapshot.items.find { it.id == binding.itemId } }
-    val writable = receipt.transcriptionAllowed && snapshot.preferences.autoConsent && snapshot.preferences.autoAnalysis && dialogue.invalidReason.isBlank() && !Captures.blocked(snapshot, receipt.sourceId)
+    val writable = backgroundValue(false, snapshot, receipt.id) { IntakeRevisions.writable(snapshot, receipt, dialogue) }
     var form by rememberSaveable(receipt.id) { mutableStateOf("") }; var fieldId by rememberSaveable { mutableStateOf("") }
     var revision by rememberSaveable { mutableLongStateOf(0L) }; var operation by rememberSaveable { mutableStateOf("") }
     var value by rememberSaveable { mutableStateOf("") }; var number by rememberSaveable { mutableStateOf("") }
     var destination by rememberSaveable { mutableStateOf("") }; var role by rememberSaveable { mutableStateOf(MediaRole.UNKNOWN) }
-    var replaceLock by rememberSaveable { mutableStateOf(false) }; var receiptMessage by rememberSaveable { mutableStateOf("") }
+    var replaceLock by rememberSaveable { mutableStateOf(false) }; var lastEdit by rememberSaveable(receipt.id) { mutableStateOf("") }
     fun begin(mode: String, field: ReviewField? = null) {
         form = mode; fieldId = field?.id.orEmpty(); revision = dialogue.revision; operation = newId(); replaceLock = false
         value = field?.value?.segment?.text ?: field?.value?.text.orEmpty(); role = field?.value?.segment?.role ?: MediaRole.UNKNOWN
@@ -36,7 +36,7 @@ import cn.shishu.study.StudyViewModel
         val request = IntakeCorrection(receipt.id, revision, anchor, change, operation)
         vm.captureAction {
             val saved = vm.repo.correctIntake(request)
-            receiptMessage = "已保存：" + saved.affected.joinToString("、") { id -> vm.state.value.receipts.single { it.id == receipt.id }.targets.single { it.itemId == id }.label }
+            lastEdit = saved.id
             if (saved.kind == IntakeEditKind.MERGE || saved.kind == IntakeEditKind.SPLIT) focus = saved.other ?: anchor
             form = ""
         }
@@ -47,7 +47,16 @@ import cn.shishu.study.StudyViewModel
             Text("修订", style = MaterialTheme.typography.headlineSmall)
             Text("已收内容不需要逐项批准。对照原页，改有问题的一行即可。")
             TextButton({ go(Place.SOURCE, receipt.id) }) { Text("查看原始页") }
-            if (receiptMessage.isNotBlank()) Text(receiptMessage, color = MaterialTheme.colorScheme.primary)
+            receipt.revisions.find { it.id == lastEdit }?.let { edit ->
+                Text("已保存修订", color = MaterialTheme.colorScheme.primary)
+                edit.affected.forEach { id ->
+                    val binding = receipt.targets.single { it.itemId == id }; val saved = snapshot.items.find { it.id == id && !it.archived }
+                    if (saved != null) SheetCard(binding.label) {
+                        Text(saved.text.take(240), maxLines = 3); Text("我的过程：${saved.work.take(240).ifEmpty { "无" }}", maxLines = 3)
+                        Text("老师批注：${saved.annotation.take(240).ifEmpty { "无" }}", maxLines = 3); TextButton({ open(id) }) { Text("查看完整资料") }
+                    }
+                }
+            }
             if (!writable) Text("原收录的授权已停用或来源已变。仅查看已保存的内容和历史。")
             if (target != null) Choices(choices, target, { "${it.label}（位置 ${it.position + 1}）" }) { focus = it.itemId }
         }
@@ -70,7 +79,7 @@ import cn.shishu.study.StudyViewModel
         }
         items(visibleFields, key = { it.id }) { field ->
             val segment = requireNotNull(field.value.segment)
-            SheetCard(when { field.id in receipt.localSegments -> "原页局部 · 存疑"; segment.legible && segment.confidence == Confidence.PENDING -> "AI · 存疑"; field.origin == ReviewOrigin.USER_PROVIDED -> "人工修订"; else -> "原页片段" }) {
+            SheetCard(when { field.id in receipt.localSegments -> "原页局部 · 存疑"; field.origin == ReviewOrigin.USER_PROVIDED -> "人工修订"; segment.legible && segment.confidence == Confidence.PENDING -> "AI · 存疑"; else -> "原页片段" }) {
                 Text("${segment.role.label()} · ${segment.author.label()} · ${segment.problemIndex?.let { receipt.targets[it].label } ?: "归属未明"}")
                 MathText(segment.text.ifBlank { "（字迹不清）" })
                 if (writable) TextButton({ begin("改这一行", field) }) { Text("改这一行 · 内容、作者、归属") }
@@ -83,7 +92,8 @@ import cn.shishu.study.StudyViewModel
                     Text("${dateLabel(row.time)} · ${row.kind.label} · ${row.affected.joinToString("、") { id -> receipt.targets.single { it.itemId == id }.label }}")
                     if (row.kind == IntakeEditKind.NUMBER) Text("题号：${row.previousNumber ?: "未知"} → ${row.number ?: "未知"}")
                     dialogue.applications.singleOrNull { it.id == row.id }?.changes?.forEach { change -> Text("${change.before.readable()}\n→ ${change.after.readable()}") }
-                    if (writable && row == receipt.revisions.last() && row.kind != IntakeEditKind.UNDO) TextButton({ begin("还原"); fieldId = row.id }) { Text("还原这次修订") }
+                    if (writable && row.kind != IntakeEditKind.UNDO && receipt.revisions.none { newer -> newer.revision > row.revision && newer.affected.any { it in row.affected } })
+                        TextButton({ begin("还原"); fieldId = row.id }) { Text("还原这次修订") }
                 }
             }
             TextButton({ go(Place.DIALOGUE, dialogue.id) }) { Text("查看逐项反馈与原回执") }

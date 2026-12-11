@@ -58,6 +58,10 @@ object KnowledgeRestoration {
         for (local in current.receipts.filter { it.revisions.isNotEmpty() && it.sourceId in itemIds }) {
             val saved = incoming.receipts.singleOrNull { it.id == local.id }
             require(saved?.revisions?.take(local.revisions.size) == local.revisions) { "备份缺少本机已保存的收录修订；未替换现有资料" }
+            val edits = local.revisions.mapTo(mutableSetOf()) { it.id }
+            val original = current.dialogues.single { it.sourceTaskId == local.taskId && it.itemId == local.sourceId }
+            val history = incoming.dialogues.singleOrNull { it.id == original.id }?.applications.orEmpty()
+            require(history.filter { it.id in edits } == original.applications.filter { it.id in edits }) { "备份中的修订原值或出处发生改变；未替换现有资料" }
         }
         for (prior in current.dialogues.filter { it.itemId in itemIds }) {
             val protected = prior.applications.filter { app -> app.results.values.any { it.disposition == ReviewDisposition.BLOCKED } && app.decisions.isNotEmpty() }

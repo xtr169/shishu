@@ -155,7 +155,8 @@ class I12StudentWorkTest {
             candidate.copy(items = candidate.items.reversed(), segments = candidate.segments.map { seg -> seg.copy(problemIndex = seg.problemIndex?.let { 1 - it }) } + crossRole)
         }
         val rebound = cached(newIntake, codec.encodeToString(reordered)); val latest = rebound.receipts.last(); assertNotEquals(receipt.id, latest.id)
-        val reboth = IntakeBodies.saveBodies(rebound, latest.id, rebound.dialogues.last().revision, latest.targets.map { it.itemId }.toSet(), newId()).snapshot
+        val reboth = RecordCodec.decode(RecordCodec.encode(rebound)); assertTrue(latest.targets.all { it.body == BodyState.SAVED })
+        assertTrue(reboth.dialogues.last().applications.isEmpty()); assertEquals(denied.item(first.itemId), reboth.item(first.itemId)); assertEquals(denied.item(second.itemId), reboth.item(second.itemId))
         assertEquals("乙题错行", reboth.item(latest.targets.first().itemId).work); assertEquals("又写一行", reboth.item(latest.targets.last().itemId).work)
         assertEquals("", reboth.item(latest.targets.last().itemId).annotation)
         assertEquals("$wrong\n乙题错行", reboth.item(second.itemId).work); assertNotEquals(first.itemId, latest.targets.first().itemId)

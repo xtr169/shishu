@@ -11,7 +11,8 @@ fun Dialogues.apply(s: Snapshot, id: String, operationId: String, revision: Long
     return applyDecisions(s, checked(s, id), operationId, revision, fieldIds)
 }
 
-internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationId: String, revision: Long, requested: Set<String>, local: ErrorAttribution? = null): Snapshot {
+internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationId: String, revision: Long, requested: Set<String>, local: ErrorAttribution? = null,
+    restoring: Map<String, IntakeFieldDecision> = emptyMap()): Snapshot {
     require(revision == d.revision && operationId.matches(reviewOperationId)) { "确认页面或操作标识无效，请重新核对范围" }
     require(requested.isNotEmpty() && requested.size <= 100 && requested.all { fid -> d.fields.any { it.id == fid } }) { "请选择1–100项明确应用" }
     require(d.applications.size < 1000) { "此会话应用历史已到上限，请保留历史并重新打开分析" }
@@ -70,6 +71,7 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
             require(task.possiblySent && verified != null) { "当次收录授权或已发送的输入已失效，本次未提交" }
             require(receipt.directoryAllowed || intended.none { it.kind.isLink && it.state == ReviewState.CORRECT }) { "本次目录权限已撤回，不能确认含关联的范围；未提交任何项目" }
             intended.filter { it.state == ReviewState.CORRECT }.forEach { field ->
+                if (field.kind == ReviewKind.SEGMENT && restoring[field.id]?.applied == ReviewState.PENDING && field.problemIndex() == null) return@forEach
                 val position = requireNotNull(field.problemIndex()) { "请先明确片段或错因属于第几题" }
                 require(verified.current(receipt.targets[position])) { "目标题已跳过或来源已改变，本次未提交" }
                 field.value.segment?.let { segment -> require(d.images.any { it.mediaId == segment.mediaId && it.cropVersion == segment.cropVersion } &&
@@ -95,7 +97,8 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
         if (settled) results[field.id] = ReviewResult(ReviewDisposition.UNCHANGED, "与已核对的记录一致，未再次改写")
         !settled
     }.mapTo(mutableSetOf()) { it.id }
-    fields = fields.map { if (it.kind.isLink) originals.getValue(it.id) else it }
+    fields = fields.map { field -> if (field.kind.isLink) originals.getValue(field.id) else restoring[field.id]?.let { prior ->
+        field.copy(applied = prior.applied, state = prior.applied, origin = prior.origin, locked = prior.locked) } ?: field }
     var next = s
     fields.filter { it.id in fieldIds && it.kind == ReviewKind.METHOD_ATTEMPT }.forEach { f ->
         val attempt = next.methodAttempts.first { it.id == f.attemptId }
@@ -153,20 +156,24 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
             kind = original.kind, source = original.source, reason = original.reason, sourceIds = listOf(original.id),
             sourceProblemIndex = target.problem, needsCheck = true)
         val own = fields.filter { problem(it) == target.problem }
-        selected.filter { it.problem == target.problem && it.applied == ReviewState.CORRECT }.forEach { f ->
+        selected.filter { it.problem == target.problem && (it.applied == ReviewState.CORRECT || it.id in restoring) }.forEach { f ->
             item = when(f.kind) {
-                ReviewKind.TITLE -> item.copy(title = f.value.text, aiFilledTitle = false)
-                ReviewKind.TEXT -> item.copy(text = f.value.text, aiFilledText = false, originalText = item.originalText.ifBlank { item.text })
+                ReviewKind.TITLE -> item.copy(title = f.value.text, aiFilledTitle = restoring[f.id]?.aiFilled == true)
+                ReviewKind.TEXT -> item.copy(text = f.value.text, aiFilledText = restoring[f.id]?.aiFilled == true, originalText = item.originalText.ifBlank { item.text })
                 else -> item
             }
         }
-        selected.filter { it.problem == target.problem && it.kind in transcriptKinds }.forEach { item = item.reviewedTranscript(it, intake?.id) }
+        selected.filter { it.problem == target.problem && it.kind in transcriptKinds }.forEach { field ->
+            item = if (field.id in restoring) item.withTranscript(field.kind, field.value.text, restoring.getValue(field.id).transcript) else item.reviewedTranscript(field, intake?.id)
+        }
         if (intake != null) item = TranscriptFeedback.retract(item, intake, d, changes, fields)
         if (batch != null && intakeTarget != null && (target.problem in bodyTargets || target.problem in segmentTargets))
             item = batch.project(item, intakeTarget, fields, pendingEdits, unresolvedFields, fieldIds)
         val oldLinks = next.links.filter { it.itemId == target.itemId }
         val incoming = selected.filter { it.kind == ReviewKind.SEGMENT && it.applied == ReviewState.CORRECT && problem(it) == target.problem }.mapNotNull { it.value.segment?.mediaId }.toSet()
         val baseLinks = when {
+            intake?.defaultAdoption == true && intakeTarget != null && target.itemId != intake.sourceId &&
+                (target.problem in segmentTargets || selected.any { it.kind == ReviewKind.TEXT && it.problem == target.problem }) -> IntakeBodies.childImages(s, intake, fields, intakeTarget, item)
             prior != null && intake != null && intakeTarget != null && target.itemId != intake.sourceId && incoming.isNotEmpty() ->
                 oldLinks + IntakeBodies.childImages(s, intake, fields, intakeTarget, item).filter { link -> link.mediaId in incoming && oldLinks.none { it.mediaId == link.mediaId } }
             prior != null -> oldLinks
@@ -178,7 +185,9 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
         val links = baseLinks.map { link ->
             val accepted = segmentChanges.filter { it.applied == ReviewState.CORRECT && problem(it) == target.problem && it.value.segment?.mediaId == link.mediaId }
                 .map { requireNotNull(it.value.segment).copy(problemIndex = 0, userEdited = true, confidence = Confidence.CONFIRMED) }
-            link.copy(segments = link.segments.filterNot { it.id in changedSegmentIds } + accepted)
+            val restored = segmentChanges.filter { it.id in restoring && it.applied == ReviewState.PENDING && problem(it) == target.problem && it.value.segment?.mediaId == link.mediaId &&
+                (transcriptKinds.any { kind -> item.sourceOf(kind)?.pieces?.any { piece -> piece.fieldId == it.id } == true } || it.value.segment?.role in setOf(MediaRole.QUESTION, MediaRole.NOTE)) }.map { it.value.segment!!.copy(problemIndex = 0) }
+            link.copy(segments = link.segments.filterNot { it.id in changedSegmentIds } + accepted + restored)
         }
         val changedInput = prior != null && (listOf(prior.title, prior.text, prior.work, prior.annotation, prior.knowledge, prior.methods) !=
             listOf(item.title, item.text, item.work, item.annotation, item.knowledge, item.methods) || oldLinks != links ||
@@ -186,7 +195,7 @@ internal fun Dialogues.applyDecisions(s: Snapshot, d: ReviewDialogue, operationI
         if (changedInput) item = item.copy(inputVersion = item.inputVersion + 1)
         val unresolved = own.any { !it.kind.isLink && it.applied in setOf(ReviewState.PENDING, ReviewState.UNSURE) }
         item = if (intake?.defaultAdoption == true) item.copy(updatedAt = now(), needsCheck = false,
-            uncertainty = if (target.problem in bodyTargets) "" else item.uncertainty) else item.copy(updatedAt = now(), needsCheck = unresolved,
+            uncertainty = own.firstOrNull { it.kind == ReviewKind.TEXT }?.let { restoring[it.id]?.uncertainty } ?: if (target.problem in bodyTargets) "" else item.uncertainty) else item.copy(updatedAt = now(), needsCheck = unresolved,
             uncertainty = if (unresolved) "核对中：仍有未解决分项" else "逐项核对完成；数学结论仍需检验")
         next = next.copy(items = next.items.filterNot { it.id == item.id } + item, links = next.links.filterNot { it.itemId == item.id } + links)
         val segmentFields = own.filter { it.kind == ReviewKind.SEGMENT }

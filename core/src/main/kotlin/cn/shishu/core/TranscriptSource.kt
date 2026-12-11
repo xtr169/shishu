@@ -13,6 +13,10 @@ internal val transcriptKinds = listOf(ReviewKind.WORK, ReviewKind.ANNOTATION)
 internal val transcriptDenials = setOf(ReviewState.REJECTED, ReviewState.UNSURE)
 private val genericAttribution = setOf("未知", "不明", "作者不明", "归属不明", "红笔", "红色", "手写", "题号相邻", "整图角色", "用户明确指定图片角色", "已人工编辑", "unknown")
 internal fun ImageSegment.hasTranscriptBasis() = attribution.isNotBlank() && attribution.trim().lowercase() !in genericAttribution
+internal fun ImageSegment.usableBody(link: ItemMedia, position: Int, reviewed: Boolean = false) = problemIndex == position &&
+    mediaId == link.mediaId && cropVersion == link.cropVersion && role in setOf(MediaRole.QUESTION, MediaRole.NOTE) && text.isNotBlank() && hasTranscriptBasis() &&
+    (!link.userRole || link.role in setOf(MediaRole.AUTO, MediaRole.MIXED, role)) && (reviewed || confidence == Confidence.SUPPORTED ||
+    userEdited && confidence == Confidence.CONFIRMED || !userEdited && confidence == Confidence.PENDING && legible)
 internal fun ImageSegment.belongsTo(kind: ReviewKind) = when (kind) {
     ReviewKind.WORK -> role == MediaRole.WORK && author == ImageAuthor.STUDENT
     ReviewKind.ANNOTATION -> role == MediaRole.ANNOTATION && author == ImageAuthor.TEACHER

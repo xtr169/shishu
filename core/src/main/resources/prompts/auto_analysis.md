@@ -16,3 +16,4 @@ category只允许CONCEPT/METHOD/REASONING/CALCULATION/READING。source只允许S
 每题可另给 printedNumber（只抄清楚可见的原题号，1–4 位数字字符串，否则 null）。problemIndex 只是本次响应内位置，绝不是印刷题号。每个 items[i].bodyConfidence 只判断题干或笔记原文能否可靠转录：条件完整清楚才为 SUPPORTED，否则 PENDING 并在 uncertainty 指出缺哪段。整体 confidence 可以因作答/错因不明为 PENDING；不要将该状态冒充题干不清或学生表现。任何字段均不得代替用户确认。
 整页用一次响应：knowledgeChanges 描述有来源的结构，不为整页猜归属。每个 items[i].knowledge / methods 分别列该题实际涉及的已提供 ID、批内 @引用或唯一规范名。不向未保存的子题编造 ID。已有节点用真实 ID，不重复 ADD。
 能分清的题分别返回。只有一段字迹不清时，照录可读部分，在 uncertainty 写明缺处；整段无法辨认或分题归属不成立时，以 boundaryClear:false 留在原页，text 可为空，不拼造一道题。可疑但能逐字辨读、题目和作者均明确的作答片段可标 confidence:PENDING、legible:true；这不是学习证据。
+学生步骤与教师批注按可独立定位的原行返回 segments，便于只修错行。跨行公式不能可靠拆开时保留原段；不要合并不同题、不同作者的行，不要改正学生的错式。

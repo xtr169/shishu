@@ -93,6 +93,7 @@ object IntakeProjector {
         val drafts = s.captures.filter { it.state != CaptureState.CLOSED }.map { it.itemId }.toSet(); val pending = s.pendingImages.groupingBy { it.itemId }.eachCount()
         val children = s.receipts.flatMap { receipt -> receipt.targets.filter { it.itemId != receipt.sourceId && it.body == BodyState.SAVED }.map { it.itemId to receipt } }.toMap()
         val suggestions = s.knowledgeProposals.filter { it.taskId!=null && it.needsDecision }.groupBy { it.taskId }
+        val dialogues = s.dialogues.associateBy { it.sourceTaskId to it.itemId }
         return items.mapValues { (id, item) ->
             val receipt = receipts[item.currentIntakeId]; val task = tasks[receipt?.taskId]; val targets = receipt?.targets.orEmpty()
             val remaining = targets.filter { it.body == BodyState.PENDING }; val saved = targets.filter { it.body == BodyState.SAVED && it.mergedInto == null }; val skipped = targets.count { it.body == BodyState.SKIPPED }
@@ -104,7 +105,9 @@ object IntakeProjector {
                 id in drafts -> IntakeView(if (id in pending) "草稿已保留 · 还有 ${pending[id]} 张图片待处理" else "草稿已保留", IntakeAction.EDIT, "继续这份草稿", receipt, attention = true)
                 receipt == null -> IntakeView(if (id in children) "已存子题 · 可查看来源" else "本地资料 · 无本次收录回执")
                 receipt.defaultAdoption && targets.isNotEmpty() -> {
-                    val parts = remaining.size + receipt.localSegments.size
+                    val distinctSegments = dialogues[receipt.taskId to receipt.sourceId]?.fields.orEmpty().count { field -> field.id in receipt.localSegments &&
+                        (field.problemIndex() == null || saved.any { it.position == field.problemIndex() }) }
+                    val parts = remaining.size + distinctSegments
                     val summary = if (item.kind == ItemKind.NOTE) "已收 ${ids.size} 份笔记" else "已收 ${ids.size} 道"
                     IntakeView(listOfNotNull(summary, if (parts > 0) "原页有 $parts 处未辨明" else null,
                         if (missing > 0) "已移除 $missing 道" else null, if (skipped > 0) "跳过 $skipped 道" else null).joinToString("，"), receipt = receipt, openIds = ids)

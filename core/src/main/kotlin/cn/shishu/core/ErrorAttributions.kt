@@ -5,7 +5,7 @@ data class ErrorAttribution(val itemId: String, val receiptId: String, val dialo
     val quote: String, val condition: String, val explanation: String, val image: ImageSource?, val origin: ReviewOrigin)
 
 object ErrorAttributions {
-    private data class WorkLine(val number: Int, val text: String, val segmentId: String?, val image: ImageSource?, val eligible: Boolean)
+    private data class WorkLine(val number: Int, val text: String, val segmentId: String?, val image: ImageSource?, val eligible: Boolean, val relocated: Boolean = false)
     private val nonStudent = Regex("老师|教师|批注|参考解答|参考答案|答案解析|作者不明|归属不明|他人作答|同学的解")
     private val studentHeading = Regex("^\\s*(我的原始作答|我的作答|我的过程|学生原始作答)\\s*[：:]?\\s*$")
     private val clauseBreak = Regex("[，。；：;]")
@@ -44,9 +44,10 @@ object ErrorAttributions {
             val text = ArrayList<String>(); val parts = ArrayList<WorkLine>()
             for (piece in source.pieces) {
                 val field = fields[piece.fieldId] ?: return emptyList(); val segment = field.value.segment ?: return emptyList()
-                val valid = piece.image in images && batch.originalStudentPiece(field, target.position, piece.image)
+                val relocated = batch.relocatedStudentPiece(field, target.position, piece.image)
+                val valid = piece.image in images && (batch.originalStudentPiece(field, target.position, piece.image) || relocated)
                 text += segment.text
-                segment.text.lines().forEach { parts += WorkLine(parts.size + 1, it, batch.originalSegmentId(field), piece.image, valid) }
+                segment.text.lines().forEach { parts += WorkLine(parts.size + 1, it, batch.originalSegmentId(field), piece.image, valid, relocated) }
             }
             if (text.joinToString("\n") != item.work) return emptyList()
             parts
@@ -72,6 +73,7 @@ object ErrorAttributions {
                 field.kind != ReviewKind.ERROR || error.source != original.source || field.eventId == null || field.eventId != Dialogues.stable("analysis:${task.id}:$itemId:$index") || !anchorsOnly && (!clean(dialogue, field) ||
                     field.eventId in snapshot.preferences.suppressedEventIds || snapshot.events.any { it.id == field.eventId && (it.excluded || it.origin != EvidenceOrigin.AI_INFERENCE) })) return@mapIndexedNotNull null
             val line = lines.singleOrNull { error.quote in it.text } ?: return@mapIndexedNotNull null
+            if (line.relocated && (line.segmentId !in original.segmentIds || original.conditionQuote.isBlank() || original.conditionQuote !in bodyLines)) return@mapIndexedNotNull null
             if (!line.eligible || line.text.indexOf(error.quote) != line.text.lastIndexOf(error.quote) || (line.image != null) != (error.source == QuoteSource.EXTRACTED_WORK) ||
                 error.segmentIds.isNotEmpty() && (line.segmentId !in error.segmentIds || !segments.containsAll(error.segmentIds))) return@mapIndexedNotNull null
             if (ErrorChecks.isTrial(line.text, lines.getOrNull(line.number - 2)?.takeIf { it.eligible }?.text, lines.getOrNull(line.number)?.takeIf { it.eligible }?.text)) return@mapIndexedNotNull null

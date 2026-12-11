@@ -31,8 +31,7 @@ object IntakeBodies {
         val pieces = transcriptKinds.mapNotNull(item::sourceOf).filter { it.receiptId == receipt.id }.flatMap { it.pieces }.associateBy { it.fieldId }
         return snapshot.links.filter { it.itemId == receipt.sourceId }.mapNotNull { link ->
             val body = fields.filter { it.kind == ReviewKind.SEGMENT && it.state !in transcriptDenials && it.applied !in transcriptDenials }
-                .filter { field -> field.id in pieces || field.value.segment?.let { it.role in setOf(MediaRole.QUESTION, MediaRole.NOTE) && it.hasTranscriptBasis() &&
-                    (field.applied == ReviewState.CORRECT || it.confidence == Confidence.SUPPORTED) } == true }
+                .filter { field -> field.id in pieces || field.value.segment?.let { it.usableBody(link, target.position, field.applied == ReviewState.CORRECT) && it.text in item.text } == true }
                 .mapNotNull { it.value.segment }.filter { it.mediaId == link.mediaId && it.cropVersion == link.cropVersion && it.problemIndex == target.position }
             if (body.isEmpty() && link.role in setOf(MediaRole.WORK, MediaRole.ANNOTATION)) null
             else link.copy(itemId = target.itemId, role = body.map { it.role }.distinct().singleOrNull() ?: MediaRole.UNKNOWN,
@@ -44,6 +43,7 @@ object IntakeBodies {
         val item = s.item(receipt.sourceId)
         val dialogue = s.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == item.id }
         require(item.currentIntakeId == receipt.id && !item.archived && !Captures.blocked(s, item.id) &&
+            (!receipt.defaultAdoption || receipt.transcriptionAllowed && s.preferences.autoConsent && s.preferences.autoAnalysis) &&
             (receipt.responseDigest.isEmpty() || s.tasks.singleOrNull { it.id == receipt.taskId }?.let { transcriptDigest(it.artifact) } == receipt.responseDigest) &&
             dialogue.invalidReason.isBlank() && dialogue.images == receipt.images && dialogue.images == Dialogues.images(s, item.id) &&
             item.inputVersion == dialogue.inputVersion && TaskQueue.digest(s, item.id) == dialogue.inputDigest) { "原页已编辑、重裁或移除子题；旧候选没有覆盖资料" }
@@ -56,17 +56,44 @@ object IntakeBodies {
 
     internal fun adopt(s: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue, proposal: AnalysisProposal): Snapshot {
         val batch = requireNotNull(TranscriptBatch.verified(s, receipt, dialogue, textOnly = true)) { "收录与本次发送的来源不一致" }
+        val held = mutableSetOf<String>()
         val ids = receipt.targets.filter { target ->
             val field = text(dialogue, target.position)
             val prior = s.items.find { it.id == target.itemId }
             val originalText = prior != null && !prior.aiFilledText && prior.text.isNotBlank() && field.value.text == prior.text && field.origin == ReviewOrigin.USER_PROVIDED
             val part = proposal.items[target.position]
-            batch.current(target) && part.boundaryClear && (originalText || eligible(dialogue, field)) &&
+            if (!originalText && priorDecision(s, receipt, target, part.text)) held += target.itemId
+            batch.current(target) && target.itemId !in held && part.boundaryClear && (originalText || eligible(dialogue, field)) &&
                 dialogue.edits.none { it.change.fieldId == field.id } && field.id !in dialogue.unresolved &&
                 (prior == null || prior.id == receipt.sourceId) && (prior == null || originalText || prior.aiFilledText || prior.text.isBlank())
         }.mapTo(mutableSetOf()) { it.itemId }
-        val saved = if (ids.isEmpty()) settle(s, receipt) else write(s, receipt.id, dialogue.revision, ids, Dialogues.stable("transcription:${receipt.id}"), automatic = true).snapshot
+        val marked = if (held.isEmpty()) receipt else receipt.copy(targets = receipt.targets.map { if (it.itemId in held) it.copy(uncertainty = "此处已有人工决定，原资料未改动") else it })
+        val start = if (held.isEmpty()) s else {
+            val heldFields = receipt.targets.filter { it.itemId in held }.map { text(dialogue, it.position).id }.toSet()
+            Intakes.put(Dialogues.put(s, dialogue.copy(fields = dialogue.fields.map { if (it.id in heldFields) it.copy(locked = true, origin = ReviewOrigin.EXISTING) else it })), marked)
+        }
+        val saved = if (ids.isEmpty()) settle(start, marked) else write(start, receipt.id, dialogue.revision, ids, Dialogues.stable("transcription:${receipt.id}"), automatic = true).snapshot
         return localize(saved, receipt.id)
+    }
+
+    private fun priorDecision(snapshot: Snapshot, receipt: IntakeReceipt, target: IntakeTarget, candidate: String): Boolean {
+        val media = receipt.images.map { it.mediaId }.toSet()
+        for (prior in snapshot.receipts) {
+            if (prior.id == receipt.id || prior.sourceId != receipt.sourceId || prior.targets.isEmpty() ||
+                prior.images.none { it.mediaId in media } && (media.isNotEmpty() || prior.images.isNotEmpty())) continue
+            val dialogue = snapshot.dialogues.singleOrNull { it.sourceTaskId == prior.taskId && it.itemId == prior.sourceId } ?: continue
+            val undone = prior.revisions.mapNotNull { it.inverseOf }.toSet()
+            for (old in prior.targets) {
+                val field = text(dialogue, old.position)
+                val sameNumber = old.printedNumber != null && old.printedNumber == target.printedNumber && prior.targets.count { it.printedNumber == old.printedNumber } == 1 && receipt.targets.count { it.printedNumber == target.printedNumber } == 1
+                if (old.itemId != target.itemId && !sameNumber && field.value.text != candidate && dialogue.applications.none { app -> app.changes.any { it.fieldId == field.id && it.before.text == candidate } }) continue
+                if (old.body == BodyState.SKIPPED || field.applied in transcriptDenials || field.state in transcriptDenials || old.mergedInto != null ||
+                    prior.revisions.any { row -> row.id !in undone && old.itemId in row.affected && row.kind in setOf(IntakeEditKind.SPLIT, IntakeEditKind.MERGE, IntakeEditKind.NUMBER) } ||
+                    field.locked && (field.value.text != candidate || field.origin == ReviewOrigin.USER_PROVIDED) ||
+                    snapshot.items.find { it.id == old.itemId }?.let { it.text.isNotBlank() && !it.aiFilledText && it.text != candidate } == true) return true
+            }
+        }
+        return false
     }
 
     internal fun localize(snapshot: Snapshot, receiptId: String): Snapshot {
@@ -74,11 +101,12 @@ object IntakeBodies {
         if (!receipt.defaultAdoption) return snapshot
         val dialogue = snapshot.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }
         val material = receipt.targets.filter { it.body == BodyState.SAVED && it.mergedInto == null }.mapNotNull { target -> snapshot.items.find { it.id == target.itemId } }
+        val saved = material.associateBy { it.id }; val images = snapshot.links.filter { it.itemId == receipt.sourceId }.associateBy { it.mediaId }
         val used = material.flatMap { item -> transcriptKinds.flatMap { item.sourceOf(it)?.pieces.orEmpty() } }.map { it.fieldId }.toSet()
         val local = dialogue.fields.filter { field -> field.value.segment?.let { segment ->
+            val target = segment.problemIndex?.let(receipt.targets::getOrNull); val item = saved[target?.itemId]; val link = images[segment.mediaId]
             field.kind == ReviewKind.SEGMENT && field.id !in used && field.applied !in transcriptDenials &&
-                !(segment.role in setOf(MediaRole.NOTE, MediaRole.QUESTION) && segment.problemIndex?.let { receipt.targets[it].body } == BodyState.SAVED &&
-                    (field.applied == ReviewState.CORRECT || segment.confidence == Confidence.SUPPORTED && segment.hasTranscriptBasis()))
+                !(target != null && item != null && link != null && segment.usableBody(link, target.position, field.applied == ReviewState.CORRECT) && segment.text in item.text)
         } == true }.mapTo(mutableSetOf()) { it.id }
         return if (local == receipt.localSegments) snapshot else Intakes.put(snapshot, receipt.copy(localSegments = local))
     }
@@ -118,8 +146,9 @@ object IntakeBodies {
         val receipt = s.receipts.single { it.id == receiptId }; val selected = receipt.targets.filter { it.itemId in ids }
         require(ids.isNotEmpty() && selected.size == ids.size && operation.matches(Regex("[a-f0-9-]{36}"))) { "请选择这次收录中的题" }
         val existing = s.dialogues.single { it.itemId == receipt.sourceId && it.sourceTaskId == receipt.taskId }
+        require(s.receipts.none { it.revisions.any { row -> row.id == operation } } && s.dialogues.none { it.id != existing.id && it.applications.any { row -> row.id == operation } }) { "保存标识已用于其他修订或会话" }
         existing.applications.find { it.id == operation }?.let { prior ->
-            require(prior.requestedIds == selected.map { text(existing,it.position).id }.toSet()) { "这次保存标识已用于其他范围" }
+            require(prior.intent.isEmpty() && prior.revision == revision && prior.requestedIds == selected.map { text(existing,it.position).id }.toSet()) { "这次保存标识已用于其他确认、版本或范围" }
         }
         if (selected.all { it.body == BodyState.SAVED }) return SavedBodies(s, selected.map { s.item(it.itemId).id })
         require(selected.none { it.body == BodyState.SAVED }) { "请选择尚未保存的正文；已存题不必重复加入" }

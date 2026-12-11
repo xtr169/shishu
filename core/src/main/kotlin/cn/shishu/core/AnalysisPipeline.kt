@@ -60,31 +60,48 @@ object AnalysisPipeline {
         val segments = links.values.flatMap { link ->
             val manual = link.segments.filter { it.userEdited && it.cropVersion == link.cropVersion }
             val raw = p.segments.filter { it.mediaId == link.mediaId }
-            if (intake) intakeSegments(link, raw, manual) else if (manual.isNotEmpty()) manual else raw.map { segment ->
+            if (intake) intakeSegments(link, raw, manual, p.items.indices) else if (manual.isNotEmpty()) manual else raw.map { segment ->
                 val role = if (link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED)) link.role else segment.role
                 val author = if (link.userRole) when(link.role) { MediaRole.WORK -> ImageAuthor.STUDENT; MediaRole.ANNOTATION -> ImageAuthor.TEACHER; else -> segment.author } else segment.author
                 segment.copy(role = role, author = author, userEdited = false, cropVersion = link.cropVersion,
                     attribution = if (link.userRole && link.role in setOf(MediaRole.WORK, MediaRole.ANNOTATION)) "用户明确指定图片角色" else segment.attribution)
             }
         }
-        return p.forCollection(s.item(itemId).collection).copy(segments = segments,
+        val parts = if (!intake) p.items else p.items.mapIndexed { position, part ->
+            val own = segments.filter { it.usableBody(links.getValue(it.mediaId), position) }
+            val grounded = own.flatMap { it.text.lines() }.map { it.trim() }.toSet()
+            val groups = (p.segments + segments).distinctBy { it.text }.map { segment -> segment.text.lines().map { it.trim() }.filter { it.isNotEmpty() } }
+            val foreign = groups.flatten().toSet() - grounded
+            val borders = groups.flatMap { listOfNotNull(it.firstOrNull(), it.lastOrNull()) }.distinct().filter { it.length >= 3 && it in foreign }
+            val lines = part.text.lines()
+            val kept = lines.filterNot { line -> line.trim() !in grounded && (line.trim() in foreign || borders.any { it in line }) }
+            val uncertain = own.any { it.confidence == Confidence.PENDING && it.text in part.text }
+            part.copy(text = if (kept.size != lines.size) kept.joinToString("\n").trim() else part.text,
+                bodyConfidence = if (uncertain) Confidence.PENDING else part.bodyConfidence)
+        }
+        return p.forCollection(s.item(itemId).collection).copy(items = parts, segments = segments,
             extractedWork = segments.filter { it.role == MediaRole.WORK && it.author == ImageAuthor.STUDENT && it.problemIndex == 0 && it.attribution.isNotBlank() }.joinToString("\n") { it.text },
             extractedAnnotation = segments.filter { it.role == MediaRole.ANNOTATION && it.author == ImageAuthor.TEACHER && it.problemIndex == 0 }.joinToString("\n") { it.text })
     }
-    private fun intakeSegments(link: ItemMedia, raw: List<ImageSegment>, manual: List<ImageSegment>): List<ImageSegment> {
+    private fun intakeSegments(link: ItemMedia, raw: List<ImageSegment>, manual: List<ImageSegment>, positions: IntRange): List<ImageSegment> {
         val used = mutableSetOf<String>()
+        val unmapped = manual.filter { saved -> raw.none { it.id == saved.id } && raw.count { it.text == saved.text } != 1 }
         val bound = raw.map { segment ->
             val local = manual.singleOrNull { it.id == segment.id } ?: manual.singleOrNull { it.text == segment.text && raw.count { other -> other.text == segment.text } == 1 }
             if (local != null && used.add(local.id)) {
-                local.copy(problemIndex = segment.problemIndex, attribution = segment.attribution,
-                    confidence = if (local.role == segment.role && local.author == segment.author && local.text == segment.text) local.confidence else Confidence.PENDING)
+                val agrees = local.role == segment.role && local.author == segment.author && local.text == segment.text &&
+                    (local.problemIndex == null || local.problemIndex == segment.problemIndex) && segment.cropVersion in setOf(0L, link.cropVersion)
+                local.copy(problemIndex = if (agrees) segment.problemIndex else local.problemIndex?.takeIf { it in positions },
+                    attribution = if (agrees) local.attribution.ifBlank { segment.attribution } else local.attribution, legible = agrees && local.legible,
+                    confidence = if (agrees) local.confidence else Confidence.PENDING)
             } else {
-                val conflict = manual.isNotEmpty() || link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) && link.role != segment.role
-                segment.copy(userEdited = false, cropVersion = link.cropVersion, legible = segment.legible && !conflict && segment.cropVersion in setOf(0L, link.cropVersion), confidence =
+                val conflict = unmapped.any { it.problemIndex == null || segment.problemIndex == null || it.problemIndex == segment.problemIndex } || manual.any { it.id == segment.id || it.text == segment.text } ||
+                    link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) && link.role != segment.role
+                segment.copy(userEdited = false, cropVersion = link.cropVersion, legible = segment.legible && !conflict && segment.confidence != Confidence.CONFIRMED && segment.cropVersion in setOf(0L, link.cropVersion), confidence =
                     if (conflict || segment.confidence == Confidence.CONFIRMED || segment.cropVersion !in setOf(0L, link.cropVersion)) Confidence.PENDING else segment.confidence)
             }
         }
-        return bound + manual.filterNot { it.id in used }.map { it.copy(problemIndex = null, attribution = "", confidence = Confidence.PENDING) }
+        return bound + manual.filterNot { it.id in used }.map { it.copy(problemIndex = it.problemIndex?.takeIf(positions::contains), legible = false, confidence = Confidence.PENDING) }
     }
     private fun evidence(item: Item, proposal: AnalysisProposal, error: ErrorCandidate): Boolean = when(error.source) {
         QuoteSource.STUDENT_WORK -> item.hasWrittenWork() && error.quote in item.work

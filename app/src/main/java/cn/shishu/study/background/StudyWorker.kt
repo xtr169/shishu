@@ -24,7 +24,7 @@ class StudyWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
             // Capture the exact claim snapshot atomically: edits during a run affect the next run.
             repo.change { TaskQueue.claim(it, id, lease, expectedGeneration = before.generation, expectedStage = before.stage).also { claimed -> execution = claimed } }
             if (!TaskQueue.owns(repo.state.value, id, lease)) {
-                return@stage if (repo.state.value.tasks.any { it.id == id && it.status in TaskQueue.runnable }) Result.retry() else Result.success()
+                return@stage if (repo.state.value.tasks.any { it.id == id && it.generation == before.generation && it.stage == before.stage && it.status in TaskQueue.runnable }) Result.retry() else Result.success()
             }
             try {
                 val task = execution.tasks.first { it.id == id }

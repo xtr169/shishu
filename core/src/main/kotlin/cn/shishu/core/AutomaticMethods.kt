@@ -52,7 +52,7 @@ object AutomaticMethods {
             .fold(next) { snapshot, receipt -> reconcile(snapshot, receipt.id) }
     }
 
-    internal fun reconcile(s: Snapshot, receiptId: String, onlyExistingFor: Set<String>? = null): Snapshot {
+    internal fun reconcile(s: Snapshot, receiptId: String, onlyExistingFor: Set<String>? = null, revisedSegments: Set<String> = emptySet()): Snapshot {
         val receipt = s.receipts.singleOrNull { it.id == receiptId } ?: return s
         val rows = MethodEvidence.rows(s, receipt); if (rows.isEmpty()) return s
         val dialogue = s.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }
@@ -68,7 +68,7 @@ object AutomaticMethods {
             if (id in s.preferences.suppressedEventIds || old?.excluded == true || old != null && (old.performances.none { it.source != null } ||
                     old.sampleKey != sitting.sampleKey || old.time != sitting.time || old.history.size >= 100)) continue
             val fresh = rows[item.id].orEmpty().filterNot { suppression(id, it.methodId) in s.preferences.suppressedEventIds }
-                .filter { !existingOnly || old?.performances.orEmpty().any { prior -> prior.source?.methodId == it.methodId } }
+                .filter { !existingOnly || old?.performances.orEmpty().any { prior -> prior.source?.methodId == it.methodId } || old != null && it.source?.fieldId in revisedSegments }
             if (fresh.isEmpty()) continue
             val performances = if (old?.manualOverride != true) fresh else old.performances.map { prior ->
                 val current = fresh.singleOrNull { it.methodId == prior.source?.methodId }

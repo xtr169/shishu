@@ -4,7 +4,9 @@
 
 - 已将有派发凭据的当前收录接到多题正文写入器；AI 来源、人工决定与独立目录提案分别保存。未明分界、替换响应与跨题证据仍有负例。
 - 基线离线 `:core:test --tests '*IntakeFlowTest'` 通过。改动后首次 `:core:test --rerun` 实跑 354 项，20 项失败；针对旧手选前提和缺少真实派发的测试已调整，最终回归与学生路径见 `docs/iteration12/05-defaults.md`。不涉及 APK 或真机。
-- 结果和单题均已接到「修订」；题号与分题使用稳定资料身份，作者和归属更正复用逐项写入器。离线 `:app:compileDebugKotlin` 通过。定向 `:core:test --tests '*I12DefaultAdoptionTest' --tests '*I12ReviewLinkBoundaryTest'` 通过（6 项新用例和原 12 项），实测 SQLite 重开、真实环回请求、局部撤证、回滚保护和备份。接下来补边界并跑全量门禁。
+- 结果和单题均已接到「修订」；题号与分题使用稳定资料身份，作者和归属更正复用逐项写入器。离线 `:app:compileDebugKotlin` 通过。定向 `:core:test --tests '*I12DefaultAdoptionTest' --tests '*I12ReviewLinkBoundaryTest'` 通过（首批 6 项新用例和原 11 项），实测 SQLite 重开、环回请求、局部撤证、回滚保护和备份。
+- 补测移到有独立依据的目标题时沿用原场次、撤回未判片段的人工归属、手工绑定与错裁冲突的隔离；加入拆题还原 AI 来源及原批目录影响签名保护。阶段性离线 `:core:test --rerun :app:compileDebugKotlin :app:testDebugUnitTest` 通过，47 套 363 项，应用单测无源码。收尾复跑包含重裁后的锁定/跳过、备份历史篡改负例和 UI 写权限接线。
+- 补强重裁保护时，全量复跑发现 01 的「重复行、重排、旧题保护」1 项失败：把上次手存的相同 AI 正文也判作冲突。改为区分手改/否决与逐字相同的旧转录；新收录不覆盖旧题，保留逐行和跨作者撤回断言。修后全量复跑通过；最后另核对未明处计数和手存/修订操作标识不能串用。
 
 ## 第十轮 · 0.6.1（仅笔记归类和任务模型显示）
 
