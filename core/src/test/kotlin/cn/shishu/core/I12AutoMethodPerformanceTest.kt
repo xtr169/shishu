@@ -134,8 +134,8 @@ class I12AutoMethodPerformanceTest {
         val raw = good.copy(items = listOf(first, first.copy(text = "8. 解另一方程。", printedNumber = "8")), segments = listOf(part, teacher),
             methodObservations = listOf(row, row.copy(problemIndex = 1, printedNumber = "8"), row.copy(problemIndex = 1, printedNumber = "8", segmentId = teacher.id)))
         val page = finish(dispatch(initial), codec.encodeToString(raw)); val receipt = page.receipts.single(); val (left, right) = receipt.targets
-        assertTrue(page.methodAttempts.isEmpty()); val savedSecond = tx(page) { IntakeBodies.saveBodies(it, receipt.id, it.dialogues.single().revision, setOf(right.itemId), newId()).snapshot }
-        assertTrue(savedSecond.methodAttempts.isEmpty()); val both = tx(savedSecond) { IntakeBodies.saveBodies(it, receipt.id, it.dialogues.single().revision, setOf(left.itemId), newId()).snapshot }
+        val both = RecordCodec.decode(RecordCodec.encode(page)); assertTrue(receipt.targets.all { it.body == BodyState.SAVED })
+        assertTrue(both.dialogues.single().applications.isEmpty()); assertTrue(AutomaticMethods.visible(both, right.itemId).isEmpty()); assertEquals(teacher.text, both.item(right.itemId).annotation)
         val attempt = AutomaticMethods.visible(both).single(); assertEquals(left.itemId, attempt.itemId); assertEquals(part.id, attempt.performances.single().source!!.segmentId)
         val ref = attempt.performances.single().source!!; assertEquals(initial.media.last().id, ref.image!!.effectiveMediaId)
         val stale = both.saveItem(both.item(left.itemId).copy(text = "7. 条件已改")); assertTrue(AutomaticMethods.visible(stale).isEmpty()); assertTrue(Mastery.estimate(stale, split.id)!!.steps.isEmpty())

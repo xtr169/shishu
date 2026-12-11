@@ -1,5 +1,10 @@
 # 开发进度
 
+## 第十二轮 · 05 默认采用
+
+- 已将有派发凭据的当前收录接到多题正文写入器；AI 来源、人工决定与独立目录提案分别保存。未明分界、替换响应与跨题证据仍有负例。
+- 基线离线 `:core:test --tests '*IntakeFlowTest'` 通过。改动后首次 `:core:test --rerun` 实跑 354 项，20 项失败；针对旧手选前提和缺少真实派发的测试已调整，最终回归与学生路径见 `docs/iteration12/05-defaults.md`。不涉及 APK 或真机。
+
 ## 第十轮 · 0.6.1（仅笔记归类和任务模型显示）
 
 - 从干净 `f773997` 建立 `fix/notes-model-ids`，`sha256sum -c .orchestration/i10/preserved-dist.sha256` 初检 163/163 通过。

@@ -16,7 +16,7 @@ import java.util.Locale
     val images: List<ImageSource>, val taskId: String? = null, val localReason: String = "", val createdAt: Long = now(),
     val targets: List<IntakeTarget> = emptyList(), val directoryAllowed: Boolean = true, val directoryNote: String = "", val revision: Long = 1,
     val transcriptionAllowed: Boolean = true, val responseDigest: String = "", val methodSitting: MethodSitting? = null,
-    val directoryScope: Map<String, Long>? = null)
+    val directoryScope: Map<String, Long>? = null, val defaultAdoption: Boolean = false, val localSegments: Set<String> = emptySet())
 
 internal fun IntakeReceipt.dispatchStamp() = transcriptDigest("$id:$sourceId:$taskId:$version:$digest:" + images.joinToString(";") { "${it.mediaId}:${it.effectiveMediaId}:${it.cropVersion}" })
 internal fun IntakeReceipt.workStamp(work: String) = transcriptDigest("${dispatchStamp()}\u0000$work")
@@ -51,6 +51,7 @@ object Intakes {
             if(receipt.targets.isNotEmpty()) {
                 val dialogue=dialogues[receipt.taskId to receipt.sourceId]?.singleOrNull()
                 require(dialogue!=null && dialogue.images==receipt.images && dialogue.targets.map { it.itemId }==receipt.targets.map { it.itemId } &&
+                    receipt.localSegments.size <= 100 && receipt.localSegments.all { id -> dialogue.fields.any { it.id == id && it.kind == ReviewKind.SEGMENT } } &&
                     receipt.targets.all { target -> (!target.transcriptChecked || target.body == BodyState.SAVED) &&
                         (target.body != BodyState.SAVED || dialogue.targets.getOrNull(target.position)?.version != null) &&
                         (transcriptKinds + ReviewKind.TEXT).all { kind -> dialogue.fields.count { it.problem == target.position && it.kind == kind } == 1 } }) { "回执与正文核对来源不一致" }
@@ -98,6 +99,12 @@ object IntakeProjector {
             val body = when {
                 id in drafts -> IntakeView(if (id in pending) "草稿已保留 · 还有 ${pending[id]} 张图片待处理" else "草稿已保留", IntakeAction.EDIT, "继续这份草稿", receipt, attention = true)
                 receipt == null -> IntakeView(if (id in children) "已存子题 · 可查看来源" else "本地资料 · 无本次收录回执")
+                receipt.defaultAdoption && targets.isNotEmpty() -> {
+                    val parts = remaining.size + receipt.localSegments.size
+                    val summary = if (item.kind == ItemKind.NOTE) "已收 ${ids.size} 份笔记" else "已收 ${ids.size} 道"
+                    IntakeView(listOfNotNull(summary, if (parts > 0) "原页有 $parts 处未辨明" else null,
+                        if (missing > 0) "已移除 $missing 道" else null, if (skipped > 0) "跳过 $skipped 道" else null).joinToString("，"), receipt = receipt, openIds = ids)
+                }
                 task?.status in setOf(TaskStatus.FAILED, TaskStatus.STALE, TaskStatus.PAUSED, TaskStatus.CANCELLED) && remaining.isNotEmpty() -> IntakeView("$counts · 旧候选未继续写入", IntakeAction.PROGRESS, "查看处理详情", receipt, ids, true)
                 remaining.isNotEmpty() -> IntakeView(if (saved.isEmpty() && skipped == 0) "识别到 ${targets.size} 处，待核对正文" else counts, IntakeAction.CHECK,
                     if (remaining.size == 1) "继续核对${remaining.single().label}" else "核对这页的题", receipt, ids, true)
@@ -111,7 +118,7 @@ object IntakeProjector {
                 else -> IntakeView("$local · ${task.status.displayName()}", IntakeAction.PROGRESS, "查看处理详情", receipt, attention = task.status == TaskStatus.FAILED)
             }
             val suggestion = suggestions[receipt?.taskId]?.firstOrNull()
-            if (body.action == IntakeAction.READ && suggestion != null) body.copy(action=IntakeAction.DIRECTORY,caption="查看目录建议",attention=true,proposalId=suggestion.id) else body
+            if (body.action == IntakeAction.READ && suggestion != null && receipt?.defaultAdoption != true) body.copy(action=IntakeAction.DIRECTORY,caption="查看目录建议",attention=true,proposalId=suggestion.id) else body
         }
     }
 }

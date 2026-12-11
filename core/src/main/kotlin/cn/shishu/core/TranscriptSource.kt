@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 
 @Serializable enum class TranscriptOrigin { AUTOMATIC, MANUAL, REVIEWED, REJECTED, UNSURE, PRESERVED }
-@Serializable data class TranscriptPiece(val fieldId: String, val image: ImageSource)
+@Serializable data class TranscriptPiece(val fieldId: String, val image: ImageSource, val uncertain: Boolean = false)
 @Serializable data class TranscriptSource(val origin: TranscriptOrigin, val receiptId: String? = null,
     val pieces: List<TranscriptPiece> = emptyList(), val digest: String = "", val restricted: Boolean = false)
 @Serializable data class TranscriptHold(val mediaId: String, val kind: ReviewKind, val allowedReceipt: String?)
@@ -31,7 +31,7 @@ internal fun Item.autoOwns(kind: ReviewKind): Boolean = sourceOf(kind)?.let {
 } == true
 
 fun Item.transcriptLabel(kind: ReviewKind): String = when (sourceOf(kind)?.origin) {
-    TranscriptOrigin.AUTOMATIC -> if (!autoOwns(kind)) "已有记录（来源未标注）" else if (transcript(kind).isEmpty()) "已撤回该栏的转录片段" else "自动转录（未人工核验）"
+    TranscriptOrigin.AUTOMATIC -> if (!autoOwns(kind)) "已有记录（来源未标注）" else if (transcript(kind).isEmpty()) "已撤回该栏的转录片段" else if (sourceOf(kind)!!.pieces.any { it.uncertain }) "AI 转录 · 有存疑片段（不作证据）" else if (sourceOf(kind)!!.restricted) "按修订归属转录 · 可查原行" else "自动转录（未人工核验）"
     TranscriptOrigin.MANUAL -> "手工记录"
     TranscriptOrigin.REVIEWED -> "已逐项核对"
     TranscriptOrigin.REJECTED -> "已标为有误，不自动填入"

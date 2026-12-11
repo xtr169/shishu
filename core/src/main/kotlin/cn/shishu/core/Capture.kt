@@ -13,8 +13,10 @@ import kotlinx.serialization.encodeToString
     val id: String = newId(), val mediaId: String, val role: MediaRole = MediaRole.UNKNOWN,
     val author: ImageAuthor = ImageAuthor.UNKNOWN, val text: String = "", val problemIndex: Int? = null,
     val attribution: String = "", val confidence: Confidence = Confidence.PENDING,
-    val userEdited: Boolean = false, val cropVersion: Long = 0,
-)
+    val userEdited: Boolean = false, val cropVersion: Long = 0, val legible: Boolean = false,
+) {
+    override fun toString(): String = "ImageSegment(id=$id, mediaId=$mediaId, role=$role, author=$author, text=$text, problemIndex=$problemIndex, attribution=$attribution, confidence=$confidence, userEdited=$userEdited, cropVersion=$cropVersion" + if (legible) ", legible=true)" else ")"
+}
 @Serializable data class ImageSource(val mediaId: String, val effectiveMediaId: String, val cropVersion: Long)
 @Serializable data class CaptureSession(
     val id: String = newId(), val itemId: String, val state: CaptureState = CaptureState.OPEN,

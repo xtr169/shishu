@@ -37,14 +37,14 @@ object AnalysisPipeline {
     }
     internal suspend fun request(s: Snapshot, task: StudyTask, api: ProviderApi, key: String, images: List<String>, onDelta: (String) -> Unit): String =
         request(s, task, api, key, images, onDelta) {}
-    fun parse(text: String): AnalysisProposal {
+    fun parse(text: String, intake: Boolean = false): AnalysisProposal {
         require(text.length <= 200_000)
         val plain = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val p = codec.decodeFromString<AnalysisProposal>(plain)
         require(p.methodObservations.isEmpty()) { "方法观察只接受本次已授权的收录响应" }
         p.knowledgeChanges?.let(KnowledgeChanges::validateReply)
         require(p.confidence != Confidence.CONFIRMED) { "模型不能代替用户确认" }
-        StructuredOutput.organization(codec.encodeToString(Organization(p.items)))
+        StructuredOutput.organization(codec.encodeToString(Organization(p.items)), intake)
         require(p.extractedWork.length <= 60_000 && p.extractedAnnotation.length <= 30_000 && p.errors.size <= 20 && p.errors.all {
             it.quote.length in 1..2000 && it.explanation.length in 1..2000 && it.knowledge.length in 1..60 && it.conditionQuote.length <= 2000
         }) { "分析响应超出证据限制" }
@@ -80,7 +80,7 @@ object AnalysisPipeline {
                     confidence = if (local.role == segment.role && local.author == segment.author && local.text == segment.text) local.confidence else Confidence.PENDING)
             } else {
                 val conflict = manual.isNotEmpty() || link.userRole && link.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) && link.role != segment.role
-                segment.copy(userEdited = false, cropVersion = link.cropVersion, confidence =
+                segment.copy(userEdited = false, cropVersion = link.cropVersion, legible = segment.legible && !conflict && segment.cropVersion in setOf(0L, link.cropVersion), confidence =
                     if (conflict || segment.confidence == Confidence.CONFIRMED || segment.cropVersion !in setOf(0L, link.cropVersion)) Confidence.PENDING else segment.confidence)
             }
         }

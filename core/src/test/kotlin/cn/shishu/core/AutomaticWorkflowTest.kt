@@ -18,7 +18,7 @@ class AutomaticWorkflowTest {
             val p = Provider(baseUrl = server.url("/v1").toString(), protocol = Protocol.CHAT, model = "synthetic", effort = "max", supportedEfforts = listOf("max"), stream = false)
             val empty = Snapshot(providers = listOf(p), preferences = Preferences(defaultProviderId = p.id, autoConsent = true, autoAnalysis = true))
             var s = completeIntake(empty, Item(title = "待整理资料", collection = ItemCollection.WRONG))
-            val task = s.tasks.single(); s = TaskQueue.claim(s, task.id, "request")
+            val task = s.tasks.single(); s = TaskQueue.markDispatch(TaskQueue.claim(s, task.id, "request"), task.id, "request")
             val reply = ProviderApi(true).complete(p, "synthetic-test-only", Prompts.automaticAnalysis(), listOf(Turn("user", codec.encodeToString(s.items.single().forContext()))))
             val body = codec.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
             assertEquals("max", body["reasoning_effort"]!!.jsonPrimitive.content)

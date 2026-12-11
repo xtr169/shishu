@@ -27,8 +27,9 @@ assert 'previousId=previous.id' in (core/'KnowledgeRequests.kt').read_text()
 intake = (core/'IntakeAnalysis.kt').read_text()
 assert 'Intakes.finish(s, session)' in queue and 'IntakeAnalysis.apply' in analysis
 assert 'KnowledgeChanges.receive' in intake and 'KnowledgeChanges.preview' in intake and 'KnowledgeChanges.apply' in intake
-assert 'IntakeBodies.transcribe' in intake and 'IntakeDirectory.waiting' in engine
-assert 'bodyConfidence' in intake and 'IntakeDirectory.apply' in (core/'KnowledgeActions.kt').read_text()
+assert 'IntakeBodies.adopt' in intake and 'IntakeDirectory.waiting' in engine
+bodies = (core/'IntakeBodies.kt').read_text()
+assert 'bodyConfidence' in bodies and 'part.boundaryClear' in bodies and 'batch.current(target)' in bodies and 'IntakeDirectory.apply' in (core/'KnowledgeActions.kt').read_text()
 assert 'AnalysisPipeline.' not in (core/'KnowledgeActions.kt').read_text()
 for page in (app/'ui').glob('*.kt'):
     for old in ['LocalKnowledgeManager', 'KnowledgeRequests.enqueue', '让 AI 整理', 'vm.ai.analyze', 'NavigationBarItem(']:

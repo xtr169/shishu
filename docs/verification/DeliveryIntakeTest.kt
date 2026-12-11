@@ -59,6 +59,23 @@ class DeliveryIntakeTest {
         } } finally {directory.deleteRecursively()}
     }
 
+    @Test fun onePageReopensAsThreeResultsWithoutSavingASelection() = runBlocking {
+        MockWebServer().use { server ->
+            val item = Item(title = "三题合成原页")
+            val bytes = java.io.ByteArrayOutputStream().use { output ->
+                ImageIO.write(BufferedImage(12, 12, BufferedImage.TYPE_INT_RGB), "png", output); output.toByteArray()
+            }
+            val media = Media(file = "${newId()}.png", sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }, size = bytes.size.toLong(), mime = "image/png")
+            val ready = completeIntake(start(server).copy(media = listOf(media), links = listOf(ItemMedia(item.id, media.id, effectiveMediaId = media.id, choice = ImageChoice.WHOLE))), item)
+            val proposal = AnalysisProposal((5..7).map { OrganizedItem("", "条件 $it", printedNumber = it.toString()) }, confidence = Confidence.SUPPORTED)
+            val stored = finish(server, ready, proposal, ImagePayloads.encode(ready, item.id) { bytes })
+            val reopened = RecordCodec.decode(RecordCodec.encode(stored)); val result = IntakeProjector.all(reopened).getValue(item.id)
+            assertEquals("已收 3 道", result.summary); assertEquals(listOf("条件 5", "条件 6", "条件 7"), result.openIds.map { reopened.item(it).text })
+            assertTrue(result.openIds.all { id -> reopened.links.single { it.itemId == id }.effectiveMediaId == media.id }); assertTrue(reopened.dialogues.single().applications.isEmpty())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
     @Test fun serverReceivesLongRequestOnceThenOnlyExplicitRetryAddsARequest() = runBlocking {
         MockWebServer().use { server ->
             val ready=completeIntake(start(server),Item(title="合成断连题"));val id=ready.tasks.single().id

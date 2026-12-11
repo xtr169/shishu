@@ -52,10 +52,11 @@ internal class TranscriptBatch private constructor(private val snapshot: Snapsho
                     if (!acknowledged && (image.mediaId to kind) in blockedImages) continue
                     if (!segment.belongsTo(kind)) continue
                     val raw = originals[field.id] ?: continue
-                    if (!acknowledged && (segment.confidence == Confidence.PENDING || raw.confidence != Confidence.SUPPORTED ||
+                    val uncertain = raw.confidence == Confidence.PENDING && segment.confidence == Confidence.PENDING && raw.legible && segment.legible && !field.locked
+                    if (!acknowledged && ((!uncertain && (segment.confidence == Confidence.PENDING || raw.confidence != Confidence.SUPPORTED)) ||
                         raw.author != segment.author || raw.role != segment.role || raw.problemIndex != segment.problemIndex ||
                         !raw.hasTranscriptBasis() || raw.text != segment.text)) continue
-                    pieces += TranscriptPiece(field.id, image); lines += segment.text
+                    pieces += TranscriptPiece(field.id, image, uncertain && !acknowledged); lines += segment.text
                 }
             }
             val text = lines.joinToString("\n")

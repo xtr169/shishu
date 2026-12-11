@@ -73,7 +73,7 @@ internal object MethodEvidence {
     private fun pieces(s: Snapshot, receipt: IntakeReceipt, task: StudyTask, dialogue: ReviewDialogue, batch: TranscriptBatch,
         target: IntakeTarget, item: Item, lane: ReviewField): List<Piece> {
         val source = item.workSource ?: return emptyList()
-        if (source.restricted || lane.value.text != item.work || item.work.isBlank()) return emptyList()
+        if (lane.value.text != item.work || item.work.isBlank()) return emptyList()
         if (item.isStudentInput()) {
             if (receipt.targets.size != 1 || item.id != receipt.sourceId || task.dispatchedWorkDigest != receipt.workStamp(item.work) ||
                 dialogue.applications.any { lane.id in it.decisions } || thirdParty.containsMatchIn(item.work)) return emptyList()

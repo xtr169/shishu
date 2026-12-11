@@ -53,7 +53,7 @@ class I12ReviewLinkBoundaryTest {
     }
 
     private fun page(server: MockWebServer? = null, images: Boolean = false, points: List<KnowledgePoint> = listOf(topic, method),
-        build: (Item, List<ImageSegment>) -> AnalysisProposal = { _, segments -> AnalysisProposal(listOf(OrganizedItem("函数练习", "讨论符号", knowledge = listOf(topic.id))), segments = segments, confidence = Confidence.PENDING) }): Snapshot {
+        build: (Item, List<ImageSegment>) -> AnalysisProposal = { _, segments -> AnalysisProposal(listOf(OrganizedItem("函数练习", "讨论符号", knowledge = listOf(topic.id), boundaryClear = false)), segments = segments, confidence = Confidence.PENDING) }): Snapshot {
         val item = Item(title = "合成原页")
         val provider = Provider(model = "synthetic", baseUrl = server?.url("/v1")?.toString() ?: "https://mock.invalid/v1", protocol = Protocol.CHAT, stream = false, vision = true)
         val media = Media(file = "${newId()}.png", sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(pixels).joinToString("") { "%02x".format(it) }, size = pixels.size.toLong(), mime = "image/png")
@@ -158,7 +158,7 @@ class I12ReviewLinkBoundaryTest {
 
     @Test fun dangerousWholeBatchStaysSeparateBeforeOrAfterBodyAndRejectedCannotReplay() {
         for (order in listOf("预先同意", "预先拒绝", "先存正文")) {
-            val start = page { item, _ -> AnalysisProposal(listOf(OrganizedItem("", "求最小值", knowledge = listOf(topic.id)), OrganizedItem("", "另一题")),
+            val start = page { item, _ -> AnalysisProposal(listOf(OrganizedItem("", "求最小值", knowledge = listOf(topic.id), boundaryClear = false), OrganizedItem("", "另一题", boundaryClear = false)),
                 knowledgeChanges = KnowledgeReply(listOf(KnowledgeChange(KnowledgeOperation.ARCHIVE,"另行决定",listOf(item.id),ref=method.id,expectedRevision=method.revision),
                     KnowledgeChange(KnowledgeOperation.LINK,"涉及",listOf(item.id),ref=topic.id,itemId=item.id)), confidence = Confidence.SUPPORTED)) }
             val proposal = start.knowledgeProposals.single(); val page = when (order) {
@@ -222,7 +222,7 @@ class I12ReviewLinkBoundaryTest {
 
     private fun pureBatch() = page { item, _ ->
         val links = listOf(topic, method).map { KnowledgeChange(KnowledgeOperation.LINK, "题中明确涉及", listOf(item.id), ref = it.id, itemId = item.id) }
-        AnalysisProposal(listOf(OrganizedItem("", "讨论符号", knowledge = listOf(topic.id), methods = listOf(method.id))),
+        AnalysisProposal(listOf(OrganizedItem("", "讨论符号", knowledge = listOf(topic.id), methods = listOf(method.id), boundaryClear = false)),
             confidence = Confidence.PENDING, knowledgeChanges = KnowledgeReply(links, confidence = Confidence.SUPPORTED))
     }
 
@@ -260,7 +260,7 @@ class I12ReviewLinkBoundaryTest {
         val step = "我分单调段数根，分别比较两段端点的函数值。"
         val page = page(images = true, points = listOf(split)) { _, segments ->
             val student = segments.first().copy(text = "我独立完成\n$step", attribution = "第7题下方署名的学生作答框")
-            AnalysisProposal(listOf(OrganizedItem("合成练习", "7. 根据单调区间判断根的个数。", methods = listOf(split.id), printedNumber = "7")),
+            AnalysisProposal(listOf(OrganizedItem("合成练习", "7. 根据单调区间判断根的个数。", methods = listOf(split.id), printedNumber = "7", boundaryClear = false)),
                 segments = listOf(student), confidence = Confidence.PENDING, methodObservations = listOf(MethodObservation(0, "7", split.id, student.id, step, MethodOutcome.SUCCESS, "已分段并比较各段端点值")))
         }
         val saved = submit(page, ids(page, ReviewKind.TEXT, ReviewKind.METHODS)); val item = saved.items.single(); val receipt = saved.receipts.single()

@@ -62,7 +62,7 @@ class KnowledgeHttpTest {
             var s=completeIntake(empty,item);val task=s.tasks.single();s=tx(s){TaskQueue.claim(it,task.id,"http")}
             val reply=AnalysisProposal(listOf(OrganizedItem("比较资料",item.text)),confidence=Confidence.SUPPORTED,knowledgeChanges=structure(item.id))
             server.enqueue(MockResponse().setBody(wire(protocol,codec.encodeToString(reply))))
-            val artifact=AnalysisPipeline.request(s,s.tasks.last(),ProviderApi(true),"synthetic-only",emptyList()){}
+            val artifact=AnalysisPipeline.request(s,s.tasks.last(),ProviderApi(true),"synthetic-only",emptyList(),{}) { s=TaskQueue.markDispatch(s,task.id,"http") }
             val body=server.takeRequest().body.readUtf8();assertTrue(body.contains(item.id));assertTrue(body.contains("knowledgeChanges"));assertTrue(body.contains("max"));assertTrue(body.contains("524288"))
             s=tx(s){TaskResults.saveStage(it,task.id,"http",artifact,TaskStage.APPLY)};s=RecordCodec.decode(RecordCodec.encode(s))
             s=tx(s){TaskQueue.claim(it,task.id,"finish")};s=tx(s){TaskResults.finish(it,task.id,"finish")}
@@ -84,7 +84,7 @@ class KnowledgeHttpTest {
             val reply=AnalysisProposal(listOf(OrganizedItem("合成题",item.text,knowledge=listOf(node.name))),confidence=Confidence.SUPPORTED,knowledgeChanges=structure,
                 errors=listOf(ErrorCandidate(node.name,ErrorCategory.REASONING,"原作答","可能需要核对",confidence=Confidence.SUPPORTED)))
             server.enqueue(MockResponse().setBody(wire(protocol,codec.encodeToString(reply))))
-            val artifact=AnalysisPipeline.request(s,s.tasks.last(),ProviderApi(true),"synthetic-only",emptyList()){}
+            val artifact=AnalysisPipeline.request(s,s.tasks.last(),ProviderApi(true),"synthetic-only",emptyList(),{}) { s=TaskQueue.markDispatch(s,task.id,"http") }
             s=tx(s){TaskResults.saveStage(it,task.id,"http",artifact,TaskStage.APPLY)};s=tx(s){TaskQueue.claim(it,task.id,"save")};s=tx(s){TaskResults.finish(it,task.id,"save")}
             assertEquals(node,s.knowledgePoints.single());assertEquals(ProposalState.PENDING,s.knowledgeProposals.single().state);assertEquals(TaskStatus.COMPLETED,s.tasks.single().status);assertTrue(s.events.isEmpty())
             s=tx(s){KnowledgeActions.accept(it,it.knowledgeProposals.single().id)}

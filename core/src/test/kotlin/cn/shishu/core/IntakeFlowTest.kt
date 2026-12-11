@@ -49,22 +49,22 @@ class IntakeFlowTest {
             val reply = KnowledgeReply(listOf(KnowledgeChange(KnowledgeOperation.ADD,"新建",src,localId="@new",node=NodeDraft("专题",KnowledgeType.TOPIC)),
                 KnowledgeChange(KnowledgeOperation.UPDATE,"移动",src,ref=node.id,expectedRevision=node.revision,node=NodeDraft(node.name,node.type,"@new")),
                 KnowledgeChange(KnowledgeOperation.LINK,"第六题明确涉及",src,ref=node.id,itemId=item.id)),confidence=Confidence.SUPPORTED)
-            val parts=(5..7).map { OrganizedItem("", "条件$it", printedNumber=it.toString(),knowledge=if(it==6)listOf(node.id)else emptyList()) }
+            val parts=(5..7).map { OrganizedItem("", "条件$it", printedNumber=it.toString(),knowledge=if(it==6)listOf(node.id)else emptyList(),boundaryClear=order!="目录优先" || it==5) }
             val start = completeIntake(base(server).copy(knowledgePoints=listOf(node)),item)
             var saved = receive(start,server,codec.encodeToString(AnalysisProposal(parts,knowledgeChanges=reply)))
             val receipt=saved.receipts.single(); val proposal=saved.knowledgeProposals.single().id; val ids=receipt.targets.map { it.itemId }
-            assertEquals(listOf(node),saved.knowledgePoints); assertEquals(1,saved.items.size)
-            if (order == "目录优先") { saved=KnowledgeActions.accept(saved,proposal); assertNotNull(saved.knowledgeProposals.single().agreedImpact); assertEquals(1,saved.items.size) }
+            assertEquals(listOf(node),saved.knowledgePoints); assertEquals(if(order=="目录优先") 2 else 4,saved.items.size)
+            if (order == "目录优先") { saved=KnowledgeActions.accept(saved,proposal); assertNotNull(saved.knowledgeProposals.single().agreedImpact); assertEquals(2,saved.items.size)
+                saved=IntakeBodies.saveBodies(saved,receipt.id,saved.dialogues.single().revision,setOf(ids[1]),newId()).snapshot }
             if (order == "拒绝") saved=KnowledgeActions.reject(saved,proposal)
             if (order == "冲突") saved=TaskQueue.reconcile(saved,Knowledge.edit(saved,node.copy(concept="新的人工内容")))
-            saved=IntakeBodies.saveBodies(saved,receipt.id,1,ids.take(2).toSet(),newId()).snapshot
             saved=IntakeDirectory.continueLocal(saved,receipt.id)
             if (order == "正文优先") saved=KnowledgeActions.accept(saved,proposal)
             if (order == "冲突") assertThrows(IllegalArgumentException::class.java) { KnowledgeActions.accept(saved,proposal) }
             assertEquals(if(order in setOf("拒绝","冲突"))1 else 2,saved.knowledgePoints.size)
             if(order !in setOf("拒绝","冲突")) assertEquals(listOf(ids[1]),Knowledge.linked(saved,node.id).map { it.id })
-            assertEquals("条件6",saved.item(ids[1]).text); assertEquals("已存 2 道，1 道待核对",IntakeProjector.all(saved).getValue(item.id).summary)
-            val last=IntakeBodies.skip(saved,receipt.id,saved.dialogues.single().revision,ids.last());Validation.snapshot(last)
+            assertEquals("条件6",saved.item(ids[1]).text); assertEquals(if(order=="目录优先") "已收 2 道，原页有 1 处未辨明" else "已收 3 道",IntakeProjector.all(saved).getValue(item.id).summary)
+            val last=if(order=="目录优先") IntakeBodies.skip(saved,receipt.id,saved.dialogues.single().revision,ids.last()) else RecordCodec.decode(RecordCodec.encode(saved));Validation.snapshot(last)
             assertTrue(last.methodAttempts.isEmpty() && last.events.isEmpty());assertEquals(TaskStatus.COMPLETED,last.tasks.single().status);assertEquals(1,server.requestCount)
         }
     }
@@ -120,12 +120,12 @@ class IntakeFlowTest {
     @Test fun safeLegacyLinkWaitsForItsOwnBodyWithoutAskingForApproval() = runBlocking {
         MockWebServer().use { server ->
             val source=Item(title="合成原页");val point=KnowledgePoint(name="一次函数");val src=listOf(source.id)
-            val parts=listOf(OrganizedItem("","合成条件甲",knowledge=listOf(point.id)),OrganizedItem("","合成条件乙"))
+            val parts=listOf(OrganizedItem("","合成条件甲",knowledge=listOf(point.id),boundaryClear=false),OrganizedItem("","合成条件乙"))
             val reply=KnowledgeReply(listOf(KnowledgeChange(KnowledgeOperation.LINK,"第一处题干",src,ref=point.id,itemId=source.id)),confidence=Confidence.SUPPORTED)
             val waiting=receive(completeIntake(base(server).copy(knowledgePoints=listOf(point)),source),server,codec.encodeToString(AnalysisProposal(parts,knowledgeChanges=reply)))
             val proposal=waiting.knowledgeProposals.single();val receipt=waiting.receipts.single();val first=receipt.targets.first()
             assertTrue(proposal.awaitsBodyOnly);assertFalse(proposal.needsDecision);assertTrue(waiting.knowledgeLinks.isEmpty())
-            val saved=IntakeBodies.saveBodies(waiting,receipt.id,1,setOf(first.itemId),newId()).snapshot
+            val saved=IntakeBodies.saveBodies(waiting,receipt.id,waiting.dialogues.single().revision,setOf(first.itemId),newId()).snapshot
             assertThrows(IllegalArgumentException::class.java){KnowledgeActions.accept(saved,proposal.id,"stale-impact")}
             val settled=IntakeDirectory.continueLocal(saved,receipt.id);Validation.snapshot(settled)
             assertEquals(ProposalState.APPLIED,settled.knowledgeProposals.single().state);assertEquals(listOf(first.itemId),Knowledge.linked(settled,point.id).map { it.id });assertEquals(1,server.requestCount)

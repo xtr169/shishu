@@ -70,13 +70,13 @@ class I12ErrorAttributionTest {
             val images = ImagePayloads.encode(sent, requireNotNull(task.itemId)) { media -> bytes[initial.media.indexOf(media)] }
             val response = AnalysisPipeline.request(sent, task, ProviderApi(true), "synthetic-only", images, {}) { sent = TaskQueue.markDispatch(sent, task.id, "wire") }
             val page = finish(sent, response); val receipt = page.receipts.single(); val (first, second) = receipt.targets
-            val saved = IntakeBodies.saveBodies(page, receipt.id, page.dialogues.single().revision, setOf(first.itemId), newId()).snapshot
+            val saved = RecordCodec.decode(RecordCodec.encode(page))
             val row = displayed(saved, first.itemId).single()
             assertEquals(2, row.lineNumber); assertEquals("  x=2  ", row.line); assertEquals("x=2", row.quote); assertEquals(wrong, row.condition)
             assertEquals(ReviewOrigin.AI_CANDIDATE, row.origin); assertTrue(row.explanation.contains("左边为 5，右边为 1")); assertEquals(initial.media.last().id, row.image?.effectiveMediaId)
             val field = saved.dialogues.single().fields.single { it.id == row.fieldId }; assertEquals(ReviewState.PENDING, field.applied); assertFalse(field.evidenceAllowed)
-            assertTrue(saved.items.none { it.id == second.itemId }); assertTrue(saved.events.isEmpty()); assertTrue(saved.analyses.isEmpty())
-            val both = IntakeBodies.saveBodies(saved, receipt.id, saved.dialogues.single().revision, setOf(second.itemId), newId()).snapshot
+            assertTrue(receipt.targets.all { it.body == BodyState.SAVED }); assertTrue(saved.events.isEmpty()); assertTrue(saved.analyses.isEmpty())
+            val both = saved; assertTrue(both.dialogues.single().applications.isEmpty())
             assertEquals(work, both.item(second.itemId).work); assertTrue(displayed(both, second.itemId).isEmpty())
             val reopened = RecordCodec.decode(RecordCodec.encode(both)); assertEquals(reopened, IntakeBodies.reuseSaved(reopened, first.itemId))
             repeat(3) { assertEquals(row.line, displayed(reopened, first.itemId).single().line) }

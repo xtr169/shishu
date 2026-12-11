@@ -86,7 +86,7 @@ object Dialogues {
             }
             p.items.forEachIndexed { i, part ->
                 val single = p.items.size == 1
-                field(ReviewKind.TITLE, i, "$i:title", ReviewValue(text = if (single && !item.aiFilledTitle && item.title.isNotBlank()) item.title else part.title), single && !item.aiFilledTitle && item.title.isNotBlank() && item.title != "待整理资料")
+                field(ReviewKind.TITLE, i, "$i:title", ReviewValue(text = if (single && !item.aiFilledTitle && item.title.isNotBlank() && item.title != "待整理资料") item.title else part.title), single && !item.aiFilledTitle && item.title.isNotBlank() && item.title != "待整理资料")
                 field(ReviewKind.TEXT, i, "$i:text", ReviewValue(text = if (single && !item.aiFilledText && item.text.isNotBlank()) item.text else part.text), single && !item.aiFilledText && item.text.isNotBlank())
                 for (kind in transcriptKinds) {
                     val id = stable("review:$sourceTask:$itemId:$i:${kind.name.lowercase()}")
@@ -230,7 +230,7 @@ object Dialogues {
             ReviewKind.SEGMENT -> {
                 val vseg = requireNotNull(v.segment); val original = requireNotNull(field.value.segment)
                 require(v.copy(segment = null) == blank && vseg.id == original.id && vseg.mediaId == original.mediaId && vseg.cropVersion == original.cropVersion &&
-                    vseg.userEdited == original.userEdited && vseg.confidence == original.confidence &&
+                    vseg.userEdited == original.userEdited && vseg.confidence == original.confidence && vseg.legible == original.legible &&
                     vseg.text.length <= 12000 && vseg.attribution.length <= 2000 && vseg.role !in setOf(MediaRole.AUTO, MediaRole.MIXED) &&
                     (vseg.problemIndex == null || vseg.problemIndex in d.targets.indices)) { "片段字段、来源、作者权限或范围非法" }
             }

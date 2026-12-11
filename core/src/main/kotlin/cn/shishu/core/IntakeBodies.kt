@@ -12,7 +12,8 @@ object IntakeBodies {
         val keys = if (receipt.methodSitting == null) emptyList() else AutomaticMethods.questionKeys(s, receipt, proposal.items)
         val bound = receipt.copy(responseDigest = transcriptDigest(task.artifact), targets = dialogue.targets.map { target ->
             val part = proposal.items[target.problem]
-            IntakeTarget(target.itemId, target.problem, part.printedNumber, uncertainty = part.uncertainty,
+            val uncertainty = part.uncertainty.ifBlank { if (receipt.defaultAdoption && part.boundaryClear && (part.bodyConfidence ?: proposal.confidence) == Confidence.PENDING) "AI 转录存疑" else "" }
+            IntakeTarget(target.itemId, target.problem, part.printedNumber, uncertainty = uncertainty,
                 methodQuestionKey = keys.getOrNull(target.problem), methodBodyKey = if (keys.isEmpty()) "" else AutomaticMethods.bodyKey(part))
         })
         val next = Intakes.put(Dialogues.put(opened, dialogue), bound)
@@ -27,12 +28,13 @@ object IntakeBodies {
         shown(dialogue, field).text.isNotBlank()
 
     internal fun childImages(snapshot: Snapshot, receipt: IntakeReceipt, fields: List<ReviewField>, target: IntakeTarget, item: Item): List<ItemMedia> {
-        val attributed = transcriptKinds.mapNotNull(item::sourceOf).filter { it.receiptId == receipt.id }.flatMap { it.pieces }.map { it.image }.toSet()
+        val pieces = transcriptKinds.mapNotNull(item::sourceOf).filter { it.receiptId == receipt.id }.flatMap { it.pieces }.associateBy { it.fieldId }
         return snapshot.links.filter { it.itemId == receipt.sourceId }.mapNotNull { link ->
             val body = fields.filter { it.kind == ReviewKind.SEGMENT && it.state !in transcriptDenials && it.applied !in transcriptDenials }
-                .mapNotNull { it.value.segment }.filter { it.mediaId == link.mediaId && it.cropVersion == link.cropVersion && it.problemIndex == target.position &&
-                    it.attribution.isNotBlank() && it.role in setOf(MediaRole.QUESTION, MediaRole.NOTE) }
-            if (body.isEmpty() && link.role in setOf(MediaRole.WORK, MediaRole.ANNOTATION) && attributed.none { it.mediaId == link.mediaId && it.effectiveMediaId == link.effectiveMediaId && it.cropVersion == link.cropVersion }) null
+                .filter { field -> field.id in pieces || field.value.segment?.let { it.role in setOf(MediaRole.QUESTION, MediaRole.NOTE) && it.hasTranscriptBasis() &&
+                    (field.applied == ReviewState.CORRECT || it.confidence == Confidence.SUPPORTED) } == true }
+                .mapNotNull { it.value.segment }.filter { it.mediaId == link.mediaId && it.cropVersion == link.cropVersion && it.problemIndex == target.position }
+            if (body.isEmpty() && link.role in setOf(MediaRole.WORK, MediaRole.ANNOTATION)) null
             else link.copy(itemId = target.itemId, role = body.map { it.role }.distinct().singleOrNull() ?: MediaRole.UNKNOWN,
                 userRole = false, segments = body.map { it.copy(problemIndex = 0) })
         }
@@ -42,6 +44,7 @@ object IntakeBodies {
         val item = s.item(receipt.sourceId)
         val dialogue = s.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == item.id }
         require(item.currentIntakeId == receipt.id && !item.archived && !Captures.blocked(s, item.id) &&
+            (receipt.responseDigest.isEmpty() || s.tasks.singleOrNull { it.id == receipt.taskId }?.let { transcriptDigest(it.artifact) } == receipt.responseDigest) &&
             dialogue.invalidReason.isBlank() && dialogue.images == receipt.images && dialogue.images == Dialogues.images(s, item.id) &&
             item.inputVersion == dialogue.inputVersion && TaskQueue.digest(s, item.id) == dialogue.inputDigest) { "原页已编辑、重裁或移除子题；旧候选没有覆盖资料" }
         require(dialogue.revision == revision) { "预览内容已变化，请按当前正文重新选择" }
@@ -51,8 +54,34 @@ object IntakeBodies {
     fun saveBodies(s: Snapshot, receiptId: String, expectedRevision: Long, selectedTargetIds: Set<String>, operationId: String): SavedBodies =
         write(s, receiptId, expectedRevision, selectedTargetIds, operationId, automatic = false)
 
-    internal fun transcribe(s: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue): Snapshot =
-        write(s, receipt.id, dialogue.revision, setOf(receipt.sourceId), Dialogues.stable("transcription:${receipt.id}"), automatic = true).snapshot
+    internal fun adopt(s: Snapshot, receipt: IntakeReceipt, dialogue: ReviewDialogue, proposal: AnalysisProposal): Snapshot {
+        val batch = requireNotNull(TranscriptBatch.verified(s, receipt, dialogue, textOnly = true)) { "收录与本次发送的来源不一致" }
+        val ids = receipt.targets.filter { target ->
+            val field = text(dialogue, target.position)
+            val prior = s.items.find { it.id == target.itemId }
+            val originalText = prior != null && !prior.aiFilledText && prior.text.isNotBlank() && field.value.text == prior.text && field.origin == ReviewOrigin.USER_PROVIDED
+            val part = proposal.items[target.position]
+            batch.current(target) && part.boundaryClear && (originalText || eligible(dialogue, field)) &&
+                dialogue.edits.none { it.change.fieldId == field.id } && field.id !in dialogue.unresolved &&
+                (prior == null || prior.id == receipt.sourceId) && (prior == null || originalText || prior.aiFilledText || prior.text.isBlank())
+        }.mapTo(mutableSetOf()) { it.itemId }
+        val saved = if (ids.isEmpty()) settle(s, receipt) else write(s, receipt.id, dialogue.revision, ids, Dialogues.stable("transcription:${receipt.id}"), automatic = true).snapshot
+        return localize(saved, receipt.id)
+    }
+
+    internal fun localize(snapshot: Snapshot, receiptId: String): Snapshot {
+        val receipt = snapshot.receipts.single { it.id == receiptId }
+        if (!receipt.defaultAdoption) return snapshot
+        val dialogue = snapshot.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }
+        val material = receipt.targets.filter { it.body == BodyState.SAVED }.mapNotNull { target -> snapshot.items.find { it.id == target.itemId } }
+        val used = material.flatMap { item -> transcriptKinds.flatMap { item.sourceOf(it)?.pieces.orEmpty() } }.map { it.fieldId }.toSet()
+        val local = dialogue.fields.filter { field -> field.value.segment?.let { segment ->
+            field.kind == ReviewKind.SEGMENT && field.id !in used && field.applied !in transcriptDenials &&
+                !(segment.role in setOf(MediaRole.NOTE, MediaRole.QUESTION) && segment.problemIndex?.let { receipt.targets[it].body } == BodyState.SAVED &&
+                    (field.applied == ReviewState.CORRECT || segment.confidence == Confidence.SUPPORTED && segment.hasTranscriptBasis()))
+        } == true }.mapTo(mutableSetOf()) { it.id }
+        return if (local == receipt.localSegments) snapshot else Intakes.put(snapshot, receipt.copy(localSegments = local))
+    }
 
     fun reuseSaved(snapshot: Snapshot, itemId: String, expectedReceiptId: String? = null): Snapshot {
         val item = snapshot.items.find { it.id == itemId } ?: return snapshot
@@ -95,7 +124,7 @@ object IntakeBodies {
         if (selected.all { it.body == BodyState.SAVED }) return SavedBodies(s, selected.map { s.item(it.itemId).id })
         require(selected.none { it.body == BodyState.SAVED }) { "请选择尚未保存的正文；已存题不必重复加入" }
         val dialogue = source(s, receipt, revision); val original = s.item(receipt.sourceId)
-        require(!automatic || s.preferences.autoAnalysis && s.preferences.autoConsent && receipt.targets.size == 1)
+        require(!automatic || receipt.defaultAdoption && receipt.transcriptionAllowed && s.preferences.autoAnalysis && s.preferences.autoConsent)
         val batch = TranscriptBatch.verified(s, receipt, dialogue)
         val changes = mutableListOf<ReviewChange>(); val changedFields = mutableMapOf<String, ReviewField>()
         var next = s
@@ -108,11 +137,11 @@ object IntakeBodies {
             Dialogues.validateValue(dialogue, field, value)
             val base = prior ?: Item(id = target.itemId, sourceIds = listOf(original.id), sourceProblemIndex = target.position, collection = original.collection,
                 kind = original.kind, source = original.source, reason = original.reason)
-            val title = if (automatic && (base.title.isBlank() || base.aiFilledTitle)) dialogue.fields.single { it.kind == ReviewKind.TITLE }.value.text else base.title
+            val title = if (automatic && (base.title.isBlank() || base.aiFilledTitle || base.title == "待整理资料")) dialogue.fields.single { it.kind == ReviewKind.TITLE && it.problem == target.position }.value.text else base.title
             val projected = batch?.project(base, target) ?: base
             val item = projected.copy(text = value.text, title = title, aiFilledTitle = title != base.title || base.aiFilledTitle, aiFilledText = automatic && !userText,
                 inputVersion = base.inputVersion + if (prior != null && (value.text != prior.text || title != prior.title || projected != base)) 1 else 0,
-                updatedAt = now(), needsCheck = false, uncertainty = "")
+                updatedAt = now(), needsCheck = false, uncertainty = if (automatic) target.uncertainty else "")
             val links = if (prior != null) next.links else next.links + childImages(s, receipt, dialogue.fields, target, item)
             next = next.copy(items = next.items.filterNot { it.id == item.id } + item, links = links)
             if (!automatic) {
@@ -153,7 +182,7 @@ object IntakeBodies {
 
     internal fun settle(s: Snapshot, receipt: IntakeReceipt): Snapshot {
         val task = s.tasks.singleOrNull { it.id == receipt.taskId } ?: return s
-        val pending = receipt.targets.any { it.body == BodyState.PENDING }
+        val pending = !receipt.defaultAdoption && receipt.targets.any { it.body == BodyState.PENDING }
         return TaskQueue.update(s, task.copy(inputVersion = s.item(receipt.sourceId).inputVersion, inputDigest = TaskQueue.digest(s, receipt.sourceId),
             status = if (pending) TaskStatus.NEEDS_CONFIRMATION else TaskStatus.COMPLETED, stage = if (pending) TaskStage.APPLY else TaskStage.DONE, error = "", lease = ""))
     }

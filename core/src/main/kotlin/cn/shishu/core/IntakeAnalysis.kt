@@ -3,6 +3,7 @@ package cn.shishu.core
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 
@@ -10,7 +11,14 @@ object IntakeAnalysis {
     fun decode(raw: String): Pair<AnalysisProposal, String> {
         require(raw.length <= 200_000)
         val document = codec.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()).jsonObject
-        val parsed = AnalysisPipeline.parse(JsonObject(document - "knowledgeChanges" - "errors" - "methodObservations").toString())
+        val payload = (document - "knowledgeChanges" - "errors" - "methodObservations").toMutableMap()
+        (payload["segments"] as? JsonArray)?.let { segments ->
+            val digest = transcriptDigest(raw)
+            payload["segments"] = JsonArray(segments.mapIndexed { index, value ->
+                if (value is JsonObject && "id" !in value) JsonObject(value + ("id" to JsonPrimitive(Dialogues.stable("segment:$digest:$index")))) else value
+            })
+        }
+        val parsed = AnalysisPipeline.parse(JsonObject(payload).toString(), intake = true)
         val errors = (document["errors"] as? JsonArray)?.takeIf { it.size <= 20 }.orEmpty().mapNotNull { entry ->
             runCatching { codec.decodeFromJsonElement<ErrorCandidate>(entry) }.getOrNull()?.takeIf {
                 it.quote.isNotBlank() && it.quote.length <= 2000 && it.knowledge.isNotBlank() && it.knowledge.length <= 60 &&
@@ -26,19 +34,17 @@ object IntakeAnalysis {
     }
 
     fun apply(s: Snapshot, receipt: IntakeReceipt, task: StudyTask): Snapshot {
-        if (receipt.targets.isNotEmpty()) {
-            val saved = receipt.targets.filter { it.body == BodyState.SAVED && !it.transcriptChecked }
-                .fold(IntakeBodies.settle(s, receipt)) { current, target -> IntakeBodies.reuseSaved(current, target.itemId, receipt.id) }
-            return AutomaticMethods.reconcile(saved, receipt.id)
-        }
+        if (s.tasks.singleOrNull { it.id == receipt.taskId } != task || s.receipts.singleOrNull { it.id == receipt.id } != receipt ||
+            !task.automatic || task.kind != TaskKind.ORGANIZE || task.stage != TaskStage.APPLY || !TaskQueue.owns(s, task.id, task.lease) ||
+            !receipt.transcriptionAllowed || !task.possiblySent || task.intakeDispatchStamp != receipt.dispatchStamp() ||
+            task.itemId != receipt.sourceId || s.item(receipt.sourceId).currentIntakeId != receipt.id ||
+            receipt.images != ImageInputs.sources(s, receipt.sourceId)) return s
+        if (receipt.targets.isNotEmpty()) return if (receipt.responseDigest == transcriptDigest(task.artifact)) IntakeBodies.settle(s, receipt) else s
+        if (task.inputVersion != receipt.version || task.inputDigest != receipt.digest) return s
         val (parsed, issue) = decode(task.artifact); val proposal = AnalysisPipeline.sourced(s, receipt.sourceId, parsed, intake = true)
-        var next = IntakeBodies.bind(s, receipt, proposal)
+        var next = IntakeBodies.bind(s, receipt.copy(defaultAdoption = true), proposal)
         val bound = next.receipts.single { it.id == receipt.id }
-        val single = proposal.items.singleOrNull()
-        if (single != null && single.uncertainty.isBlank() && (single.bodyConfidence ?: proposal.confidence) == Confidence.SUPPORTED &&
-            proposal.segments.none { it.role in setOf(MediaRole.QUESTION, MediaRole.NOTE, MediaRole.UNKNOWN) && (it.role == MediaRole.UNKNOWN || it.confidence == Confidence.PENDING) }) {
-            next = IntakeBodies.transcribe(next, bound, next.dialogues.single { it.sourceTaskId == task.id })
-        }
+        next = IntakeBodies.adopt(next, bound, next.dialogues.single { it.sourceTaskId == task.id }, proposal)
         fun note(message: String) = Intakes.put(next, next.receipts.single { it.id == receipt.id }.copy(directoryNote = message))
         if (!receipt.directoryAllowed) return note("本次目录写入已停用，保留正文与原结果")
         if (issue.isNotEmpty()) return note(issue)

@@ -15,3 +15,4 @@ category只允许CONCEPT/METHOD/REASONING/CALCULATION/READING。source只允许S
 方法归属：领域/专题/纯概念不评分。methods只表达涉及/可以采用，不代表本次实际使用或表现。优先按提供词表的规范ID或精确别名匹配具体METHOD；可返回ID。未知、模糊或只有大类名称时保留待核对候选，禁止相似名称盲目合并。人工归属优先。任何score、H、halfLife、掌握数值字段都不允许；程序在本地回放。OCR确认、重新分析和笔记整理都不是强化。纯计算失误不能凭空认定某方法理解失败。
 每题可另给 printedNumber（只抄清楚可见的原题号，1–4 位数字字符串，否则 null）。problemIndex 只是本次响应内位置，绝不是印刷题号。每个 items[i].bodyConfidence 只判断题干或笔记原文能否可靠转录：条件完整清楚才为 SUPPORTED，否则 PENDING 并在 uncertainty 指出缺哪段。整体 confidence 可以因作答/错因不明为 PENDING；不要将该状态冒充题干不清或学生表现。任何字段均不得代替用户确认。
 整页用一次响应：knowledgeChanges 描述有来源的结构，不为整页猜归属。每个 items[i].knowledge / methods 分别列该题实际涉及的已提供 ID、批内 @引用或唯一规范名。不向未保存的子题编造 ID。已有节点用真实 ID，不重复 ADD。
+能分清的题分别返回。只有一段字迹不清时，照录可读部分，在 uncertainty 写明缺处；整段无法辨认或分题归属不成立时，以 boundaryClear:false 留在原页，text 可为空，不拼造一道题。可疑但能逐字辨读、题目和作者均明确的作答片段可标 confidence:PENDING、legible:true；这不是学习证据。

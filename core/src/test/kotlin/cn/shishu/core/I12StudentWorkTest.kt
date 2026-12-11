@@ -26,11 +26,11 @@ class I12StudentWorkTest {
                 ItemMedia(item.id, media[1].id, effectiveMediaId = media[1].id, choice = ImageChoice.WHOLE, order = 1))), item)
     }
 
-    private fun proposal(snapshot: Snapshot, multi: Boolean = false): AnalysisProposal {
+    private fun proposal(snapshot: Snapshot, multi: Boolean = false, boundaryClear: Boolean = true): AnalysisProposal {
         val media = snapshot.media
         fun part(image: Int, role: MediaRole, author: ImageAuthor, text: String, position: Int? = 0) = ImageSegment(mediaId = media[image].id,
             role = role, author = author, text = text, problemIndex = position, attribution = "该小题的署名作答框或批改框", confidence = Confidence.SUPPORTED)
-        val parts = (if (multi) listOf("甲的题干", "乙的题干") else listOf("合成题干")).map { OrganizedItem("", it, printedNumber = "6") }
+        val parts = (if (multi) listOf("甲的题干", "乙的题干") else listOf("合成题干")).map { OrganizedItem("", it, printedNumber = "6", boundaryClear = boundaryClear) }
         val work = part(0, MediaRole.WORK, ImageAuthor.STUDENT, wrong)
         return AnalysisProposal(parts, extractedWork = "不能使用的合并概括", confidence = Confidence.SUPPORTED, segments = listOf(
             part(1, MediaRole.WORK, ImageAuthor.STUDENT, "又写一行"), work, work.copy(id = newId()),
@@ -95,7 +95,7 @@ class I12StudentWorkTest {
 
     @Test fun oneAuthorizedRequestThenTwoBodyTransactionsAndRepeatedReadsDoNotSendAgain() = runBlocking {
         MockWebServer().use { server ->
-            val start = start(server); val task = start.tasks.single(); val raw = codec.encodeToString(proposal(start, true))
+            val start = start(server); val task = start.tasks.single(); val raw = codec.encodeToString(proposal(start, true, boundaryClear = false))
             server.enqueue(MockResponse().setBody(buildJsonObject { putJsonArray("choices") { add(buildJsonObject {
                 putJsonObject("message") { put("content", raw) }; put("finish_reason", "stop")
             }) } }.toString()))
@@ -136,7 +136,7 @@ class I12StudentWorkTest {
     }
 
     @Test fun segmentMovedFromSavedChildWaitsForNewBodyAndDuplicateLinesAreIndividuallyRetractable() {
-        val start = start(); val page = cached(start, codec.encodeToString(proposal(start, true))); val receipt = page.receipts.single()
+        val start = start(); val page = cached(start, codec.encodeToString(proposal(start, true, boundaryClear = false))); val receipt = page.receipts.single()
         val (first, second) = receipt.targets
         val saved = IntakeBodies.saveBodies(page, receipt.id, 1, setOf(first.itemId), newId()).snapshot
         val segment = saved.dialogues.single().fields.first { it.value.segment?.text == wrong }
@@ -188,7 +188,10 @@ class I12StudentWorkTest {
         MockWebServer().use { server ->
             val start = start(server); val raw = codec.encodeToString(proposal(start)); val task = start.tasks.single()
             val sent = TaskQueue.markDispatch(TaskQueue.claim(start, task.id, "wire"), task.id, "wire")
-            val bodyOnly = finish(sent.copy(receipts = sent.receipts.map { it.copy(transcriptionAllowed = false) }), raw)
+            val oldReceipt = sent.receipts.single().copy(transcriptionAllowed = false)
+            val checkpoint = TaskResults.saveStage(Intakes.put(sent, oldReceipt), task.id, "wire", raw, TaskStage.APPLY)
+            val legacyPage = IntakeBodies.bind(checkpoint, oldReceipt, IntakeAnalysis.decode(raw).first)
+            val bodyOnly = IntakeBodies.saveBodies(legacyPage, oldReceipt.id, legacyPage.dialogues.single().revision, setOf(oldReceipt.sourceId), newId()).snapshot
             val rows = RecordCodec.encode(bodyOnly).map { row ->
                 if (row.type !in setOf("item", "task", "intake")) row else {
                     val doc = codec.parseToJsonElement(row.payload).jsonObject
@@ -220,7 +223,7 @@ class I12StudentWorkTest {
     }
 
     @Test fun approvedBodyUsesSameProjectionAndPendingOrDeniedLanesCannotLeakThroughIt() {
-        val start = start(); val page = cached(start, codec.encodeToString(proposal(start, true))); val receipt = page.receipts.single()
+        val start = start(); val page = cached(start, codec.encodeToString(proposal(start, true, boundaryClear = false))); val receipt = page.receipts.single()
         val (first, second) = receipt.targets; val dialogue = page.dialogues.single()
         val lane = dialogue.fields.single { it.kind == ReviewKind.ANNOTATION && it.problem == 0 }
         val rejected = apply(page, lane, ReviewState.REJECTED); assertTrue(rejected.items.none { it.id == first.itemId })
@@ -273,12 +276,11 @@ class I12StudentWorkTest {
     }
 
     @Test fun sameImageAndPrintedNumberCannotSubstituteAnotherResponseOrAnotherTargetsSourceReference() {
-        val start = start(); val proposal = proposal(start, true); val page = cached(start, codec.encodeToString(proposal)); val receipt = page.receipts.single()
+        val start = start(); val proposal = proposal(start, true, boundaryClear = false); val page = cached(start, codec.encodeToString(proposal)); val receipt = page.receipts.single()
         val (first, second) = receipt.targets
         val substituted = page.copy(tasks = page.tasks.map { it.copy(artifact = codec.encodeToString(proposal.copy(items = proposal.items.reversed()))) })
-        val saved = IntakeBodies.saveBodies(substituted, receipt.id, 1, setOf(second.itemId), newId()).snapshot
-        assertEquals("乙的题干", saved.item(second.itemId).text); assertEquals("", saved.item(second.itemId).work)
-        assertEquals("", saved.dialogues.single().fields.single { it.kind == ReviewKind.WORK && it.problem == 1 }.value.text)
+        assertThrows(IllegalArgumentException::class.java) { IntakeBodies.saveBodies(substituted, receipt.id, 1, setOf(second.itemId), newId()) }
+        assertTrue(substituted.items.none { it.id == second.itemId }); assertTrue(substituted.dialogues.single().applications.isEmpty())
         val both = IntakeBodies.saveBodies(page, receipt.id, 1, setOf(first.itemId, second.itemId), newId()).snapshot
         val wrongRef = both.item(first.itemId).workSource!!.pieces.last(); val victim = both.item(second.itemId)
         val source = requireNotNull(victim.workSource); assertEquals(source.pieces.single().image, wrongRef.image)
