@@ -6,6 +6,8 @@
 - `bash -n tools/build.sh`、`python3 -m py_compile tools/build_origin.py` 通过；`python3 tools/build_origin.py source` 在未提交更改时按预期拒绝。本阶段未声称产包；下一步在干净提交验证两个变体，补齐只读归档及负例。
 - 首轮离线 `:app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease` 在 `:app:packageDebug` 失败：其 `doLast` 执行时 AGP 尚未落盘 `output-metadata.json`。证书与 Debug 运行依赖守卫已执行；未得到双包/Lint 结论。改为依赖 `SingleArtifact.APK` 的独立回执任务，由 `assemble` 消费；不自行生成 metadata，下一轮实跑。
 
+- `2e029d6` 的离线构建产出真实双 APK 和各自回执。两次 `apksigner verify --verbose --print-certs` 均为唯一原证书，两次 `zipalign -c 4` 通过。整组命令因 `:app:lintDebug` 失败：`MethodUi.kt` 的 `ProduceStateDoesNotAssignValue`，另有 `IntakeScreens.kt` 的 `MutableCollectionMutableState` 警告。以已有 `backgroundValue` 代替该处 `produceState`，保留外层快照/条目身份切换、记忆关闭时的空结果、后台计算和排序，不抑制 Lint；待双变体复跑。
+
 ## 第十二轮 · 08 同页往返阅读
 
 - 基线 `46a6f5e`，留存两模块 XML 中原有 385 个类名＋用例名。实现读者域、版次和源前缀核对、受票据保护的读页与加载、有界图面预留及淘汰。离线 `:core:test --tests '*I12RenderStabilityTest' --tests '*I12LongReaderTest'` 通过（8＋11）。这是领域验证，不是屏幕证明；下一步把实测卡高、已排视口和同一张图的首呈接入共享阅读器。

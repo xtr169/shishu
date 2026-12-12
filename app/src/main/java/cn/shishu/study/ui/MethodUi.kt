@@ -19,8 +19,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 fun MethodOutcome.label() = when(this) { MethodOutcome.SUCCESS->"方法执行成功";MethodOutcome.BLOCKED->"此方法有卡点";MethodOutcome.CALCULATION_SLIP->"仅计算失误";MethodOutcome.UNASSESSED->"只尝试 / 尚无结论" }
 fun Assistance.label() = when(this) {Assistance.INDEPENDENT->"无提示";Assistance.HINT->"用过提示";Assistance.SOLUTION->"看过解答 / 即时重做";Assistance.UNKNOWN->"提示情况未知（不计分）"}
@@ -63,8 +61,9 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
 @Composable fun visibleMethodAttempts(s: Snapshot, itemId: String? = null): List<MethodAttempt> {
     if (!s.preferences.memoryEnabled) return emptyList()
     return key(remember(s, itemId) { Any() }) {
-        val result by produceState(emptyList<MethodAttempt>()) { value = withContext(Dispatchers.Default) { AutomaticMethods.visible(s, itemId).sortedByDescending { it.time } } }
-        result
+        backgroundValue(emptyList<MethodAttempt>(), Unit) {
+            AutomaticMethods.visible(s, itemId).sortedByDescending { it.time }
+        }
     }
 }
 
