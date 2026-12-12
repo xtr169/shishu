@@ -27,6 +27,7 @@ class ReaderPage internal constructor(val start: Int, val end: Int, internal val
 }
 
 class LongReader private constructor(val text: String, val streaming: Boolean, val pages: List<ReaderPage>) {
+    internal val revision by lazy { ReaderRevision.of(text, streaming) }
     val rawCount = ((text.length + OutputPolicy.PAGE_CHARS - 1) / OutputPolicy.PAGE_CHARS).coerceAtLeast(1).let { count ->
         if (count > 1 && OutputPolicy.pageStart(text, count - 1) == text.length) count - 1 else count
     }

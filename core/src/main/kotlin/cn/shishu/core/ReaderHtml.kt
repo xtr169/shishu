@@ -1,8 +1,14 @@
 package cn.shishu.core
 
-data class ReaderFrame(val doc: LongReader, val page: Int, val widthPx: Int, val fontPx: Float, val color: Int) {
+data class ReaderFrame(val doc: LongReader, val page: Int, val widthPx: Int, val fontPx: Float, val color: Int,
+    val source: ReaderSource? = null, val revision: ReaderRevision = doc.revision, val heightPx: Int = 0,
+    val anchor: Int = 0, val full: Boolean = false, val background: Int = 0) {
     init { require(widthPx > 0 && fontPx.isFinite() && fontPx > 0f) }
-    fun sameDocument(other: ReaderFrame?) = other != null && doc === other.doc && page == other.page && color == other.color
+    fun sameDocument(other: ReaderFrame?) = other != null && source == other.source && revision == other.revision &&
+        page == other.page && color == other.color && full == other.full && background == other.background &&
+        doc.pages[page].start == other.doc.pages[page].start && doc.pages[page].end == other.doc.pages[page].end
+    fun sameViewport(other: ReaderFrame?) = sameDocument(other) && other != null && widthPx == other.widthPx &&
+        heightPx == other.heightPx && fontPx == other.fontPx && anchor == other.anchor
 }
 
 class ReaderGeneration {
@@ -12,12 +18,34 @@ class ReaderGeneration {
     private var released = false
 
     fun bind(next: ReaderFrame): Long? {
-        if (released || frame == next) return null
+        if (released || next.sameViewport(frame)) return null
         frame = next
         return ++generation
     }
     fun accepts(ticket: Long) = !released && generation == ticket
     fun release() { released = true; frame = null }
+}
+
+class ReaderDelivery {
+    private val gate = ReaderGeneration()
+    var edition = 0L
+        private set
+    var ticket = 0L
+        private set
+    fun accepts(issued: Long) = gate.accepts(issued)
+    fun show(frame: ReaderFrame, load: (String) -> Unit, layout: (String, (Boolean) -> Unit) -> Unit) {
+        val previous = gate.frame
+        val issued = gate.bind(frame) ?: return
+        ticket = issued
+        fun document() {
+            edition = issued
+            load(ReaderHtml.document(frame, issued, frame.anchor))
+        }
+        if (!frame.sameDocument(previous)) document() else layout(ReaderHtml.layout(frame, edition, issued, frame.anchor)) { applied ->
+            if (!applied && accepts(issued)) document()
+        }
+    }
+    fun release() = gate.release()
 }
 
 object ReaderHtml {
