@@ -7,6 +7,7 @@
 - 收录／校正、聊天、核对反馈及两类修订表单已接线。按导航条目保稿，按字段更新最新同题对象；核对发送只取走本次版本，旧表单和旧写回不能覆盖新稿。原确认、解锁和应用仍分开。为短屏把收录完成区放入列表，修订窗在同一面板切换；通用 `Field` 和凭证设置未改。
 - 定向离线运行 `:app:compileDebugKotlin :app:testDebugUnitTest --tests '*I12MultilineEditorTest' --tests '*ReviewFeedbackEditorTest' --tests '*ChatRequestBarTest'`：10/10 通过（状态 7、实际 App 组件入口 3）。JVM 补齐 mock Android 缺失的文本基础服务，未替换输入框；核对从独立 SQLite 连接重读，取消和过期修订均未应用。初跑区分了「无 IME 的反向范围语义替换」和真实选区/正向替换，也发现取消后需等旧表单确实退出才能点新表单；未以设备手势作结论。下一步复跑原 375 项、三个收录环回及 06 桌面阅读回归。
 - 首次全量 385/385、收录环回 3/3、06 桌面阅读均通过；随后的后台架构守卫指出，清理临时页不能一并关闭属于应用的串行保存队列。保留守卫和队列原样，改用本机 Lifecycle 2.8.2 的 `addCloseable` 单独释放编辑页，离线编译与定向 `I12MultilineEditorTest` 7/7 通过。收录／反馈的返回也在原有序写入之后确认草稿可离开：存在未定词或冲突留在原页，不用自动写入来绕开提示。
+- 最终源码 `2f25080`：离线 `:core:test --rerun :app:compileDebugKotlin :app:testDebugUnitTest --rerun :core:longReaderFixture --rerun` 成功。XML：48 套核心 374/374、4 套 App 11/11；原 375 项逐名全在，新增 10 项，零失败、错误或跳过。独立 `:core:intakeVerification --rerun` 3/3、06 Chromium 几何、五项架构守卫、隔离环境的源码类型检查通过。操作、命令和设备未验项见 `docs/iteration12/07-editor.md`。未打包、推送或进入 08；止于 07，交宿主独立验收。
 
 ## 第十二轮 · 06 只读排版阅读
 
