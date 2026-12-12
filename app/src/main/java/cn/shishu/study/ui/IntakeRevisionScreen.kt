@@ -12,6 +12,15 @@ import androidx.compose.ui.unit.dp
 import cn.shishu.core.*
 import cn.shishu.study.StudyViewModel
 
+private class ReceiptForm(val receiptId: String, val targetId: String, val mode: String, val fieldId: String,
+    val revision: Long, val initial: String, initialNumber: String, initialRole: MediaRole, initialDestination: String) : EditorForm() {
+    val operation = newId()
+    var number by mutableStateOf(initialNumber)
+    var role by mutableStateOf(initialRole)
+    var destination by mutableStateOf(initialDestination)
+    var replaceLock by mutableStateOf(false)
+}
+
 @Composable internal fun IntakeRevisionScreen(vm: StudyViewModel, snapshot: Snapshot, itemId: String, open: (String) -> Unit) {
     val receipt = IntakeRevisions.forItem(snapshot, itemId) ?: run { EmptyState("这次收录已改变", "可从原页查看历史回执。"); return }
     val dialogue = snapshot.dialogues.single { it.sourceTaskId == receipt.taskId && it.itemId == receipt.sourceId }
@@ -21,25 +30,14 @@ import cn.shishu.study.StudyViewModel
     val target = choices.find { it.itemId == focus } ?: choices.firstOrNull()
     val item = target?.let { binding -> snapshot.items.find { it.id == binding.itemId } }
     val writable = backgroundValue(false, snapshot, receipt.id) { IntakeRevisions.writable(snapshot, receipt, dialogue) }
-    var form by rememberSaveable(receipt.id) { mutableStateOf("") }; var fieldId by rememberSaveable { mutableStateOf("") }
-    var revision by rememberSaveable { mutableLongStateOf(0L) }; var operation by rememberSaveable { mutableStateOf("") }
-    var value by rememberSaveable { mutableStateOf("") }; var number by rememberSaveable { mutableStateOf("") }
-    var destination by rememberSaveable { mutableStateOf("") }; var role by rememberSaveable { mutableStateOf(MediaRole.UNKNOWN) }
-    var replaceLock by rememberSaveable { mutableStateOf(false) }; var lastEdit by rememberSaveable(receipt.id) { mutableStateOf("") }
-    fun begin(mode: String, field: ReviewField? = null) {
-        form = mode; fieldId = field?.id.orEmpty(); revision = dialogue.revision; operation = newId(); replaceLock = false
-        value = field?.value?.segment?.text ?: field?.value?.text.orEmpty(); role = field?.value?.segment?.role ?: MediaRole.UNKNOWN
-        number = if (mode == "题号") target?.printedNumber.orEmpty() else ""
-        destination = when { mode == "合题" -> ""; field?.value?.segment?.problemIndex != null -> receipt.targets[field.value.segment!!.problemIndex!!].itemId; else -> target?.itemId.orEmpty() }
-    }
-    fun submit(anchor: String, change: IntakeChange) {
-        val request = IntakeCorrection(receipt.id, revision, anchor, change, operation)
-        vm.captureAction {
-            val saved = vm.repo.correctIntake(request)
-            lastEdit = saved.id
-            if (saved.kind == IntakeEditKind.MERGE || saved.kind == IntakeEditKind.SPLIT) focus = saved.other ?: anchor
-            form = ""
-        }
+    val page = LocalEditorPage.current
+    var lastEdit by rememberSaveable(receipt.id) { mutableStateOf("") }
+    fun begin(mode: String, field: ReviewField? = null, fieldId: String = field?.id.orEmpty()) {
+        if (target == null) return
+        val segment = field?.value?.segment
+        page.form = ReceiptForm(receipt.id, target.itemId, mode, fieldId, dialogue.revision, segment?.text ?: field?.value?.text.orEmpty(),
+            if (mode == "题号") target.printedNumber.orEmpty() else "", segment?.role ?: MediaRole.UNKNOWN,
+            when { mode == "合题" -> ""; segment?.problemIndex != null -> receipt.targets[segment.problemIndex!!].itemId; else -> target.itemId })
     }
     val visibleFields = dialogue.fields.filter { field -> field.kind == ReviewKind.SEGMENT && (field.problemIndex() == target?.position || field.problemIndex() == null) }
     LazyPage {
@@ -93,13 +91,31 @@ import cn.shishu.study.StudyViewModel
                     if (row.kind == IntakeEditKind.NUMBER) Text("题号：${row.previousNumber ?: "未知"} → ${row.number ?: "未知"}")
                     dialogue.applications.singleOrNull { it.id == row.id }?.changes?.forEach { change -> Text("${change.before.readable()}\n→ ${change.after.readable()}") }
                     if (writable && row.kind != IntakeEditKind.UNDO && receipt.revisions.none { newer -> newer.revision > row.revision && newer.affected.any { it in row.affected } })
-                        TextButton({ begin("还原"); fieldId = row.id }) { Text("还原这次修订") }
+                        TextButton({ begin("还原", fieldId = row.id) }) { Text("还原这次修订") }
                 }
             }
             TextButton({ go(Place.DIALOGUE, dialogue.id) }) { Text("查看逐项反馈与原回执") }
         }
     }
-    if (form.isEmpty() || target == null) return
+    val session = page.form as? ReceiptForm ?: return
+    if (target == null || session.receiptId != receipt.id) return
+    val form = session.mode; val fieldId = session.fieldId; val revision = session.revision; val operation = session.operation
+    var number by session::number; var role by session::role; var destination by session::destination; var replaceLock by session::replaceLock
+    val editor = if (form in listOf("改正文", "改这一行", "拆题")) session.group.bind("body",
+        if (form == "拆题") "输入从哪里拆起：粘贴完整的第二道原文" else "忠实原文（保留原来的错式）", session.initial, if (form == "改这一行") 12000 else 60000) else null
+    val value = editor?.draft?.committed.orEmpty()
+    val valid = writable && target.itemId == session.targetId && dialogue.revision == revision
+    fun submit(anchor: String, change: IntakeChange) {
+        if (!valid || session.saving || page.form !== session) return
+        val request = IntakeCorrection(receipt.id, revision, anchor, change, operation)
+        session.saving = true
+        vm.captureAction { try {
+            val saved = vm.repo.correctIntake(request)
+            lastEdit = saved.id
+            if (saved.kind == IntakeEditKind.MERGE || saved.kind == IntakeEditKind.SPLIT) focus = saved.other ?: anchor
+            if (page.form === session) page.form = null
+        } finally { session.saving = false } }
+    }
     val field = dialogue.fields.find { it.id == fieldId }; val segment = field?.value?.segment
     val destinations = choices.filter { it.body == BodyState.SAVED && (form != "合题" || it != target) }
     val selected = destinations.find { it.itemId == destination }
@@ -117,10 +133,13 @@ import cn.shishu.study.StudyViewModel
             IntakeChange.Field(field.id, ReviewValue(segment = segment.copy(text = value, role = role, author = author, problemIndex = selected.position, attribution = attribution)), replaceLock)
         }
     }
-    AlertDialog(onDismissRequest = { form = "" }, title = { Text(form) }, text = {
+    EditorFormDialog(session, listOfNotNull(editor), form, { page.form = null }, {
+        TextButton({ if (change != null) submit(if (form == "还原") before!!.anchor else if (segment != null && segment.problemIndex == null) receipt.sourceId else target.itemId, change) },
+            enabled = valid && !session.saving && session.group.ready && change != null && (field?.locked != true || replaceLock) && (form !in listOf("改正文", "改这一行") || value.isNotBlank())) { Text(if (form == "合题") "确认合题" else if (form == "还原") "确认还原" else "保存修订") }
+    }) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (form in listOf("改这一行", "改正文")) Field(value, "忠实原文（保留原来的错式）", { value = it }, 3)
-            if (form == "拆题") Field(value, "输入从哪里拆起：粘贴完整的第二道原文", { value = it }, 3)
+            if (!valid) Text("原页、目标或修订版本已变化，不能覆盖。可复制草稿后取消。")
+            if (editor != null) CompactEditor(editor, 3)
             if (form in listOf("拆题", "题号")) Field(number, "印刷题号，可留空", { number = it })
             if (form == "改这一行") Choices(listOf(MediaRole.WORK, MediaRole.ANNOTATION, MediaRole.QUESTION, MediaRole.NOTE), role,
                 { if (it == MediaRole.WORK) "我的作答" else if (it == MediaRole.ANNOTATION) "老师批注" else it.label() }) { role = it }
@@ -130,7 +149,5 @@ import cn.shishu.study.StudyViewModel
             if (form == "还原") Text("追加逆向记录，不删除原来的修订；有更新或保护的资料不会被覆盖。")
             if (field?.locked == true) TextButton({ replaceLock = !replaceLock }) { Text(if (replaceLock) "已明确允许修改这一个锁定值" else "此项已锁定，点此明确修改这一项") }
         }
-    }, confirmButton = { TextButton({ if (change != null) submit(if (form == "还原") before!!.anchor else if (segment != null && segment.problemIndex == null) receipt.sourceId else target.itemId, change) },
-        enabled = writable && change != null && (field?.locked != true || replaceLock) && (form !in listOf("改正文", "改这一行") || value.isNotBlank())) { Text(if (form == "合题") "确认合题" else if (form == "还原") "确认还原" else "保存修订") } },
-        dismissButton = { TextButton({ form = "" }) { Text("取消") } })
+    }
 }

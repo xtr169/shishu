@@ -3,6 +3,8 @@ package cn.shishu.study.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +23,70 @@ private fun ReviewState.label() = when(this) {
     ReviewState.PENDING -> "未核对"; ReviewState.CORRECT -> "认可"; ReviewState.REJECTED -> "有误 / 不成立"; ReviewState.UNSURE -> "仍不确定"
 }
 
+internal class ReviewFeedback(group: EditorGroup, private val id: String, initial: String,
+    private val latest: () -> String, private val enqueue: (suspend () -> Unit) -> Unit,
+    private val change: suspend ((Snapshot) -> Snapshot) -> Unit) {
+    val field = group.bind("feedback:$id", "本轮核对反馈", initial, 6000, ::write)
+    fun refresh() { field.draft.observe(latest()) }
+    private fun write(edit: DraftWrite) = enqueue {
+        val draft = edit.owner
+        if (!draft.pending(edit)) return@enqueue
+        if (draft.conflict != null) { draft.failed(edit, latest()); return@enqueue }
+        val expected = draft.stored
+        try {
+            change { snapshot ->
+                require(Dialogues.get(snapshot, id).draft == expected) { "反馈原文已改变，未覆盖" }
+                Dialogues.draft(snapshot, id, edit.text)
+            }
+            draft.acknowledge(edit)
+        } catch (failure: Exception) { draft.failed(edit, latest()); throw failure }
+    }
+    fun send(version: Long, done: () -> Unit) {
+        val draft = field.draft
+        if (draft.committed.isBlank()) return
+        val ticket = draft.beginSend(version) ?: return
+        enqueue {
+            var saved = false
+            try {
+                change { snapshot ->
+                    require(Dialogues.get(snapshot, id).draft == ticket.text) { "草稿尚未同步，请核对后再发" }
+                    Dialogues.send(snapshot, id)
+                }
+                saved = true; done()
+            } finally { draft.endSend(ticket, saved); refresh() }
+        }
+    }
+}
+
+@Composable internal fun ReviewFeedbackEntry(group: EditorGroup, dialogue: ReviewDialogue, latest: () -> String,
+    enqueue: (suspend () -> Unit) -> Unit, change: suspend ((Snapshot) -> Snapshot) -> Unit, available: Boolean, configured: Boolean,
+    sent: () -> Unit, layout: @Composable (@Composable () -> Unit) -> Unit) {
+    val feedback = remember(group, dialogue.id) { ReviewFeedback(group, dialogue.id, dialogue.draft, latest, enqueue, change) }
+    SideEffect { feedback.refresh() }
+    layout { ReviewFeedbackCard(feedback, available, configured, sent) }
+    EditorOverlay(group, listOf(feedback.field))
+}
+
+@Composable private fun ReviewFeedbackCard(feedback: ReviewFeedback, available: Boolean, configured: Boolean, sent: () -> Unit) {
+    val draft = feedback.field.draft
+    val version = draft.serial
+    SheetCard("告诉AI哪里对、哪里不对") {
+        CompactEditor(feedback.field, 2)
+        Text("${draft.value.text.length}/6000 · 草稿自动保存在本机", style = MaterialTheme.typography.bodySmall)
+        if (!configured) Text("尚未配置核对模型，仍可手动逐项核对；联网请求会等待配置。", style = MaterialTheme.typography.bodySmall)
+        Button({ if (available) feedback.send(version, sent) }, enabled = available && draft.ready && !draft.sending && draft.committed.isNotBlank()) { Text("发送本轮反馈（一次请求）") }
+        Text("需要完整讲解时，请回资料页选择“完整讲解”。", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private class ReviewForm(val field: ReviewField, val revision: Long, initial: ReviewValue) : EditorForm() {
+    var value by mutableStateOf(initial)
+}
+
+internal fun EditorPage.beginReview(dialogue: ReviewDialogue, field: ReviewField) {
+    form = ReviewForm(field, dialogue.revision, dialogue.edits.find { it.change.fieldId == field.id }?.change?.after ?: field.value)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun ReviewScreen(vm: StudyViewModel, s: Snapshot, id: String, openItem: (String) -> Unit) {
     val d = s.dialogues.find { it.id == id }
@@ -35,13 +101,11 @@ private fun ReviewState.label() = when(this) {
         }
     }
     var tab by rememberSaveable(id) { mutableStateOf("核对项") }
-    var draft by rememberSaveable(id) { mutableStateOf(d.draft) }
+    val page = LocalEditorPage.current
     var selection by remember(id) { mutableStateOf(emptySet<String>()) }
-    var editing by remember(id) { mutableStateOf<ReviewField?>(null) }
     var unlocking by remember(id) { mutableStateOf<ReviewField?>(null) }
     var applying by remember(id) { mutableStateOf<ReviewConfirmation?>(null) }
     var saving by remember(id) { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
     var showImages by remember { mutableStateOf(false) }
     val current = backgroundValue(false, s.items, s.links, s.captures, s.preferences.contextEpoch, d) { Dialogues.current(s, d) }
     val rows = backgroundValue(emptyList<ReviewRow>(), d.fields, d.edits) { d.rows() }
@@ -54,7 +118,8 @@ private fun ReviewState.label() = when(this) {
     fun verdict(f: ReviewField, state: ReviewState) { vm.captureAction {
         vm.repo.change { Dialogues.decide(it, id, f.id, state) }; selection = selection + f.id
     } }
-    LazyPage {
+    ReviewFeedbackEntry(page.group, d, { vm.state.value.dialogues.find { it.id == id }?.draft.orEmpty() }, vm::captureAction, vm.repo::change,
+        current && (active == null || active.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED)), runCatching { s.provider(TaskKind.REVIEW) }.isSuccess, { tab = "对话" }) { feedback -> LazyPage {
         block("source") {
             Text("把判断，一项项核对清楚", style = MaterialTheme.typography.headlineSmall)
             Text(s.items.find { it.id == d.itemId }?.title.orEmpty(), style = MaterialTheme.typography.titleMedium)
@@ -76,19 +141,7 @@ private fun ReviewState.label() = when(this) {
             Column { Text("仅显示当前确认范围 · 裁剪 v${source.cropVersion}", style = MaterialTheme.typography.labelMedium)
                 AsyncImage(model = vm.repo.mediaFile(source.effectiveMediaId), contentDescription = "核对有效图片", modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)) }
         }
-        block("feedback") {
-            SheetCard("告诉AI哪里对、哪里不对") {
-                OutlinedTextField(draft, { if(it.length <= 6000) { draft = it; val value = it; vm.captureAction { vm.repo.change { Dialogues.draft(it, id, value) } } } },
-                    label = { Text("例如：这里是x²−1；红笔是老师的") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5,
-                    supportingText = { Text("${draft.length}/6000 · 草稿自动保存在本机") })
-                if (runCatching { s.provider(TaskKind.REVIEW) }.isFailure) Text("尚未配置核对模型，仍可手动逐项核对；联网请求会等待配置。", style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { sending = true; val feedback = draft; vm.captureAction {
-                    try { vm.repo.change { Dialogues.send(Dialogues.draft(it, id, feedback), id) }; draft = ""; tab = "对话" }
-                    finally { sending = false }
-                } }, enabled = current && !sending && draft.isNotBlank() && (active == null || active.status in setOf(TaskStatus.FAILED, TaskStatus.PAUSED))) { Text("发送本轮反馈（一次请求）") }
-                Text("需要完整讲解时，请回资料页选择“完整讲解”。", style = MaterialTheme.typography.bodySmall)
-            }
-        }
+        block("feedback") { feedback() }
         if (active != null) block("request") {
             SheetCard("本轮 · ${active.status.label()}") {
                 if (active.status == TaskStatus.RUNNING) { LinearProgressIndicator(Modifier.fillMaxWidth()); TaskWaiting(active) }
@@ -130,7 +183,7 @@ private fun ReviewState.label() = when(this) {
                         TextButton({ verdict(f, ReviewState.CORRECT) }, enabled = current) { Text(if(row.edit == null) "这一项正确" else "认可新值") }
                         TextButton({ verdict(f, ReviewState.REJECTED) }, enabled = current && !f.locked) { Text("有误") }
                         TextButton({ verdict(f, ReviewState.UNSURE) }, enabled = current && !f.locked) { Text("还不确定") }
-                        TextButton({ editing = f }, enabled = current && !f.locked) { Text("手动修改") }
+                        TextButton({ page.beginReview(d, f) }, enabled = current && !f.locked) { Text("手动修改") }
                         if(f.locked) TextButton({ unlocking = f }, enabled = current) { Text("解锁重核") }
                     }
                 }
@@ -154,7 +207,7 @@ private fun ReviewState.label() = when(this) {
                 }
             }
         }
-    }
+    } }
     unlocking?.let { f -> Confirm("解锁这项人工确认？", "仅解除此项保护。当前资料仍保留，新的提议仍需你明确应用。", { unlocking = null }) {
         vm.captureAction { vm.repo.change { Dialogues.unlock(it, id, f.id) }; unlocking = null }
     } }
@@ -175,58 +228,101 @@ private fun ReviewState.label() = when(this) {
             }
         }, enabled = !saving && current && request.revision == d.revision) { Text("确认应用这些项目") } }, dismissButton = { TextButton({ applying = null }, enabled = !saving) { Text("继续核对") } })
     }
-    editing?.let { f -> ReviewEditor(s, d, f, { editing = null }) { value -> vm.captureAction {
-        vm.repo.change { Dialogues.edit(it, id, f.id, value) }; selection = selection + f.id; editing = null
-    } } }
+    ReviewCorrectionDialog(page, s, d, current, vm::captureAction, vm.repo::change) { fieldId -> selection = selection + fieldId }
 }
 
-@Composable private fun ReviewEditor(s: Snapshot, d: ReviewDialogue, f: ReviewField, close: () -> Unit, save: (ReviewValue) -> Unit) {
-    var v by remember(f.id) { mutableStateOf(d.edits.find { it.change.fieldId == f.id }?.change?.after ?: f.value) }
-    var labels by remember(f.id) { mutableStateOf(v.labels.joinToString("\n")) }
+@Composable internal fun ReviewCorrectionDialog(page: EditorPage, snapshot: Snapshot, dialogue: ReviewDialogue, current: Boolean,
+    enqueue: (suspend () -> Unit) -> Unit, change: suspend ((Snapshot) -> Snapshot) -> Unit, saved: (String) -> Unit) {
+    val form = page.form as? ReviewForm ?: return
+    ReviewEditor(snapshot, dialogue, form, current, { if (page.form === form) page.form = null }) { value ->
+        if (!form.saving && page.form === form) { form.saving = true; enqueue { try {
+            val fieldId = form.field.id
+            change { latestSnapshot ->
+                val latest = Dialogues.get(latestSnapshot, dialogue.id)
+                require(latest.revision == form.revision && latest.fields.any { it.id == fieldId && !it.locked }) { "此项已变化，请取消并重新核对" }
+                Dialogues.edit(latestSnapshot, dialogue.id, fieldId, value)
+            }; saved(fieldId); if (page.form === form) page.form = null
+        } finally { form.saving = false } } }
+    }
+}
+
+@Composable private fun ReviewEditor(s: Snapshot, d: ReviewDialogue, form: ReviewForm, current: Boolean, close: () -> Unit, save: (ReviewValue) -> Unit) {
+    val f = form.field
+    var v by form::value
     var picking by remember { mutableStateOf<Int?>(null) }
-    AlertDialog(onDismissRequest = close, title = { Text("局部修改 · ${f.kind.label()}") }, text = {
-        LazyColumn(Modifier.heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("保存为待应用的用户提供修订，不会立即改画像。", style = MaterialTheme.typography.bodySmall) }
+    val fields = buildMap<String, EditorBinding> {
+        fun bind(id: String, label: String, initial: String, limit: Int, update: (String) -> Unit) {
+            put(id, form.group.bind(id, label, initial, limit) { update(it.text); it.owner.acknowledge(it) })
+        }
+        when (f.kind) {
+            ReviewKind.TITLE, ReviewKind.TEXT, ReviewKind.WORK, ReviewKind.ANNOTATION -> bind("body", "修订内容", v.text,
+                when (f.kind) { ReviewKind.TITLE -> 300; ReviewKind.ANNOTATION -> 30000; else -> 60000 }) { v = v.copy(text = it) }
+            ReviewKind.KNOWLEDGE, ReviewKind.METHODS -> put("labels", form.group.bind("labels", "每行一个${if (f.kind == ReviewKind.METHODS) "方法" else "知识点"}（最多20个）", v.labels.joinToString("\n"), Int.MAX_VALUE))
+            ReviewKind.METHOD_ATTEMPT -> v.performances.forEachIndexed { index, performance -> bind("method:$index", "原尝试依据", performance.evidence, 2000) { text ->
+                v = v.copy(performances = v.performances.mapIndexed { at, old -> if (at == index) old.copy(evidence = text) else old })
+            } }
+            ReviewKind.SEGMENT -> {
+                bind("text", "片段原文", v.segment!!.text, 12000) { v = v.copy(segment = v.segment!!.copy(text = it)) }
+                bind("attribution", "归属依据（例如：我确认是老师的订正）", v.segment!!.attribution, 2000) { v = v.copy(segment = v.segment!!.copy(attribution = it)) }
+            }
+            ReviewKind.ERROR -> {
+                bind("quote", "逐字原文引用", v.error!!.quote, 2000) { v = v.copy(error = v.error!!.copy(quote = it)) }
+                bind("explanation", "错因解释 / 修订依据", v.error!!.explanation, 2000) { v = v.copy(error = v.error!!.copy(explanation = it)) }
+            }
+        }
+    }
+    val writable = current && d.revision == form.revision && d.fields.any { it.id == f.id && !it.locked }
+    EditorFormDialog(form, fields.values.toList(), "局部修改 · ${f.kind.label()}", close, {
+        TextButton({ val labels = fields["labels"]?.draft?.committed
+            save(if (labels == null) v else v.copy(labels = labels.lines().map { it.trim() }.filter { it.isNotBlank() }))
+        }, enabled = writable && form.group.ready && !form.saving) { Text("保存待应用修订") }
+    }) {
+        val intro: @Composable () -> Unit = {
+            Text("保存为待应用的用户提供修订，不会立即改画像。", style = MaterialTheme.typography.bodySmall)
+            if (!writable) Text("来源或修订版本已变化，不能覆盖。可复制草稿后取消。")
+        }
+        val single = fields["body"] ?: fields["labels"]
+        if (single != null) Column(Modifier.verticalScroll(rememberScrollState())) { intro(); CompactEditor(single, 4) }
+        else LazyColumn(Modifier.heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { intro() }
             when(f.kind) {
-                ReviewKind.TITLE, ReviewKind.TEXT, ReviewKind.WORK, ReviewKind.ANNOTATION -> item { Field(v.text, "修订内容", { v = v.copy(text = it) }, 4) }
-                ReviewKind.KNOWLEDGE, ReviewKind.METHODS -> item { Field(labels, "每行一个知识点（最多20个）", { labels = it }, 4) }
                 ReviewKind.METHOD_ATTEMPT -> {
                     items(v.performances.indices.toList(),key={ "method:$it" },contentType={ "method-correction" }) { i ->
                         val p=v.performances[i]
-                        fun update(next:MethodPerformance) { v=v.copy(performances=v.performances.toMutableList().also {it[i]=next}) }
+                        fun update(transform: (MethodPerformance) -> MethodPerformance) { v=v.copy(performances=v.performances.toMutableList().also {it[i]=transform(it[i])}) }
                         Column {
                             Text(s.knowledgePoints.find {it.id==p.methodId}?.name ?: p.methodId)
                             TextButton({picking=i}) {Text("纠正方法归属")}
-                            Choices(MethodOutcome.entries.map {it.label()},p.outcome.label()) {label->update(p.copy(outcome=MethodOutcome.entries.first {it.label()==label}))}
-                            Choices(Assistance.entries.map {it.label()},p.assistance.label()) {label->update(p.copy(assistance=Assistance.entries.first {it.label()==label}))}
-                            Text(p.basis.label());Field(p.evidence,"原尝试依据",{update(p.copy(evidence=it))},3)
+                            Choices(MethodOutcome.entries.map {it.label()},p.outcome.label()) {label->update { it.copy(outcome=MethodOutcome.entries.first { outcome -> outcome.label()==label }) }}
+                            Choices(Assistance.entries.map {it.label()},p.assistance.label()) {label->update { it.copy(assistance=Assistance.entries.first { assistance -> assistance.label()==label }) }}
+                            Text(p.basis.label());CompactEditor(fields.getValue("method:$i"), 3)
                         }
                     }
                 }
                 ReviewKind.SEGMENT -> {
                     val seg = requireNotNull(v.segment)
-                    item { Field(seg.text, "片段原文", { v = v.copy(segment = seg.copy(text = it)) }, 3) }
-                    item { Choices(MediaRole.entries.filter { it !in setOf(MediaRole.AUTO, MediaRole.MIXED) }.map { it.label() }, seg.role.label()) { label -> v = v.copy(segment = seg.copy(role = MediaRole.entries.first { it.label() == label })) } }
-                    item { Choices(ImageAuthor.entries.map { it.label() }, seg.author.label()) { label -> v = v.copy(segment = seg.copy(author = ImageAuthor.entries.first { it.label() == label })) } }
-                    item { ProblemChoice(d.targets.size, seg.problemIndex) { v = v.copy(segment = seg.copy(problemIndex = it)) } }
-                    item { Field(seg.attribution, "归属依据（例如：我确认是老师的订正）", { v = v.copy(segment = seg.copy(attribution = it)) }, 2) }
+                    item { CompactEditor(fields.getValue("text"), 3) }
+                    item { Choices(MediaRole.entries.filter { it !in setOf(MediaRole.AUTO, MediaRole.MIXED) }.map { it.label() }, seg.role.label()) { label -> v = v.copy(segment = v.segment!!.copy(role = MediaRole.entries.first { it.label() == label })) } }
+                    item { Choices(ImageAuthor.entries.map { it.label() }, seg.author.label()) { label -> v = v.copy(segment = v.segment!!.copy(author = ImageAuthor.entries.first { it.label() == label })) } }
+                    item { ProblemChoice(d.targets.size, seg.problemIndex) { v = v.copy(segment = v.segment!!.copy(problemIndex = it)) } }
+                    item { CompactEditor(fields.getValue("attribution"), 2) }
                 }
                 ReviewKind.ERROR -> {
                     val error = requireNotNull(v.error)
-                    item { Field(error.knowledge, "针对哪个知识", { v = v.copy(error = error.copy(knowledge = it)) }) }
-                    item { Choices(ErrorCategory.entries.map { it.label() }, error.category.label()) { label -> v = v.copy(error = error.copy(category = ErrorCategory.entries.first { it.label() == label })) } }
-                    item { Field(error.quote, "逐字原文引用", { v = v.copy(error = error.copy(quote = it)) }, 3) }
-                    item { Field(error.explanation, "错因解释 / 修订依据", { v = v.copy(error = error.copy(explanation = it)) }, 3) }
-                    item { Choices(QuoteSource.entries.map { it.label() }, error.source.label()) { label -> v = v.copy(error = error.copy(source = QuoteSource.entries.first { it.label() == label })) } }
-                    item { ProblemChoice(d.targets.size, error.problemIndex) { v = v.copy(error = error.copy(problemIndex = it)) } }
+                    item { Field(error.knowledge, "针对哪个知识", { v = v.copy(error = v.error!!.copy(knowledge = it)) }) }
+                    item { Choices(ErrorCategory.entries.map { it.label() }, error.category.label()) { label -> v = v.copy(error = v.error!!.copy(category = ErrorCategory.entries.first { it.label() == label })) } }
+                    item { CompactEditor(fields.getValue("quote"), 3) }
+                    item { CompactEditor(fields.getValue("explanation"), 3) }
+                    item { Choices(QuoteSource.entries.map { it.label() }, error.source.label()) { label -> v = v.copy(error = v.error!!.copy(source = QuoteSource.entries.first { it.label() == label })) } }
+                    item { ProblemChoice(d.targets.size, error.problemIndex) { v = v.copy(error = v.error!!.copy(problemIndex = it)) } }
                     items(d.fields.filter { it.kind == ReviewKind.SEGMENT }, key = { it.id }) { sf -> val seg = sf.value.segment!!
-                        Row { Checkbox(seg.id in error.segmentIds, { chosen -> v = v.copy(error = error.copy(segmentIds = if(chosen) error.segmentIds + seg.id else error.segmentIds - seg.id)) }); Text("${seg.problemIndex?.plus(1)?.let { "本页第${it}处" } ?: "待定"}：${seg.text.take(60)}") }
+                        Row { Checkbox(seg.id in error.segmentIds, { chosen -> val latest = v.error!!; v = v.copy(error = latest.copy(segmentIds = if(chosen) latest.segmentIds + seg.id else latest.segmentIds - seg.id)) }); Text("${seg.problemIndex?.plus(1)?.let { "本页第${it}处" } ?: "待定"}：${seg.text.take(60)}") }
                     }
                 }
+                else -> Unit
             }
         }
-    }, confirmButton = { TextButton({ save(if(f.kind in setOf(ReviewKind.KNOWLEDGE,ReviewKind.METHODS)) v.copy(labels = labels.lines().map { it.trim() }.filter { it.isNotBlank() }) else v) }) { Text("保存待应用修订") } },
-        dismissButton = { TextButton(close) { Text("取消") } })
+    }
     if(picking!=null) NodePicker(s,"纠正为明确方法",setOf(KnowledgeType.METHOD),{picking=null}) {p->
         val index=requireNotNull(picking);v=v.copy(performances=v.performances.toMutableList().also {it[index]=it[index].copy(methodId=p.id)});picking=null
     }

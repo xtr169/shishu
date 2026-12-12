@@ -79,14 +79,14 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
 
 @Composable fun ChatScreen(vm: StudyViewModel, s: Snapshot, itemId: String?, open: (String) -> Unit) {
     var mode by rememberSaveable(itemId) { mutableStateOf(if (itemId == null) TaskKind.SEARCH else TaskKind.HINT) }
-    var question by rememberSaveable(itemId) { mutableStateOf("") }
+    val group = LocalEditorPage.current.group
     val ai by vm.ai.state.collectAsStateWithLifecycle()
     val messages = s.messages.filter { it.itemId == itemId && it.task in setOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH, TaskKind.CHECK) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Choices(if (itemId == null) listOf(TaskKind.SEARCH, TaskKind.HINT).map { it.label() } else listOf(TaskKind.HINT, TaskKind.ANALYZE, TaskKind.EXPLAIN).map { it.label() }, mode.label()) {
-            label -> mode = TaskKind.entries.first { it.label() == label }
-        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            item("mode") { Choices(if (itemId == null) listOf(TaskKind.SEARCH, TaskKind.HINT).map { it.label() } else listOf(TaskKind.HINT, TaskKind.ANALYZE, TaskKind.EXPLAIN).map { it.label() }, mode.label()) {
+            label -> mode = TaskKind.entries.first { it.label() == label }
+            } }
             if (messages.isEmpty()) item { EmptyState(if (itemId == null) "全局助手" else "从一个小提示开始", if (itemId == null) "例如：找出与导数有关的题目。检索使用受控本地工具。" else "选择你需要的帮助程度。完整讲解会直接给出；原图不清时请先校正题干。") }
             items(messages, key = { it.id }, contentType = { it.role }) { message ->
                 val activeTask = s.tasks.find { it.responseId == message.id && it.status == TaskStatus.RUNNING }
@@ -95,22 +95,29 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
                 }
             }
 
+            if (ai.itemId == itemId) item("status") { Column {
+                if (ai.status.isNotBlank()) Text(ai.status, style = MaterialTheme.typography.bodySmall)
+                if (ai.error.isNotBlank()) Text(ai.error, color = MaterialTheme.colorScheme.error)
+                if (ai.error.isNotBlank() && ai.task in listOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH)) TextButton({ vm.ai.chat(ai.task, itemId, ai.request) }, enabled = !ai.running) { Text("重试上次请求") }
+            } }
+            if (ai.running) item("cancel") { Row { CircularProgressIndicator(Modifier.size(24.dp)); TextButton(vm.ai::cancel) { Text("取消请求") } } }
         }
-        if (ai.itemId == itemId) {
-            if (ai.status.isNotBlank()) Text(ai.status, style = MaterialTheme.typography.bodySmall)
-            if (ai.error.isNotBlank()) Text(ai.error, color = MaterialTheme.colorScheme.error)
-        }
-        if (ai.running) Row { CircularProgressIndicator(Modifier.size(24.dp)); TextButton(vm.ai::cancel) { Text("取消请求") } }
-        OutlinedTextField(question, { question = it.take(6000) }, Modifier.fillMaxWidth(), label = { Text("本次请求") }, maxLines = 4)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({
-                val request = question.ifBlank { when(mode) { TaskKind.HINT -> "只给一点提示"; TaskKind.EXPLAIN -> "请完整讲解"; TaskKind.ANALYZE -> "请分析我填写的作答过程"; else -> "" } }
-                val actualMode = if (mode == TaskKind.HINT && Regex("(请|我要|想看|给我).{0,3}完整(解析|讲解|解答)|^完整(解析|讲解|解答)").containsMatchIn(request)) TaskKind.EXPLAIN else mode
-                vm.ai.chat(actualMode, itemId, request); question = ""
-            }, enabled = !ai.running) { Text("发送") }
-            if (ai.error.isNotBlank() && ai.itemId == itemId && ai.task in listOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH)) TextButton({ vm.ai.chat(ai.task, itemId, ai.request) }, enabled = !ai.running) { Text("重试上次请求") }
-        }
+        ChatRequestBar(group, mode, ai.running) { task, request, queued -> vm.ai.chat(task, itemId, request, queued) }
     }
+}
+
+@Composable internal fun ChatRequestBar(group: EditorGroup, mode: TaskKind, running: Boolean, send: (TaskKind, String, (Boolean) -> Unit) -> Unit) {
+    val question = group.bind("request", "本次请求", "", 6000)
+    val serial = question.draft.serial
+    CompactEditor(question, maxLines = 4) {
+        Button({
+            val ticket = question.draft.beginSend(serial) ?: return@Button
+            val request = ticket.text.ifBlank { when(mode) { TaskKind.HINT -> "只给一点提示"; TaskKind.EXPLAIN -> "请完整讲解"; TaskKind.ANALYZE -> "请分析我填写的作答过程"; else -> "" } }
+            val actualMode = if (mode == TaskKind.HINT && Regex("(请|我要|想看|给我).{0,3}完整(解析|讲解|解答)|^完整(解析|讲解|解答)").containsMatchIn(request)) TaskKind.EXPLAIN else mode
+            send(actualMode, request) { saved -> question.draft.endSend(ticket, saved) }
+        }, enabled = !running && question.draft.ready && !question.draft.sending) { Text("发送") }
+    }
+    EditorOverlay(group, listOf(question))
 }
 
 @Composable internal fun ChatMessageCard(message: Message, activeTask: StudyTask?, canResend: Boolean, resend: () -> Unit, citations: @Composable () -> Unit) {

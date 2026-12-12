@@ -22,13 +22,28 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
     finish: () -> Unit, crop: (String) -> Unit) {
     val editing by vm.draft.collectAsStateWithLifecycle()
     val item = editing?.takeIf { it.id == itemId } ?: s.items.find { it.id == itemId } ?: return
+    val session = Captures.active(s, itemId)?.id ?: return
+    val page = LocalEditorPage.current
+    fun edit(update: (Item) -> Item) = vm.editDraft(itemId, session, update = update)
+    fun bind(id: String, label: String, limit: Int, read: (Item) -> String, set: (Item, String) -> Item) =
+        page.group.bind("$session:$id", label, read(item), limit) { change ->
+            vm.editDraft(itemId, session, { saved ->
+                if (saved) change.owner.acknowledge(change) else change.owner.failed(change, vm.state.value.items.find { it.id == itemId }?.let(read).orEmpty())
+            }, { change.owner.pending(change) && change.owner.conflict == null }, { read(it) == change.before }) { set(it, change.text) }
+        }
+    val body = bind("body", "题干 / 笔记正文", 60000, Item::text) { latest, text -> latest.copy(text = text) }
+    val work = bind("work", "我的原始作答过程", 60000, Item::work) { latest, text -> latest.copy(work = text) }
+    val annotation = bind("annotation", "批注 / 教师订正（不作为学生错误）", 30000, Item::annotation) { latest, text -> latest.copy(annotation = text) }
+    val fields = listOf(body, work, annotation)
+    SideEffect { vm.state.value.items.find { it.id == itemId }?.let { latest ->
+        body.draft.observe(latest.text); work.draft.observe(latest.work); annotation.draft.observe(latest.annotation)
+    } }
     val index = LocalLibrary.current.index
     val links = s.links.filter { it.itemId == itemId }
     val pending = s.pendingImages.filter { it.itemId == itemId }
-    var correcting by remember { mutableStateOf<ItemMedia?>(null) }
     var removing by remember { mutableStateOf<ItemMedia?>(null) }
     var dropping by remember { mutableStateOf<PendingImage?>(null) }
-    Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) { LazyPage {
+    LazyPage {
         block("capture-info") {
             Text("收好资料，再开始整理", style = MaterialTheme.typography.headlineSmall)
             Text("返回保留草稿；只有点下保存，才按这次的授权整理。", style = MaterialTheme.typography.bodySmall)
@@ -57,7 +72,10 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
                 } }
                 Row {
                     TextButton({ vm.captureAction { vm.repo.change { Captures.recrop(it, itemId, link.mediaId) }; crop(vm.state.value.pendingImages.first { it.itemId == itemId && it.originalMediaId == link.mediaId }.id) } }) { Text("从原图重新裁剪") }
-                    TextButton({ correcting = link }) { Text("分段 / 作者 / 归属") }
+                    TextButton({
+                        val inferred = s.analyses.lastOrNull { it.itemId == itemId && it.inputVersion == s.item(itemId).inputVersion }?.segments.orEmpty()
+                        page.form = SegmentForm(link, link.segments.ifEmpty { inferred.filter { it.mediaId == link.mediaId } })
+                    }) { Text("分段 / 作者 / 归属") }
                 }
                 Row {
                     TextButton({ vm.captureAction { vm.repo.change { current ->
@@ -76,45 +94,45 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
         }
         block("text") {
             Choices(ItemCollection.entries, item.collection, ItemCollection::label) { collection ->
-                vm.editDraft(Captures.classify(item, collection))
+                edit { Captures.classify(it, collection) }
             }
 
-            Field(item.text, "题干 / 笔记正文", { vm.editDraft(item.copy(text = it)) }, 4)
-            ExpandSection("标题、作答与批注") {
-            Field(item.title,"标题（选填）",{vm.editDraft(item.copy(title=it))})
-            Field(item.work, "我的原始作答过程", { vm.editDraft(item.copy(work = it)) }, 3)
-            Field(item.annotation, "批注 / 教师订正（不作为学生错误）", { vm.editDraft(item.copy(annotation = it)) }, 2)
-            }
-            ExpandSection("更多信息", "知识 / 方法 / 来源 / 人工核验") {
+            CompactEditor(body, 4)
+        }
+        block("student-work") { CompactEditor(work, 3) }
+        block("annotation") { CompactEditor(annotation, 2) }
+        block("capture-details") {
+            ExpandSection("标题与更多信息", "知识 / 方法 / 来源 / 人工核验") {
+                Field(item.title,"标题（选填）",{ title -> edit { it.copy(title = title) } })
                 var knowledge by remember(item.id) { mutableStateOf(item.knowledge.joinToString("，")) }
                 var method by remember(item.id) { mutableStateOf(item.methods.joinToString("，")) }
-                Field(knowledge, "知识点，逗号分隔", { knowledge = it; vm.editDraft(item.copy(knowledge = tags(it))) })
-                Field(method, "方法，逗号分隔", { method = it; vm.editDraft(item.copy(methods = tags(it))) })
+                Field(knowledge, "知识点，逗号分隔", { text -> knowledge = text; edit { it.copy(knowledge = tags(text)) } })
+                Field(method, "方法，逗号分隔", { text -> method = text; edit { it.copy(methods = tags(text)) } })
                 Text("资料来源")
-                Choices(Captures.sources, item.source) { vm.editDraft(item.copy(source = it)) }
+                Choices(Captures.sources, item.source) { source -> edit { it.copy(source = source) } }
                 Text("收录原因")
-                Choices(Captures.reasons, item.reason) { vm.editDraft(item.copy(reason = it)) }
+                Choices(Captures.reasons, item.reason) { reason -> edit { it.copy(reason = reason) } }
                 Text("关联题目 / 笔记")
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 280.dp)) {
                     items(index.sortedRows.filter { it.item.id != itemId }, key = { it.item.id }, contentType = { "related" }) { row ->
-                        Row { Checkbox(row.item.id in item.relatedIds, { checked -> vm.editDraft(item.copy(relatedIds = if (checked) (item.relatedIds + row.item.id).distinct().take(200) else item.relatedIds - row.item.id)) }); Text(row.item.title, Modifier.padding(top = 12.dp)) }
+                        Row { Checkbox(row.item.id in item.relatedIds, { checked -> edit { it.copy(relatedIds = if (checked) (it.relatedIds + row.item.id).distinct().take(200) else it.relatedIds - row.item.id) } }); Text(row.item.title, Modifier.padding(top = 12.dp)) }
                     }
                 }
-                Row { Checkbox(!item.needsCheck, { vm.editDraft(item.copy(needsCheck = !it)) }); Text("已对照原图核验题干", Modifier.padding(top = 12.dp)) }
+                Row { Checkbox(!item.needsCheck, { checked -> edit { it.copy(needsCheck = !checked) } }); Text("已对照原图核验题干", Modifier.padding(top = 12.dp)) }
             }
         }
         block("append") { OutlinedButton(pick,Modifier.fillMaxWidth()){Text("从相册追加图片")}; TextButton(camera){Text("再拍一张")} }
-    } }
-        Surface(tonalElevation=3.dp) { Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
+        block("completion") { Surface(tonalElevation=3.dp) { Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
             if (links.size > ImageInputs.MAX_IMAGES) Text("已保存${links.size}张；单次联网上限8张。请明确拆分，应用不会偷偷省略图片。", color = MaterialTheme.colorScheme.error)
             Text(if(s.preferences.autoAnalysis && s.preferences.autoConsent) "完成后按已有授权整理有效输入" else "本次只存本机，不联网")
             val next=pending.firstOrNull { it.state==PendingImageState.CROP }
             val old=links.firstOrNull { it.choice==ImageChoice.UNCONFIRMED && pending.none { p->p.originalMediaId==it.mediaId } }
             if(next!=null) Button({crop(next.id)},Modifier.fillMaxWidth()){Text("确认剩余 ${pending.size} 张的范围")}
             else if(old!=null) Button({vm.captureAction { vm.repo.change { Captures.recrop(it,itemId,old.mediaId) };crop(vm.state.value.pendingImages.first { it.itemId==itemId && it.originalMediaId==old.mediaId }.id) }},Modifier.fillMaxWidth()){Text("确认旧图的识别范围")}
-            else Button(finish, Modifier.fillMaxWidth(),enabled=pending.isEmpty()) { Text(if(item.kind==ItemKind.NOTE) "保存笔记" else "完成收录") }
-        } }
+            else Button(finish, Modifier.fillMaxWidth(),enabled=pending.isEmpty() && fields.all { it.draft.saved }) { Text(if(item.kind==ItemKind.NOTE) "保存笔记" else "完成收录") }
+        } } }
     }
+    EditorOverlay(page.group, fields)
     removing?.let { link -> Confirm("移除这张图片？", "从本题输入移除，旧分析失效；原图及历史证据仍保留，清理未引用附件另需确认。", { removing = null }) {
         vm.captureAction { vm.repo.change { it.copy(links = it.links.filterNot { l -> l.itemId == itemId && l.mediaId == link.mediaId },
             pendingImages = it.pendingImages.filterNot { p -> p.itemId == itemId && p.originalMediaId == link.mediaId }) }; removing = null }
@@ -122,39 +140,56 @@ fun ImageAuthor.label() = when(this) { ImageAuthor.UNKNOWN -> "作者未知"; Im
     dropping?.let { p -> Confirm("${if (p.replacing) "取消本次重裁" else "移除待处理图片"}？", "已保存的原图不会立即删除。重新裁剪时先前确认的图片仍保留。", { dropping = null }) {
         vm.captureAction { vm.repo.change { Captures.discardPending(it, p.id) }; dropping = null }
     } }
-    correcting?.let { link -> SegmentEditor(s, link, { correcting = null }) { role, segments ->
-        vm.captureAction { vm.repo.change { Captures.correct(it, itemId, link.mediaId, role, segments) }; correcting = null }
+    (page.form as? SegmentForm)?.let { form -> SegmentEditor(form, { page.form = null }) { role, segments ->
+        if (!form.saving && page.form === form) { form.saving = true; vm.captureAction { try {
+            vm.repo.change { current ->
+                require(Captures.active(current, itemId)?.id == session && current.links.find { it.itemId == itemId && it.mediaId == form.link.mediaId } == form.link) { "图片范围或片段已变化，请取消并重新对照" }
+                Captures.correct(current, itemId, form.link.mediaId, role, segments)
+            }; if (page.form === form) page.form = null
+        } finally { form.saving = false } } }
     } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun SegmentEditor(s: Snapshot, link: ItemMedia, close: () -> Unit, save: (MediaRole, List<ImageSegment>) -> Unit) {
-    val inferred = s.analyses.lastOrNull { it.itemId == link.itemId && it.inputVersion == s.item(link.itemId).inputVersion }?.segments.orEmpty().filter { it.mediaId == link.mediaId }
-    var segments by remember { mutableStateOf(link.segments.ifEmpty { inferred }) }
-    var role by remember { mutableStateOf(link.role) }
-    fun edit(next: ImageSegment) { segments = segments.map { if (it.id == next.id) next else it } }
-    ModalBottomSheet(onDismissRequest = close) {
+private class SegmentForm(val link: ItemMedia, initial: List<ImageSegment>) : EditorForm() {
+    var segments by mutableStateOf(initial)
+    var role by mutableStateOf(link.role)
+}
+
+@Composable private fun SegmentEditor(form: SegmentForm, close: () -> Unit, save: (MediaRole, List<ImageSegment>) -> Unit) {
+    val link = form.link; val segments = form.segments
+    fun edit(id: String, update: (ImageSegment) -> ImageSegment) { form.segments = form.segments.map { if (it.id == id) update(it) else it } }
+    val fields = buildMap {
+        segments.forEach { segment ->
+            fun bind(name: String, label: String, initial: String, limit: Int, update: (ImageSegment, String) -> ImageSegment) {
+                val key = "${segment.id}:$name"
+                put(key, form.group.bind(key, label, initial, limit) { change -> edit(segment.id) { update(it, change.text) }; change.owner.acknowledge(change) })
+            }
+            bind("text", "此片段原文", segment.text, 12000) { old, text -> old.copy(text = text) }
+            bind("attribution", "作者与题目归属依据", segment.attribution, 2000) { old, text -> old.copy(attribution = text) }
+        }
+    }
+    EditorFormDialog(form, fields.values.toList(), "校正图片内容来源", close, {
+        TextButton({ save(form.role, form.segments.map { it.copy(confidence = Confidence.CONFIRMED) }) }, enabled = form.group.ready && !form.saving) { Text("确认人工修订") }
+    }) {
         LazyPage {
             block("heading") {
-                Text("校正图片内容来源", style = MaterialTheme.typography.titleLarge)
                 Text("可把同一图分成题干、作答、批注等多个片段。颜色和手写本身不能证明作者；不清楚就保持未知。保存后人工指定优先。", style = MaterialTheme.typography.bodySmall)
                 if (segments.any { it.cropVersion != link.cropVersion }) Text("包含旧裁剪范围的标注；请逐条核对，保存表示确认用于当前范围。", color = MaterialTheme.colorScheme.error)
-                Choices(MediaRole.entries.map { it.label() }, role.label()) { role = MediaRole.entries.first { r -> r.label() == it } }
+                Choices(MediaRole.entries.map { it.label() }, form.role.label()) { form.role = MediaRole.entries.first { r -> r.label() == it } }
             }
             items(segments, key = { it.id }, contentType = { "segment" }) { segment ->
                 SheetCard("片段 ${segments.indexOf(segment) + 1}") {
-                    Field(segment.text, "此片段原文", { edit(segment.copy(text = it.take(12000))) }, 3)
-                    Choices(listOf(MediaRole.QUESTION, MediaRole.WORK, MediaRole.ANNOTATION, MediaRole.NOTE, MediaRole.UNKNOWN).map { it.label() }, segment.role.label()) { value -> edit(segment.copy(role = MediaRole.entries.first { it.label() == value })) }
-                    Choices(ImageAuthor.entries.map { it.label() }, segment.author.label()) { value -> edit(segment.copy(author = ImageAuthor.entries.first { it.label() == value })) }
+                    CompactEditor(fields.getValue("${segment.id}:text"), 3)
+                    Choices(listOf(MediaRole.QUESTION, MediaRole.WORK, MediaRole.ANNOTATION, MediaRole.NOTE, MediaRole.UNKNOWN).map { it.label() }, segment.role.label()) { value -> edit(segment.id) { it.copy(role = MediaRole.entries.first { role -> role.label() == value }) } }
+                    Choices(ImageAuthor.entries.map { it.label() }, segment.author.label()) { value -> edit(segment.id) { it.copy(author = ImageAuthor.entries.first { author -> author.label() == value }) } }
                     var index by remember(segment.id) { mutableStateOf(segment.problemIndex?.plus(1)?.toString().orEmpty()) }
-                    Field(index, "对应题号1–12（留空=未知）", { index = it; edit(segment.copy(problemIndex = it.toIntOrNull()?.takeIf { n -> n in 1..12 }?.minus(1))) })
-                    Field(segment.attribution, "作者与题目归属依据", { edit(segment.copy(attribution = it.take(2000))) }, 2)
-                    TextButton({ segments = segments.filterNot { it.id == segment.id } }) { Text("从本次校正中移除此片段") }
+                    Field(index, "对应题号1–12（留空=未知）", { text -> index = text; edit(segment.id) { it.copy(problemIndex = text.toIntOrNull()?.takeIf { n -> n in 1..12 }?.minus(1)) } })
+                    CompactEditor(fields.getValue("${segment.id}:attribution"), 2)
+                    TextButton({ form.segments = form.segments.filterNot { it.id == segment.id }; form.group.forget("${segment.id}:text"); form.group.forget("${segment.id}:attribution") }) { Text("从本次校正中移除此片段") }
                 }
             }
             block("save") {
-                OutlinedButton({ segments = segments + ImageSegment(mediaId = link.mediaId, problemIndex = 0, cropVersion = link.cropVersion) }, enabled = segments.size < 100) { Text("添加片段") }
-                Button({ save(role, segments.map { it.copy(confidence = Confidence.CONFIRMED) }) }) { Text("确认人工修订") }
+                OutlinedButton({ form.segments = form.segments + ImageSegment(mediaId = link.mediaId, problemIndex = 0, cropVersion = link.cropVersion) }, enabled = segments.size < 100) { Text("添加片段") }
             }
         }
     }

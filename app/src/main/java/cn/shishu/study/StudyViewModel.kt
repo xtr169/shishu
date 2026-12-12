@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.shishu.core.*
 import cn.shishu.study.data.KeyVault
+import cn.shishu.study.ui.EditorPages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,8 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
     val busy = MutableStateFlow(false)
     val ai = application.ai
     val draft = MutableStateFlow<Item?>(null)
+    internal val editorPages = EditorPages()
+    private var captureEdit = 0L
     private val captureCommands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     init {
         application.scope.launch {
@@ -47,6 +50,11 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun captureAction(block: suspend () -> Unit) { check(captureCommands.trySend(block).isSuccess) }
+    override fun onCleared() {
+        editorPages.retain(emptyList())
+        captureCommands.close()
+        super.onCleared()
+    }
     fun openReview(itemId: String, taskId: String?, analysisId: String?, done: (String) -> Unit) = captureAction {
         repo.change { Dialogues.open(it, itemId, taskId, analysisId) }
         val d = repo.state.value.dialogues.last { (it.itemId == itemId || it.targets.any { t -> t.itemId == itemId }) &&
@@ -61,12 +69,29 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
         repo.change { Captures.begin(it, item) }
         draft.value = repo.state.value.item(item.id); done(item.id)
     }
-    fun editDraft(item: Item) {
-        draft.value = item
-        captureAction { repo.change { current ->
-            require(Captures.active(current, item.id) != null) { "收录已结束，请重新进入编辑" }
-            current.saveItem(item)
-        } }
+    fun editDraft(id: String, session: String, settled: (Boolean) -> Unit = {}, canPersist: () -> Boolean = { true },
+        matches: (Item) -> Boolean = { true }, update: (Item) -> Item) {
+        if (Captures.active(state.value, id)?.id != session) { settled(false); return }
+        val preview = draft.value?.takeIf { it.id == id } ?: state.value.item(id)
+        val next = update(preview)
+        val serial = ++captureEdit
+        draft.value = next
+        captureAction {
+            var saved = false
+            try {
+                if (!canPersist()) return@captureAction
+                repo.change { current ->
+                    require(Captures.active(current, id)?.id == session) { "收录已结束，请重新进入编辑" }
+                    val latest = current.item(id)
+                    require(matches(latest)) { "本机原文已变化，未覆盖；请核对草稿。" }
+                    current.saveItem(update(latest))
+                }
+                saved = true
+            } finally {
+                if (serial == captureEdit && draft.value?.id == id) draft.value = state.value.items.find { it.id == id }
+                settled(saved)
+            }
+        }
     }
     fun finishCapture(id: String, done: () -> Unit) = captureAction {
         repo.change { current ->

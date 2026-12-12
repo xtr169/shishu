@@ -12,19 +12,25 @@ internal class EditorDraft(val label: String, initial: String, val limit: Int) {
     var committed by mutableStateOf(initial); private set
     var stored = initial; private set
     var serial by mutableLongStateOf(0); private set
-    private var settled = 0L
+    var inputEpoch by mutableIntStateOf(0); private set
+    private var settled by mutableLongStateOf(0L)
+    private var issued by mutableLongStateOf(0L)
     private var connection: Any? = null
     var interrupted by mutableStateOf(false); private set
+    var endingComposition by mutableStateOf(false); private set
     var conflict by mutableStateOf<String?>(null); private set
     var notice by mutableStateOf(""); private set
     var sending by mutableStateOf(false); private set
     private var activeSend: DraftWrite? = null
-    val ready get() = value.composition == null && !interrupted && conflict == null
+    val ready get() = value.composition == null && !endingComposition && !interrupted && conflict == null
+    val writing get() = settled < issued
+    val saved get() = ready && !writing
 
-    fun attach(token: Any) { connection = token }
+    fun attach(token: Any) { connection?.takeUnless { it === token }?.let(::blur); connection = token }
     fun blur(token: Any) {
-        if (connection === token && value.composition != null) {
+        if (connection === token && (value.composition != null || endingComposition)) {
             interrupted = value.text != committed
+            endingComposition = false
             value = value.copy(composition = null)
         }
     }
@@ -51,30 +57,39 @@ internal class EditorDraft(val label: String, initial: String, val limit: Int) {
         if (connection !== token) return
         val changed = next.text != value.text
         if (changed && !valid(next.text)) return
+        val ending = next.composition == null && next.text != committed && (value.composition != null || endingComposition)
+        endingComposition = ending
         value = next.copy(selection = selection(next.text, next.selection))
         if (changed) { interrupted = false; notice = "" }
-        if (next.composition == null && !interrupted && next.text != committed) publish(next.text, write)
+        if (!ending && next.composition == null && !interrupted && next.text != committed) publish(next.text, write)
+    }
+    fun settleComposition(token: Any, write: (DraftWrite) -> Unit) {
+        if (connection !== token || !endingComposition) return
+        endingComposition = false; notice = ""
+        if (value.text != committed) publish(value.text, write)
     }
     private fun publish(text: String, write: (DraftWrite) -> Unit) {
         val before = committed
         committed = text
         serial++
-        if (conflict == null) write(DraftWrite(this, serial, before, text))
+        if (conflict == null) { issued = serial; write(DraftWrite(this, serial, before, text)) }
     }
+    fun pending(edit: DraftWrite) = edit.owner === this && edit.serial in (settled + 1)..issued
     fun acknowledge(edit: DraftWrite) {
-        if (edit.owner !== this || edit.serial !in (settled + 1)..serial) return
+        if (!pending(edit)) return
         stored = edit.text; settled = edit.serial
     }
     fun failed(edit: DraftWrite, external: String) {
-        if (edit.owner !== this || edit.serial !in (settled + 1)..serial) return
+        if (!pending(edit)) return
         settled = edit.serial; conflict = external
     }
     fun observe(external: String) {
+        if (sending) return
         if ((settled == serial && external != stored) || conflict != null) conflict = external
     }
     fun resolveExternal(keep: Boolean, write: (DraftWrite) -> Unit) {
         val external = conflict ?: return
-        if (!canMove() || interrupted) return
+        if (writing || !canMove() || interrupted) return
         stored = external; conflict = null; settled = serial
         if (keep && external != value.text) {
             committed = external; publish(value.text, write)
@@ -87,11 +102,23 @@ internal class EditorDraft(val label: String, initial: String, val limit: Int) {
         else if (value.text != committed) publish(value.text, write)
     }
     fun canMove(): Boolean {
-        if (value.composition == null) return true
+        if (value.composition == null && !endingComposition) return true
         notice = "请先在输入法选定或取消候选，再切换位置。"; return false
     }
     fun locate(end: Boolean) {
         if (canMove()) value = value.copy(selection = TextRange(if (end) value.text.length else 0))
+    }
+    suspend fun revealEnd(end: Boolean) {
+        if (!canMove()) return
+        val offset = if (end) value.text.length else 0
+        if (value.text.isNotEmpty() && value.selection == TextRange(offset)) {
+            val token = connection
+            val adjacent = value.copy(selection = TextRange(value.text.offsetByCodePoints(offset, if (end) -1 else 1)))
+            value = adjacent
+            withFrameNanos { }; withFrameNanos { }
+            if (value !== adjacent || connection !== token) return
+        }
+        locate(end)
     }
     fun beginSend(expected: Long): DraftWrite? {
         if (expected != serial || sending || !ready) return null
@@ -104,9 +131,11 @@ internal class EditorDraft(val label: String, initial: String, val limit: Int) {
         if (success) {
             stored = ""
             if (serial == ticket.serial && ready && committed == value.text) replace("")
+            else if (serial == ticket.serial && value.text != committed) committed = ""
         }
     }
     private fun replace(text: String) {
+        connection = null; inputEpoch++
         value = TextFieldValue(text, selection(text, value.selection)); committed = text
         stored = text; serial++; settled = serial; interrupted = false; notice = ""
     }
@@ -115,10 +144,12 @@ internal class EditorDraft(val label: String, initial: String, val limit: Int) {
 internal class EditorGroup {
     private val fields = mutableMapOf<String, EditorDraft>()
     var expanded by mutableStateOf<EditorDraft?>(null); private set
+    var focused: EditorDraft? = null
+    var resumeFocus = false; private set
     val ready get() = fields.values.all { it.ready }
     fun field(id: String, label: String, initial: String, limit: Int) = fields.getOrPut(id) { EditorDraft(label, initial, limit) }
     fun forget(id: String) { fields.remove(id) }
-    fun expand(field: EditorDraft) { if (field.canMove()) expanded = field }
+    fun expand(field: EditorDraft) { if (focused?.canMove() != false && field.canMove()) { resumeFocus = focused === field; expanded = field } }
     fun collapse() { if (expanded?.canMove() != false) expanded = null }
 }
 

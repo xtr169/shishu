@@ -33,11 +33,13 @@ class AiController(private val repo: StudyRepository, val vault: KeyVault, priva
             review = task.checkArtifact,
             memory = if (task.kind == TaskKind.MEMORY && task.artifact.isNotBlank() && TaskQueue.validInput(s, task)) runCatching { StructuredOutput.memory(task.artifact, s) }.getOrNull() else null)
     } } }
-    private fun submit(kind: TaskKind, itemId: String?, request: String = "") = scope.launch {
-        try { repo.change { TaskQueue.enqueue(it, kind, itemId, request) }; notify("任务已保存，可在后台任务中查看") }
-        catch (e: Exception) { notify(safeFailure(e)) }
+    private fun submit(kind: TaskKind, itemId: String?, request: String = "", queued: ((Boolean) -> Unit)? = null) = scope.launch {
+        val saved = try { repo.change { TaskQueue.enqueue(it, kind, itemId, request) }; notify("任务已保存，可在后台任务中查看"); true }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { notify(safeFailure(e)); false }
+        if (queued != null) withContext(Dispatchers.Main.immediate) { queued(saved) }
     }
-    fun chat(task: TaskKind, itemId: String?, request: String) = submit(task, itemId, request)
+    fun chat(task: TaskKind, itemId: String?, request: String, queued: ((Boolean) -> Unit)? = null) = submit(task, itemId, request, queued)
     fun variant(itemId: String) = submit(TaskKind.VARIANT, itemId)
     fun memory(itemId: String) = submit(TaskKind.MEMORY, itemId)
     fun summary(since: Long, count: Int, until: Long = now()) = submit(TaskKind.SUMMARY, null, "$since,$count,$until")

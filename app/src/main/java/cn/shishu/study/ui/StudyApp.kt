@@ -49,6 +49,8 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
     val knowledgeTree by vm.knowledgeTree.collectAsStateWithLifecycle()
     val saver = remember { Saver<StudyNavState,String>(save = { codec.encodeToString(it) }, restore = { codec.decodeFromString(it) }) }
     var nav by rememberSaveable(stateSaver = saver) { mutableStateOf(StudyNavState()) }
+    val path = listOf(Address(nav.root)) + nav.stack
+    SideEffect { vm.editorPages.retain(path) }
     val holder = rememberSaveableStateHolder(); val snack = remember { SnackbarHostState() }
     val context = LocalContext.current; val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -115,12 +117,13 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
                 if(nav.stack.isEmpty()) IconButton({ nav = nav.menu(true) }) { Icon(Icons.Default.Menu,"打开主菜单") }
                 else IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"返回上一页") }
             }) }, snackbarHost={SnackbarHost(snack)}) { padding ->
-                Box(Modifier.padding(padding).imePadding().fillMaxSize(),contentAlignment=Alignment.TopCenter) {
+                Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize(),contentAlignment=Alignment.TopCenter) {
                     Column(Modifier.widthIn(max=900.dp).fillMaxSize()) {
                         if(loading || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(nav.notices.isNotEmpty() && !nav.protected && nav.deferred) TextButton({nav=nav.openNotice(snapshot)}) { Text("有一份整理进度 · 查看") }
-                        if(loading) Page { Text("正在读取本地资料…") } else AnimatedContent(nav.current,transitionSpec={ fadeIn(tween(if(reduced) 0 else 150)) togetherWith fadeOut(tween(if(reduced) 0 else 110)) },label="阅读页面") { route ->
-                            holder.SaveableStateProvider("${route.place}:${route.id.orEmpty()}") {
+                        if(loading) Page { Text("正在读取本地资料…") } else AnimatedContent(path,transitionSpec={ fadeIn(tween(if(reduced) 0 else 150)) togetherWith fadeOut(tween(if(reduced) 0 else 110)) },label="阅读页面") { entry ->
+                            val route = entry.last()
+                            EditorRoute(vm.editorPages, entry) { holder.SaveableStateProvider(entry.joinToString("/") { "${it.place}:${it.id.orEmpty()}" }) {
                                 val id = route.id
                                 when(route.place) {
                                     Place.HOME -> HomeScreen(snapshot,open,edit,pick,take,{go(Place.CHAT,null)})
@@ -149,7 +152,7 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
                                     } } ?: MissingPage {nav=nav.back()}
                                     Place.REMOVED -> MissingPage(back)
                                 }
-                            }
+                            } }
                         }
                     }
                 }

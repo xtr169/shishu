@@ -47,9 +47,11 @@ class I12MultilineEditorTest {
         group.expand(field); assertNull(group.expanded); assertEquals("题jie", field.value.text)
         field.input(token, TextFieldValue("题"), writes::add); assertTrue(writes.isEmpty())
         field.input(token, TextFieldValue("题解", TextRange(2), TextRange(1, 2)), writes::add)
-        field.input(token, field.value.copy(composition = null), writes::add); assertEquals("题解", writes.single().text)
+        field.input(token, field.value.copy(composition = null), writes::add); assertTrue(writes.isEmpty())
+        field.settleComposition(token, writes::add); assertEquals("题解", writes.single().text)
         field.input(token, TextFieldValue("题解da", TextRange(4), TextRange(2, 4)), writes::add)
-        field.blur(token); field.input(token, field.value, writes::add); field.detach(token)
+        field.input(token, field.value.copy(composition = null), writes::add); field.blur(token)
+        field.settleComposition(token, writes::add); field.input(token, field.value, writes::add); field.detach(token)
         val rebuilt = Any(); field.attach(rebuilt); field.input(token, TextFieldValue("旧输入连接"), writes::add)
         field.input(rebuilt, field.value.copy(selection = TextRange.Zero), writes::add)
         assertNull(field.value.composition); assertTrue(field.interrupted); assertEquals("题解da", field.value.text)
@@ -84,5 +86,16 @@ class I12MultilineEditorTest {
         field.endSend(first, true); assertEquals("$source\n续问", field.value.text); assertNull(field.beginSend(first.serial))
         val second = field.beginSend(field.serial)!!; field.endSend(first, true); assertTrue(field.sending)
         field.endSend(second, true); assertEquals("", field.value.text); assertNull(field.beginSend(second.serial))
+    }
+
+    @Test fun conflictWaitsForQueuedWritesAndReloadRevokesTheirReceipts() {
+        val token = Any(); val field = EditorDraft("反馈", "原", 6000); val writes = mutableListOf<DraftWrite>(); field.attach(token)
+        for (text in listOf("甲", "乙")) field.input(token, TextFieldValue(text), writes::add)
+        field.failed(writes.first(), "外部原稿"); field.resolveExternal(false, writes::add)
+        assertTrue(field.writing); assertEquals("乙", field.value.text); assertEquals("外部原稿", field.conflict)
+        field.input(token, TextFieldValue("尚未落库的丙"), writes::add); assertEquals(2, writes.size)
+        field.failed(writes.last(), "外部原稿"); field.resolveExternal(false, writes::add)
+        assertTrue(field.saved); assertEquals("外部原稿", field.value.text); assertFalse(field.pending(writes.last()))
+        field.acknowledge(writes.last()); assertEquals("外部原稿", field.stored)
     }
 }
