@@ -89,13 +89,8 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             if (messages.isEmpty()) item { EmptyState(if (itemId == null) "全局助手" else "从一个小提示开始", if (itemId == null) "例如：找出与导数有关的题目。检索使用受控本地工具。" else "选择你需要的帮助程度。完整讲解会直接给出；原图不清时请先校正题干。") }
             items(messages, key = { it.id }, contentType = { it.role }) { message ->
-                SheetCard(if (message.role == "user") "我的请求" else "拾数 · ${message.task.label()}") {
-                    if (message.status != "完成") Text(message.status, color = MaterialTheme.colorScheme.error)
-                    val activeTask = s.tasks.find { it.responseId == message.id && it.status == TaskStatus.RUNNING }
-                    if (activeTask != null) TaskWaiting(activeTask)
-                    if (message.review.isNotBlank()) Text(message.review, style = MaterialTheme.typography.bodySmall)
-                    MathText(message.text.ifBlank { "暂未收到内容，正在等待处理…" }, streaming = activeTask != null)
-                    if (message.role == "user") TextButton({ vm.ai.chat(message.task, itemId, message.text) }, enabled = !ai.running) { Text("再次发送此请求") }
+                val activeTask = s.tasks.find { it.responseId == message.id && it.status == TaskStatus.RUNNING }
+                ChatMessageCard(message, activeTask, !ai.running, { vm.ai.chat(message.task, itemId, message.text) }) {
                     message.citations.forEach { id -> TextButton({ open(id) }) { Text("查看依据：${s.item(id).title}") } }
                 }
             }
@@ -115,6 +110,17 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
             }, enabled = !ai.running) { Text("发送") }
             if (ai.error.isNotBlank() && ai.itemId == itemId && ai.task in listOf(TaskKind.HINT, TaskKind.EXPLAIN, TaskKind.ANALYZE, TaskKind.SEARCH)) TextButton({ vm.ai.chat(ai.task, itemId, ai.request) }, enabled = !ai.running) { Text("重试上次请求") }
         }
+    }
+}
+
+@Composable internal fun ChatMessageCard(message: Message, activeTask: StudyTask?, canResend: Boolean, resend: () -> Unit, citations: @Composable () -> Unit) {
+    SheetCard(if (message.role == "user") "我的请求" else "拾数 · ${message.task.label()}") {
+        if (message.status != "完成") Text(message.status, color = MaterialTheme.colorScheme.error)
+        if (activeTask != null) TaskWaiting(activeTask)
+        if (message.review.isNotBlank()) Text(message.review, style = MaterialTheme.typography.bodySmall)
+        MathText(message.text.ifBlank { "暂未收到内容，正在等待处理…" }, streaming = activeTask != null)
+        if (message.role == "user") TextButton(resend, enabled = canResend) { Text("再次发送此请求") }
+        citations()
     }
 }
 

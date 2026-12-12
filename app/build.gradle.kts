@@ -30,6 +30,12 @@ android {
         }
     }
     buildFeatures { compose = true }
+    testOptions.unitTests.isReturnDefaultValues = true
+    testOptions.unitTests.all {
+        val temp = layout.buildDirectory.dir("tmp/reader-tests").get().asFile
+        it.doFirst { temp.mkdirs() }
+        it.systemProperty("java.io.tmpdir", temp.absolutePath)
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
@@ -50,6 +56,9 @@ val verifyAndroidLibraryModel = tasks.register("verifyAndroidLibraryModel") {
 }
 tasks.named("preBuild").configure { dependsOn(verifyAndroidLibraryModel) }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     implementation(project(":core"))
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
