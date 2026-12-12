@@ -1,18 +1,25 @@
 # 构建记录
 
-当前目标 0.8.0/code11：同一干净提交、原项目本地签名、两个真实 AGP 变体。Release 不可调试，关闭 R8 代码裁剪/混淆和资源裁剪；正常 APK 的 ZIP 压缩和编译资源命名仍由 AGP 处理。它不是历史 optimized。本机不应因缺少签名而生成替代身份。旧 optimized 设备闪退根因仍未证实。
+当前目标 0.8.1/code12：同一干净提交、原项目本地签名、两个真实 AGP 变体。Release 不可调试，关闭 R8 代码裁剪/混淆和资源裁剪；正常 APK 的 ZIP 压缩和编译资源命名仍由 AGP 处理。它不是历史 optimized。本机不应因缺少签名而生成替代身份。旧 optimized 设备闪退根因仍未证实。
 
-## 第十二轮 · 双包与复跑
+## 第十三轮 · 双变体本地归档，公开单包
 
-JDK17、Gradle 8.10.2、AGP 8.7.3、Python 3.11+；此宿主的依赖已缓存。完整命令和七附件发布流程见[第 09 项](iteration12/09-dual-release.md)。两个 APK 都构建完成，再运行无参 `python3 tools/test_dual_release.py`。只做私有排练可运行：
+JDK17、Gradle 8.10.2、AGP 8.7.3、Python 3.11+；此宿主的依赖已缓存。JVM 字形测试还需要系统 Noto Sans CJK SC 和 Java 桌面字体，不下载字体，不向应用引入 AWT。Compose 真机与离屏验证的边界见[本轮阅读说明](iteration13/inline-reader.md)。从干净提交执行：
 
 ```sh
-tools/build.sh --offline :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
-tools/package_debug.sh --existing --rehearsal local09
-tools/package_release.sh --existing --rehearsal local09
+tools/build.sh --offline --no-build-cache --rerun-tasks :core:test :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
+tools/build.sh --offline -I docs/verification/intake.init.gradle :core:intakeVerification --rerun
+for domain in background capture dialogue knowledge mastery; do python3 "tools/check_${domain}_architecture.py" || exit 1; done
+python3 tools/check_privacy.py
+python3 tools/verify_inline_reader.py
+python3 tools/test_dual_release.py
+tools/package_debug.sh --existing --rehearsal i13local
+tools/package_release.sh --existing --rehearsal i13local
 ```
 
-`--existing` 不构建、不重新签名、不刷新过期标签。只有省略 `--rehearsal` 的正式入口才在 `dist/0.8.0/` 补入通过验证的缺件。归档主机保留原 197 件历史作比对；Linux 需要 `renameat2(RENAME_NOREPLACE)`，`build/` 和归档须在同一文件系统。冲突应保留现场。换了提交就重新 assemble 两个变体，不能只重写 build-info。
+`--existing` 不构建、不重新签名、不刷新过期标签。换了提交就重新 assemble 两个变体，不能只重写 build-info。原 197 件加上 0.8.0 七件共 204 件固定只读比对；Linux 需要 `renameat2(RENAME_NOREPLACE)`，`build/` 和归档须在同一文件系统。冲突应保留现场。
+
+只有宿主独立验收后才省略两条归档命令中的 `--rehearsal i13local`，在 `dist/0.8.1/` 补入已验证的本地七件：两个 APK、各自 SHA-256 旁件和构建信息、共用安装说明。`v0.8.1` 的标题为「拾数 0.8.1」，**仅公开 `MathStudyApp-0.8.1-release.apk`**，SHA-256 和 versionCode 12 写正文。0.8.0 也仅有 Release APK 公开。历史文档不作为本版发布操作指令。
 
 ## 历史：第十一轮构建（仅对应当时提交）
 

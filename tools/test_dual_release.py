@@ -91,7 +91,7 @@ class DualReleaseTest(unittest.TestCase):
         original = metadata.read_bytes()
         for section, key, value in (('doc', 'variantName', 'debug'), ('doc', 'applicationId', 'other.app'),
                                     ('doc', 'elements', []), ('doc', 'elements', [{}, {}]),
-                                    ('entry', 'versionCode', 10), ('entry', 'versionCode', 11.0), ('entry', 'versionName', '0.7.0'),
+                                    ('entry', 'versionCode', 11), ('entry', 'versionCode', float(build_origin.CODE)), ('entry', 'versionName', '0.8.0'),
                                     ('entry', 'filters', ['split']), ('entry', 'outputFile', '../other.apk'),
                                     ('entry', 'outputFile', str(apk)), ('entry', 'outputFile', 'link.apk')):
             with self.subTest(field=key, value=value):

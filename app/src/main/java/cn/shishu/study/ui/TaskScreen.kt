@@ -42,7 +42,7 @@ import kotlinx.coroutines.delay
     var showFinished by remember { mutableStateOf(false) }
     val tasks = backgroundValue(emptyList<StudyTask>(), s.tasks, showFinished, focus) { s.tasks.filter { if(focus!=null) it.id==focus else showFinished || it.status !in TaskQueue.terminal }.sortedByDescending { it.createdAt } }
     val messages = remember(s.messages) { s.messages.associateBy { it.id } }
-    LazyPage {
+    ReadingPage {
         block("instructions") {
         Text("本机整理进度", style = MaterialTheme.typography.headlineSmall)
         ExpandSection("运行与通知设置") {
@@ -54,9 +54,10 @@ import kotlinx.coroutines.delay
         if(focus==null) Row { Switch(showFinished, { showFinished = it }); Text("显示完成与已取消任务", Modifier.padding(12.dp)) }
         }
         if (tasks.isEmpty()) block("empty") { EmptyState("当前没有待处理任务", "可以安心离开。原始资料和已保存的进度都在本机。") }
-        items(tasks, key = { it.id }, contentType = { "task" }) { task ->
+        tasks.forEach { task ->
             val receipt=s.receipts.find { it.taskId==task.id }; val item=library.index.items[task.itemId];val view=library.intakes[task.itemId]?.takeIf { receipt!=null && it.receipt?.id==receipt.id }
-            SheetCard(item?.let { IntakeProjector.title(it) } ?: task.kind.label()) {
+            card("task:${task.id}", item?.let { IntakeProjector.title(it) } ?: task.kind.label()) {
+              section {
                 Text(view?.summary ?: "${task.kind.label()} · ${task.status.label()}")
                 if(receipt!=null) TextButton({go(Place.RECEIPT,receipt.id)}){Text(if(view?.action==IntakeAction.CHECK) view.caption else "查看这次收录")}
 
@@ -76,26 +77,37 @@ import kotlinx.coroutines.delay
                 s.dialogues.firstOrNull { it.id == task.dialogueId }?.let { d ->
                     TextButton({ openReview(d.itemId, d.sourceTaskId, d.sourceAnalysisId) }) { Text("继续已保存的逐项核对") }
                 }
+              }
                 if (task.status == TaskStatus.COMPLETED && task.artifact.isNotBlank() && task.kind == TaskKind.VARIANT) {
-                    val variant = remember(task.artifact) { runCatching { StructuredOutput.variant(task.artifact) }.getOrNull() }
+                    val variant = runCatching { StructuredOutput.variant(task.artifact) }.getOrNull()
                     variant?.let { value ->
-                        Text("AI 生成 · 待人工核验", style = MaterialTheme.typography.labelMedium)
-                        Text(value.trainingGoal); MathText(value.text, readerSource("variant", task.itemId, task.id, "body"))
-                        ExpandSection("参考答案与模型复核", "默认折叠，复核不保证正确") { MathText(value.answer, readerSource("variant", task.itemId, task.id, "answer")); MathText(task.checkArtifact, readerSource("variant", task.itemId, task.id, "review")) }
+                        section { Text("AI 生成 · 待人工核验", style = MaterialTheme.typography.labelMedium); Text(value.trainingGoal) }
+                        body(value.text, readerSource("variant", task.itemId, task.id, "body"))
+                        gate("answer", "参考答案与模型复核", "默认折叠，复核不保证正确") {
+                            body(value.answer, readerSource("variant", task.itemId, task.id, "answer"))
+                            body(task.checkArtifact, readerSource("variant", task.itemId, task.id, "review"))
+                        }
+                        section {
                         if (TaskQueue.validInput(s, task)) TextButton({ vm.action { vm.repo.change { TaskResults.saveVariant(it, task.id) }; openItem(TaskResults.variantItemId(task.id)) } }) { Text("确认保存为待核验练习") }
                         else Text("来源已修改，旧结果仅供查看，请重新生成。", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
                 if (task.status == TaskStatus.COMPLETED && task.artifact.isNotBlank() && task.kind == TaskKind.MEMORY) {
                     val candidate = runCatching { StructuredOutput.memory(task.artifact, s) }.getOrNull()
                     if (candidate != null && TaskQueue.validInput(s, task)) {
-                        Text(candidate.text)
-                        TextButton({ vm.action { vm.repo.change { TaskResults.acceptMemory(it, task.id) } } }) { Text("确认保存记忆候选") }
-                    } else Text("候选来源已失效，不能保存。")
+                        body(candidate.text, readerSource("memory", task.id, "candidate"))
+                        section { TextButton({ vm.action { vm.repo.change { TaskResults.acceptMemory(it, task.id) } } }) { Text("确认保存记忆候选") } }
+                    } else section { Text("候选来源已失效，不能保存。") }
                 }
                 messages[task.responseId]?.takeIf { it.text.isNotBlank() }?.let { message ->
-                    ExpandSection("已保存的回应", message.status) { MathText(message.text, message.readerSource(), streaming = task.status == TaskStatus.RUNNING) }
+                    if (task.kind in setOf(TaskKind.HINT, TaskKind.ANALYZE, TaskKind.EXPLAIN, TaskKind.SEARCH, TaskKind.SUMMARY, TaskKind.CHECK)) {
+                        body(message.text, message.readerSource(), streaming = task.status == TaskStatus.RUNNING)
+                    } else gate("response", "核对原始响应", message.status) {
+                        body(message.text, message.readerSource(), streaming = task.status == TaskStatus.RUNNING)
+                    }
                 }
+              section {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (task.status in TaskQueue.runnable + setOf(TaskStatus.RUNNING, TaskStatus.WAITING_CONFIG))
                         TextButton({ vm.action { vm.scheduler.stop(task.id, true) } }) { Text("暂停") }
@@ -104,6 +116,7 @@ import kotlinx.coroutines.delay
                     if (task.status !in TaskQueue.terminal) TextButton({ vm.action { vm.scheduler.stop(task.id) } }) { Text("取消任务") }
                     if (task.kind !in setOf(TaskKind.ORGANIZE,TaskKind.REVIEW,TaskKind.KNOWLEDGE) && task.status in setOf(TaskStatus.CANCELLED, TaskStatus.STALE)) TextButton({ vm.action { vm.repo.change { TaskQueue.enqueue(it, task.kind, task.itemId, task.request) } } }) { Text("重新发起") }
                 }
+              }
             }
         }
     }

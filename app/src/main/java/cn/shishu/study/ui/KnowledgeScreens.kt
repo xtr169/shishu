@@ -62,7 +62,7 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
     val children=backgroundValue(emptyList<KnowledgePoint>(),s.knowledgePoints,point.id) {s.knowledgePoints.filter {it.active && (it.parentId==point.id || point.id in it.crossParents)}}
     val related=index.related[point.id].orEmpty().map { it.item }
     val attempts=visibleMethodAttempts(s).filter {a->(a.performances+a.history.flatMap {it.before}).any {it.methodId==point.id}}
-    LazyPage {
+    ReadingPage {
         block("heading") {
             if(!point.active) Text("已从活动树移除 · 历史身份与证据仍保留")
             Text(point.type.label(),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.secondary)
@@ -73,17 +73,19 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
         }
         when(tab) {
             "概述" -> {
-                block("overview") {
-                    SheetCard(if(point.type==KnowledgeType.METHOD) "适用条件与思路" else "内容与来源") {
-                        if(point.concept.isNotBlank()) MathText(point.concept, readerSource("node", point.id, "concept"))
-                        MathText(point.conditions.ifBlank {"适用条件尚待补充"}, readerSource("node", point.id, "conditions"))
-                        if(point.methods.isNotBlank()) MathText(point.methods, readerSource("node", point.id, "methods"))
-                        if(point.pitfalls.isNotBlank()) MathText("常见误用：${point.pitfalls}", readerSource("node", point.id, "pitfalls"))
+                card("overview:${point.id}", if(point.type==KnowledgeType.METHOD) "适用条件与思路" else "内容与来源") {
+                    if(point.concept.isNotBlank()) body(point.concept, readerSource("node", point.id, "concept"))
+                    body(point.conditions.ifBlank {"适用条件尚待补充"}, readerSource("node", point.id, "conditions"))
+                    if(point.methods.isNotBlank()) body(point.methods, readerSource("node", point.id, "methods"))
+                    if(point.pitfalls.isNotBlank()) body("常见误用：${point.pitfalls}", readerSource("node", point.id, "pitfalls"))
+                    section {
                         Text("${point.source} · ${if(point.confidence==Confidence.CONFIRMED) "内容已核对" else "内容待核验"}",style=MaterialTheme.typography.bodySmall)
                         if(point.aliases.isNotEmpty()) Text("别名：${point.aliases.joinToString("、")}")
                         if(point.type==KnowledgeType.CANDIDATE) Text("这只是归属候选，不参与评分。补齐条件与步骤后可编辑确认为方法。")
                         if(point.active) TextButton({edit=true}) {Text("编辑内容 / 类型 / 目录 / 交叉入口")}
                     }
+                }
+                block("actions") {
                     KnowledgeArchiveActions(vm,s,point)
                     if(point.type in setOf(KnowledgeType.METHOD,KnowledgeType.METHOD_GROUP) && point.active) MethodStructureActions(vm,s,point)
                     if(point.supersededBy.isNotEmpty()) Text("此方法已拆分或合并，历史证据保留；拆分记录需逐条核对，未复制样本。")
@@ -101,13 +103,13 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
                 if(!s.preferences.memoryEnabled) block("disabled") {EmptyState("个性化记忆已关闭","仍可浏览概念与题库。这里不计算个人数值。")}
                 else if(point.type==KnowledgeType.METHOD) {
                     block("estimate") {MasteryPanel(estimates[point.id])}
-                    items(attempts,key={it.id},contentType={"method-attempt"}) {a->MethodAttemptCard(vm,s,a,openItem)}
+                    attempts.forEach { attempt -> MethodAttemptCard(vm, s, attempt, openItem) }
                     if(attempts.isEmpty()) block("empty-attempt") {Text("暂没有可核验的实际使用记录。收录题目或确认转录不会增加次数。")}
                 } else {
-                    items(attempts,key={"group-attempt:${it.id}"},contentType={"method-attempt"}) {a->MethodAttemptCard(vm,s,a,openItem)}
+                    attempts.forEach { attempt -> MethodAttemptCard(vm, s, attempt, openItem) }
                     block("historical-label") {Text("原学习事件仅作历史依据；不为领域、专题或概念评分，也不平均子方法。")}
-                    items(index.eventsByTopic[point.id].orEmpty(),key={it.id},contentType={"legacy-event"}) {e->
-                        SheetCard(e.kind.label()){Text(e.detail);TextButton({openItem(e.itemId)}){Text("回到来源")};EventActions(vm,s,e)}
+                    cards.items(index.eventsByTopic[point.id].orEmpty(),key={"event:${it.id}"},title={it.kind.label()}) {event->
+                        body(event.detail, readerSource("event", event.id)); section { TextButton({openItem(event.itemId)}){Text("回到来源")}; EventActions(vm,s,event) }
                     }
                 }
             }

@@ -166,6 +166,7 @@ val verifyAndroidLibraryModel = tasks.register("verifyAndroidLibraryModel") {
 }
 tasks.named("preBuild").configure { dependsOn(verifyAndroidLibraryModel) }
 dependencies {
+    testImplementation(project(path = ":core", configuration = "readerFixtures"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

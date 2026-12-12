@@ -36,22 +36,20 @@ tasks.register<JavaExec>("performanceFixture") {
     systemProperty("java.awt.headless", "true")
 }
 
-tasks.register<JavaExec>("longReaderFixture") {
-    description = "Render synthetic pages with the production reader for the offline DOM probe"
+val readerTestKit = tasks.register<Jar>("readerTestKit") {
+    archiveClassifier.set("reader-test-kit")
+    from(sourceSets.test.get().output) { include("cn/shishu/core/Desktop*.class") }
+}
+configurations.create("readerFixtures") { isCanBeConsumed = true; isCanBeResolved = false }
+artifacts.add("readerFixtures", readerTestKit)
+
+tasks.register<JavaExec>("verifyInlineReader") {
+    description = "Exercise the production line and math pipeline with offline desktop fonts"
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("cn.shishu.core.LongReaderFixture")
-    args(layout.buildDirectory.dir("tmp/long-reader-fixture").get().asFile.absolutePath)
+    mainClass.set("cn.shishu.core.InlineReaderProbe")
     maxHeapSize = "256m"
-}
-
-tasks.register("renderStabilityClasspath") {
-    description = "Prepare the offline synthetic viewport probe (no Android package)"
-    dependsOn(tasks.testClasses)
-    val classpath = sourceSets.test.get().runtimeClasspath
-    val output = layout.buildDirectory.file("tmp/render-stability-classpath.txt")
-    inputs.files(classpath); outputs.file(output)
-    doLast { output.get().asFile.writeText(classpath.asPath) }
+    systemProperty("java.awt.headless", "true")
 }
 
 tasks.register<Jar>("startupProbeJar") {

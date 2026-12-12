@@ -2,7 +2,9 @@
 
 面向中国高中数学学习的本地优先原生 Android 应用。中文 UI，Compose + Room，图片保存在本机；在线 AI 由用户配置提供商与密钥。
 
-当前源码版本 **0.8.0（versionCode 11）**，同一提交构建 Debug 与 Release。首页以拍题为主，题库、知识、复习、整理进度和设置在左菜单。一次收录一份本地回执：从原始页可以直接找到刚存的子题，不必经过任务历史。
+当前源码版本 **0.8.1（versionCode 12，待宿主验收发布）**。首页以拍题为主，题库、知识、复习、整理进度和设置在左菜单。一次收录一份本地回执：从原始页可以直接找到刚存的子题，不必经过任务历史。
+
+题干、笔记、作答与讨论在原页面连续显示。正常行内公式随文，独立式上下留白，只有超宽公式需要在式内横滑。离线原生排版支持常用高中 LaTeX 子集，不支持或验墨失败的公式保留原串，不影响继续阅读。浏览不会请求模型、修改资料或自动揭示参考答案。详见[本轮说明与证据边界](docs/iteration13/inline-reader.md)。
 
 ## 使用
 
@@ -25,16 +27,13 @@ WorkManager 唯一任务、网络约束、单并发、阶段检查点，超过30
 
 新建配置默认524288 token / 90秒，已有配置和旧备份缺省不变。一键长思考回填524288 / 6000后需保存。单次请求总等待最多6000秒，建连20秒、写入30秒；多轮任务可以累计更久，仍受Android及网关限制。
 
-可见正文4 MiB UTF-8、单SSE事件32 MiB、传输64 MiB；到限保留已解析部分并标记不完整。长文每页2400字符，可跳页/看原文。token不是字数、上下文或effort；服务端可能计入隐藏推理，也可能拒绝高额度。输入上下文仍限80000字符，超长自动修订保留全文待人工核验，不重新生成。
+可见正文4 MiB UTF-8、单SSE事件32 MiB、传输64 MiB；到限保留已解析部分并标记不完整。长文随页面竖滑读到末行。token不是字数、上下文或effort；服务端可能计入隐藏推理，也可能拒绝高额度。输入上下文仍限80000字符，超长自动修订保留全文待人工核验，不重新生成。
 
 ## 下载
 
-**正式公开后**，到 [xtr169/shishu → Releases](https://github.com/xtr169/shishu/releases) → `v0.8.0` → Assets。同一版有两个包，只需选一个：
+在 [xtr169/shishu → Releases](https://github.com/xtr169/shishu/releases) 下载正式版的 **Release APK**。`v0.8.0` 也只提供 `MathStudyApp-0.8.0-release.apk`。本次 `v0.8.1` 须待独立验收，公开后在「拾数 0.8.1」下载唯一附件 `MathStudyApp-0.8.1-release.apk`，与发布正文中的 SHA-256、versionCode 12 核对。
 
-- **日常学习：** `MathStudyApp-0.8.0-release.apk`，不可调试，没有 Debug 专用 Compose 工具，不是历史 optimized 候选。
-- **开发诊断：** `MathStudyApp-0.8.0-debug.apk`，可调试，学习功能和数据格式相同。
-
-下载所选包同名的 `.sha256`；两份来源记录分别为 `build-info-release.json`、`build-info.json`。更新前先导出不含 Key 的备份，按[安装说明](docs/INSTALL.md)核对 SHA-256 和本地证书。缺附件的页面不算双包交付。
+Release 不可调试，无 Debug 专用 Compose 工具，不是历史 optimized。公开页不提供 Debug、校验旁件、构建信息或安装文档附件。更新前先导出不含 Key 的备份，按[安装说明](docs/INSTALL.md)核对文件和证书。
 
 | 版本 | 说明 |
 |---|---|
@@ -58,13 +57,14 @@ WorkManager 唯一任务、网络约束、单并发、阶段检查点，超过30
 标准环境：JDK17、Android SDK platform34 / build-tools34.0.0。此 ARM/proot 宿主使用项目局部兼容工具链，详见 [构建说明](docs/BUILD.md)。
 
 ```bash
-tools/build.sh --offline :core:test --rerun :app:testDebugUnitTest --rerun :app:testReleaseUnitTest --rerun :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
+tools/build.sh --offline --no-build-cache --rerun-tasks :core:test :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
+python3 tools/verify_inline_reader.py
 python3 tools/test_dual_release.py
-tools/package_debug.sh --existing
-tools/package_release.sh --existing
+tools/package_debug.sh --existing --rehearsal i13local
+tools/package_release.sh --existing --rehearsal i13local
 ```
 
-正式宿主归档目录为 `dist/0.8.0/`，共七件；无原项目签名身份不能发包。见[双变体来源、复跑与发布门槛](docs/iteration12/09-dual-release.md)。未做设备冷启动或覆盖升级，不据此宣称旧 optimized 闪退已解决。
+仅宿主验收后在 `dist/0.8.1/` 本地归档七件，两包来自同一干净提交。无原项目签名身份不能发包。见[复跑与发布门槛](docs/BUILD.md)。未做设备冷启动或覆盖升级，不据此宣称旧 optimized 闪退已解决。
 
 本项目不自动安装。APK 不推进 Git 历史，而是作为 Release 资产发布。SDK、缓存、密钥和私有资料不入 Git。第一版31项历史测试只证明当时手动整理/单题记忆等核心行为，不能证明第二轮自动化或视觉体验，历史记录在 [第一版报告](docs/TEST_REPORT.md)。
 

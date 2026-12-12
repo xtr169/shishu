@@ -72,31 +72,36 @@ import java.io.File
         vm.captureAction { vm.repo.saveBodies(id,revision,ids,operation);selected=arrayListOf();seen=-1 }
     } }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)){LazyPage {
+        Box(Modifier.weight(1f)){ReadingPage {
             block("result") {
                 Text(if(current && view?.receipt==receipt) view.summary else if(current) "正在读回执…" else "历史回执 · 只读",style=MaterialTheme.typography.headlineSmall)
                 ReceiptLinks(receipt,s,open); SourceImages(s,receipt)
                 if(current && dialogue!=null) TextButton({go(Place.REVISION,receipt.sourceId)}) { Text("修订") }
-                if (dialogue != null && receipt.localSegments.isNotEmpty()) ExpandSection("原页未辨明的片段", "保留原文，不作学习证据") {
-                    dialogue.fields.filter { it.id in receipt.localSegments }.forEach { Text(it.value.readable()) }
-                }
                 if (receipt.defaultAdoption && pending.isNotEmpty()) TextButton({showUnassigned=!showUnassigned}) { Text(if(showUnassigned) "收起未明范围" else "查看或手动整理未明范围") }
-                if(!current && dialogue!=null && receipt.targets.singleOrNull()?.body==BodyState.SAVED) SheetCard("本次收录保存的正文") {MathText(IntakeBodies.text(dialogue,0).value.text, readerSource("receipt", receipt.id, receipt.sourceId, "saved"))}
                 if(receipt.targets.size<=1)TextButton({open(receipt.sourceId)}){Text("查看保存的资料")}
             }
-            if(dialogue!=null && showUnassigned) items(receipt.targets.filter { it.body!=BodyState.SAVED },key={it.itemId}) { target ->
+            if (dialogue != null && receipt.localSegments.isNotEmpty()) gate("segments:$id", "原页未辨明的片段", "保留原文，不作学习证据") {
+                cards.items(dialogue.fields.filter { it.id in receipt.localSegments }, key = { "segment:${it.id}" }, title = { "原页片段" }) { field ->
+                    body(field.value.readable(), readerSource("receipt", receipt.id, field.id))
+                }
+            }
+            if(!current && dialogue!=null && receipt.targets.singleOrNull()?.body==BodyState.SAVED) card("saved:$id", "本次收录保存的正文") {
+                body(IntakeBodies.text(dialogue,0).value.text, readerSource("receipt", receipt.id, receipt.sourceId, "saved"))
+            }
+            if(dialogue!=null && showUnassigned) cards.items(receipt.targets.filter { it.body!=BodyState.SAVED },key={it.itemId},title={it.label}) { target ->
                 val field=IntakeBodies.text(dialogue,target.position); val body=IntakeBodies.shown(dialogue,field).text
-                SheetCard(target.label) {
-                    MathText(body, readerSource("receipt", receipt.id, target.itemId, field.id)); if(target.uncertainty.isNotBlank()) Text(target.uncertainty,color=MaterialTheme.colorScheme.tertiary)
+                    body(body, readerSource("receipt", receipt.id, target.itemId, field.id))
+                    if(target.uncertainty.isNotBlank()) section { Text(target.uncertainty,color=MaterialTheme.colorScheme.tertiary) }
                     for (kind in listOf(ReviewKind.WORK, ReviewKind.ANNOTATION)) {
                         val lane = dialogue.fields.single { it.problem == target.position && it.kind == kind }
                         if (lane.value.text.isNotBlank() && lane.state !in setOf(ReviewState.REJECTED, ReviewState.UNSURE) &&
                             (lane.origin != ReviewOrigin.AI_CANDIDATE || current && receipt.transcriptionAllowed && s.preferences.autoAnalysis && s.preferences.autoConsent)) {
                             val label = if (kind == ReviewKind.WORK) "我的过程" else "教师批注"
                             val status = if (lane.origin == ReviewOrigin.AI_CANDIDATE) "转录候选，未人工核验" else "已保留的记录"
-                            ExpandSection(label, status) { MathText(lane.value.text, readerSource("receipt", receipt.id, target.itemId, lane.id)) }
+                            gate(lane.id, label, status) { body(lane.value.text, readerSource("receipt", receipt.id, target.itemId, lane.id)) }
                         }
                     }
+                section {
                     if(target.body==BodyState.SKIPPED) Text("这次已跳过，候选仍保留") else if(current) {
                         val selectable=IntakeBodies.eligible(dialogue,field)
                         if(!selectable) Text("已锁定或有未解决的反馈；请逐项核对，不会随其他题保存")

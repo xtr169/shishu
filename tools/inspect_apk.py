@@ -231,13 +231,12 @@ def inspect(path, variant, mapping):
     with zipfile.ZipFile(path) as apk:
         names = set(apk.namelist())
         assert len(names) == len(apk.namelist()), 'Duplicate ZIP entry'
-        for required in ['AndroidManifest.xml', 'classes.dex', 'assets/math/katex.min.js',
-                         'assets/math/katex.min.css', 'assets/math/reader.js', 'assets/math/reader.css', 'assets/math/LICENSE',
+        for required in ['AndroidManifest.xml', 'classes.dex',
                          'prompts/base.md', 'prompts/auto_analysis.md', 'prompts/review.md', 'prompts/knowledge.md',
                          'prompts/method_observations.md']:
             assert required in names, 'Missing packaged resource: ' + required
         assert len([n for n in names if n.startswith('prompts/') and n.endswith('.md')]) == 14
-        assert any(n.startswith('assets/math/fonts/') and n.endswith('.woff2') for n in names)
+        assert not any(n.startswith('assets/math/') for n in names), 'Obsolete web reader resources'
         assert not any(n.endswith(('.keystore', '.jks', '.p12', '.pem', '.key', '.db', '.log', 'schema1.json', 'android-all-14.jar')) or
                        {'.toolchain', '.env', 'local.properties'} & set(n.split('/')) for n in names)
         verify_reader_and_prompts(apk, names)
@@ -263,6 +262,10 @@ def inspect(path, variant, mapping):
             assert descriptor in classes, 'Missing runtime/reflection/serialization class: ' + descriptor.decode()
         verify_hierarchy_assets(names, classes)
         if variant != 'optimized':
+            assert {b'Lcn/shishu/core/InlineDocument;', b'Lcn/shishu/core/MathParser;', b'Lcn/shishu/core/ReaderInkKt;',
+                    b'Lcn/shishu/study/ui/AndroidMath;', b'Lcn/shishu/study/ui/ReadingPageKt;',
+                    b'Lcn/shishu/study/ui/ReaderSurfaceKt;'} <= classes, 'Missing native reader implementation'
+            assert not {b'Lcn/shishu/core/ReaderHtml;', b'Lcn/shishu/study/ui/ReaderWebPageKt;'} & classes
             tooling = {b'Landroidx/compose/ui/tooling/PreviewActivity;', b'Landroidx/compose/ui/tooling/ComposeViewAdapter;'}
             assert tooling & classes == (tooling if variant == 'debug' else set()), 'Wrong debug-only tooling in final DEX'
             assert {b'Lcn/shishu/study/data/KeyVault;', b'Lcn/shishu/study/AiController;', b'Lcn/shishu/core/TaskQueue;',

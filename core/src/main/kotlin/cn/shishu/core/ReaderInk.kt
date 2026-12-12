@@ -1,40 +1,88 @@
 package cn.shishu.core
 
-import kotlinx.serialization.json.*
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import java.util.concurrent.CancellationException
 
-class ReaderInk private constructor(val wave: Int, val first: Int, val end: Int, val left: Double, val top: Double,
-    private val boxes: List<IntArray>) {
-    fun visible(foreground: Int, background: Int, pixel: (Int, Int) -> Int): Boolean {
-        fun distance(one: Int, two: Int) = maxOf(abs((one shr 16 and 255) - (two shr 16 and 255)),
-            abs((one shr 8 and 255) - (two shr 8 and 255)), abs((one and 255) - (two and 255)))
-        val contrast = distance(foreground, background)
-        return contrast > 0 && boxes.all { box ->
-            var count = 0
-            val step = kotlin.math.ceil(kotlin.math.sqrt((box[2] - box[0]).toDouble() * (box[3] - box[1]) / 16384)).toInt().coerceAtLeast(1)
-            for (row in box[1] until box[3] step step) for (column in box[0] until box[2] step step) {
-                val color = pixel(column, row)
-                if (color ushr 24 >= 224 && distance(color, foreground) < contrast * .75 && ++count >= 2) return@all true
+interface MathPainter : MathMetrics {
+    fun pixels(layout: MathLayout, color: Int, left: Int, top: Int, width: Int, height: Int): IntArray
+}
+
+private fun distance(first: Int, second: Int) = maxOf(abs((first shr 16 and 255) - (second shr 16 and 255)),
+    abs((first shr 8 and 255) - (second shr 8 and 255)), abs((first and 255) - (second and 255)))
+
+fun MathLayout.verified(painter: MathPainter, environment: ReaderEnvironment, checkpoint: () -> Unit = {}): Boolean {
+    val color = environment.foreground
+    val contrast = distance(color, environment.background)
+    if (contrast < 32 || environment.width <= 0 || operations.isEmpty()) return false
+    val seen = BooleanArray(operations.size)
+    for (top in 0 until height step 512) for (left in 0 until width step 512) {
+        checkpoint()
+        val across = min(512, width - left)
+        val high = min(512, height - top)
+        val pixels = painter.pixels(this, color, left, top, across, high)
+        if (pixels.size != across * high) return false
+        fun marked(column: Int, row: Int): Boolean {
+            val pixel = pixels[(row - top) * across + column - left]
+            return pixel ushr 24 >= 48 && distance(color, pixel) < contrast / 2
+        }
+        for (offset in 0 until across) {
+            if (top == 0 && marked(left + offset, 0) || top + high == height && marked(left + offset, height - 1)) return false
+        }
+        for (offset in 0 until high) {
+            if (left == 0 && marked(0, top + offset) || left + across == width && marked(width - 1, top + offset)) return false
+        }
+        fun hasInk(start: Float, upper: Float, end: Float, lower: Float): Boolean {
+            val first = max(start.toInt(), left)
+            val last = min(ceil(end).toInt(), left + across)
+            if (first >= last) return false
+            for (row in max(upper.toInt(), top) until min(ceil(lower).toInt(), top + high))
+                for (column in first until last) if (marked(column, row)) return true
+            return false
+        }
+        operations.forEachIndexed { index, operation ->
+            if (!seen[index]) seen[index] = when (operation) {
+                is DrawOp.Glyph -> hasInk(operation.left, operation.baseline - operation.bounds.ascent,
+                    operation.left + operation.bounds.advance, operation.baseline + operation.bounds.descent)
+                is DrawOp.Line -> {
+                    val center = (operation.left + operation.right) / 2
+                    val middle = (operation.top + operation.bottom) / 2
+                    val radius = operation.stroke + 1f
+                    hasInk(center - radius, middle - radius, center + radius, middle + radius)
+                }
             }
-            false
         }
     }
-    companion object {
-        fun parse(report: String?, width: Int, height: Int, slice: ReaderSlice): ReaderInk? {
-            if (report == null || report.length !in 12..4096) return null
-            return runCatching {
-                val values = Json.parseToJsonElement(report).jsonArray
-                fun int(at: Int) = values[at].jsonPrimitive.int
-                fun scroll(at: Int) = values[at].jsonPrimitive.double.also { require(it.isFinite()) }
-                require(values.size == 6 && int(0) > 0 && int(1) in slice.start until slice.end && int(2) in int(1) + 1..slice.end)
-                val boxes = values[5].jsonArray; require(boxes.size in 1..LongReader.MAX_FORMULAS + 1)
-                ReaderInk(int(0), int(1), int(2), scroll(3), scroll(4), boxes.map { box ->
-                    val rect = box.jsonArray; require(rect.size == 4)
-                    IntArray(4) { rect[it].jsonPrimitive.int }.also {
-                        require(it[0] in 0 until width && it[1] in 0 until height && it[2] in it[0]+1..width && it[3] in it[1]+1..height)
-                    }
-                })
-            }.getOrNull()
+    return seen.all { it }
+}
+
+fun InlineDocument.typeset(row: InlineRow, environment: ReaderEnvironment, painter: MathPainter,
+    clock: () -> Long = System::nanoTime, checkpoint: () -> Unit = {}): Map<Int, MathLayout> {
+    if (environment.width <= 0) return emptyMap()
+    val result = mutableMapOf<Int, MathLayout>()
+    val started = clock()
+    for (formula in row.formulas) {
+        checkpoint()
+        if (formula.problem != null) continue
+        val begin = clock()
+        if (begin - started > 2_000_000_000L) break
+        fun progress() {
+            checkpoint(); require(clock() - begin <= 800_000_000L)
+        }
+        try {
+            val layout = MathParser.layout(formula.body(text), environment.font, painter, ::progress) ?: continue
+            if (layout.verified(painter, environment, ::progress)) {
+                progress(); result[formula.start] = layout
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            continue
+        } catch (_: OutOfMemoryError) {
+            break
         }
     }
+    return result
 }

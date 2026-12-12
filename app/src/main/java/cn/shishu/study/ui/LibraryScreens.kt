@@ -1,9 +1,6 @@
 package cn.shishu.study.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -98,8 +95,9 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     val itemLinks = index.links[item.id].orEmpty()
     val events = remember(s.events, item.id) { s.events.filter { it.itemId == item.id }.sortedByDescending { it.time } }
     val attempts = if (tab == "学习记录") visibleMethodAttempts(s, item.id) else emptyList()
+    val ai by vm.ai.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) { LazyPage {
+        Box(Modifier.weight(1f)) { ReadingPage {
             block("heading") {
             Text(IntakeProjector.title(item,LocalLibrary.current.children[item.id]), style = MaterialTheme.typography.headlineSmall)
             Text("${item.collection.label} · 来源：${item.source} · 原因：${item.reason} · ${dateLabel(item.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
@@ -109,11 +107,11 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
             when(tab) {
                 bodyTab -> {
                     block("receipt") { IntakeSummary(s,item,edit,open) }
-                    block("body") {
+                    if (item.needsCheck || item.uncertainty.isNotBlank()) block("uncertainty") {
                     if (item.needsCheck && item.currentIntakeId==null && item.sourceProblemIndex==null) SmallTag("待核验 · 请对照原图")
                     if (item.uncertainty.isNotBlank()) Text(item.uncertainty, style = MaterialTheme.typography.bodySmall)
-                    if(item.text.isNotBlank()) ItemBodyReader(item)
                     }
+                    if(item.text.isNotBlank()) ItemBodyReader(item)
                     if (item.collection == ItemCollection.WRONG) block("error-attribution") { ErrorAttributionCard(vm, s, item) }
                     items(itemLinks, key = { it.mediaId + it.role }, contentType = { "media" }) { link ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -137,14 +135,19 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     if (item.generated) SheetCard("AI 生成 · ${item.verification}") {
                         Text(item.trainingGoal)
                         TextButton({ answer = !answer }) { Text(if (answer) "收起答案" else "查看参考答案与复核") }
-                        AnimatedVisibility(answer, enter = fadeIn(tween(if (LocalReduceMotion.current) 0 else 180)), exit = fadeOut(tween(if (LocalReduceMotion.current) 0 else 150))) {
-                            Column { MathText(item.answer, readerSource("item", item.id, "answer")); MathText(item.checkReport, readerSource("item", item.id, "check")) }
-                        }
                         if (item.verification != "用户已核验") TextButton({ vm.action { vm.repo.change { it.saveItem(item.copy(verification = "用户已核验")) } } }) { Text("我已核验，可加入复习") }
                     }
-                    ExpandSection("资料关系与管理", "追加图片 / 来源 / 拆并 / 删除") {
-                        TextButton(pick) { Text("从相册追加图片") };TextButton(camera) { Text("拍照追加") }
-                        if (item.originalText.isNotBlank() && item.originalText != item.text) MathText("原始输入：\n${item.originalText}", readerSource("item", item.id, "original"))
+                    }
+                    if (item.generated && answer) card("answer:${item.id}", "参考答案与复核") {
+                        body(item.answer, readerSource("item", item.id, "answer"))
+                        body(item.checkReport, readerSource("item", item.id, "check"))
+                    }
+                    gate("manage:${item.id}", "资料关系与管理", "追加图片 / 来源 / 拆并 / 删除") {
+                        block("add") { TextButton(pick) { Text("从相册追加图片") };TextButton(camera) { Text("拍照追加") } }
+                        if (item.originalText.isNotBlank() && item.originalText != item.text) card("original:${item.id}", "原始输入") {
+                            body(item.originalText, readerSource("item", item.id, "original"))
+                        }
+                        block("relations") {
                         item.sourceIds.forEach { id -> TextButton({ open(id) }) { Text("原始来源：${s.item(id).title}") } }
                         (item.relatedIds + s.items.filter { item.id in it.relatedIds }.map { it.id }).distinct().forEach { id -> TextButton({ open(id) }) { Text("关联：${s.item(id).title}") } }
                         if (!item.archived && LocalLibrary.current.intakes[item.id]?.revisionAnchor == null) Row { TextButton({ operation = "split" }) { Text("拆分") }; TextButton({ operation = "merge" }) { Text("合并") } }
@@ -152,25 +155,31 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     }
                 }
                 }
-                "我的过程" -> block("work") {
-                    SheetCard("我的过程") {
-                        TranscriptInfo(item, ReviewKind.WORK, item.workSource)
-                        MathText(item.work.ifBlank { "还没有作答过程。可补充原始尝试，也可以留空。" }, readerSource("item", item.id, "work")); TextButton(edit) { Text("补充 / 修正过程") }
+                "我的过程" -> {
+                    card("work:${item.id}", "我的过程") {
+                        if (item.workSource != null) section { TranscriptInfo(item, ReviewKind.WORK, item.workSource) }
+                        body(item.work.ifBlank { "还没有作答过程。可补充原始尝试，也可以留空。" }, readerSource("item", item.id, "work"))
+                        section { TextButton(edit) { Text("补充 / 修正过程") } }
                     }
-                    ErrorAttributionCard(vm, s, item)
-                    if (item.annotation.isNotBlank() || item.annotationSource != null) SheetCard("教师批注") {
-                        TranscriptInfo(item, ReviewKind.ANNOTATION, item.annotationSource)
-                        MathText(item.annotation.ifBlank { "未填入批注。" }, readerSource("item", item.id, "annotation"))
+                    block("work-evidence") { ErrorAttributionCard(vm, s, item) }
+                    if (item.annotation.isNotBlank() || item.annotationSource != null) card("annotation:${item.id}", "教师批注") {
+                        if (item.annotationSource != null) section { TranscriptInfo(item, ReviewKind.ANNOTATION, item.annotationSource) }
+                        body(item.annotation.ifBlank { "未填入批注。" }, readerSource("item", item.id, "annotation"))
                     }
                 }
-                analysisTab -> block("analysis") { AnalysisPanel(vm, s, item, tasks) }
+                analysisTab -> {
+                    block("analysis") { AnalysisPanel(vm, s, item, tasks) }
+                    AnalysisSources(s, item)
+                }
                 else -> {
                     block("method-actions") { MethodPanel(vm,s,item,attempts,topic) }
-                    items(attempts, key = { "attempt:${it.id}" }, contentType = { "method-attempt" }) { a -> MethodAttemptCard(vm,s,a,open) }
+                    attempts.forEach { attempt -> MethodAttemptCard(vm, s, attempt, open) }
                     block("learning-actions", extras)
-                    items(events, key = { it.id }, contentType = { "event" }) { event -> SheetCard("${event.kind.label()} · ${event.origin.label()}") {
-                        Text(event.detail); Text(dateLabel(event.time), style = MaterialTheme.typography.bodySmall); EventActions(vm, s, event)
-                    } }
+                    VariantPanel(vm, item, ai, open)
+                    cards.items(events, key = { "event:${it.id}" }, title = { "${it.kind.label()} · ${it.origin.label()}" }) { event ->
+                        body(event.detail, readerSource("event", event.id))
+                        section { Text(dateLabel(event.time), style = MaterialTheme.typography.bodySmall); EventActions(vm, s, event) }
+                    }
                 }
             }
         } }

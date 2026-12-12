@@ -3,6 +3,9 @@
 ## 第十三轮 · 0.8.1 原位连续阅读
 
 - 从 `a0489cd` 的干净 main 开始。改版前只读调用 `verify_delivery_history()` 通过 197 件旧摘要、样本和签名；用 `source_identity`、两包内标记、`build-info`、旁件与 `apksigner` 逐一核实 0.8.0 七件，再按相对路径排序独立计算并固定 204 件集合。版本改为 0.8.1/code12；未写正式归档、未发布。下一步替换网页阅读及相关测试，尚无新版构建或机测结论。
+- 去掉网页双模式，改为原生正文、逐式离线矢量排盒和透明 Canvas 分块验墨。题目、回复、分析、回执、核对、修订、复习与知识等以共享区间进入外层列表。离线 `:core:compileKotlin`、`:app:compileDebugKotlin` 成功；`:core:test` 定向运行 `I12LongReaderTest`、`I12RenderStabilityTest`、`I13InlineReaderTest` 通过 11＋10＋8。`tools/check_{background,capture,dialogue,knowledge,mastery}_architecture.py` 五项通过。`:core:verifyInlineReader` 首轮两视口有中文和真实公式墨迹，宽式 2900/4349 像素、末行和下一条可达，高式 1715 像素，四种负控均拒绝；不等于 Android 实测。
+- Debug 卡片首轮 6 项中 2 项失败（换缓存后等待超时、字号变化仍读到旧环境）；重复验证及增加读层断言定位到外侧值已变但组合内仍读旧值，单加重组键未解决。改成由页面统一取当前环境并显式传递给生产区间。旧 06/08 探针转到新入口，替代断言与待授权机测见 [本轮记录](iteration13/inline-reader.md)。
+- `tools/build.sh --offline :app:testDebugUnitTest --tests '*CardTest'` 重跑 6/6 通过，包含三问、空图/异常、首呈、字号、宽式横读、末行、下一条与显式重发正控。下一步补充边界回归并在干净提交运行双变体、Lint、intake 和打包验收。未连接设备，未向远端或正式归档写入。
 
 ## 第十二轮 · 09 同源双安装包
 

@@ -154,7 +154,7 @@ private class ReaderVisit(val path: List<Address>)
                                     Place.RECEIPT -> ReceiptScreen(vm,snapshot,requireNotNull(id),open)
                                     Place.REVISION -> IntakeRevisionScreen(vm,snapshot,requireNotNull(id),open)
                                     Place.ITEM -> snapshot.items.find { it.id == id }?.let { item -> DetailScreen(vm,snapshot,item,open,{edit(item.id)},pick,take,{nav=nav.back()},topic,{go(Place.PROGRESS,null)},{go(Place.CHAT,item.id)}) {
-                                        TutoringPanel(vm,snapshot,item){go(Place.CHAT,item.id)}; VariantPanel(vm,item,open)
+                                        TutoringPanel(vm,snapshot,item){go(Place.CHAT,item.id)}
                                     } } ?: MissingPage(back)
                                     Place.CAPTURE -> if (id != null && Captures.active(snapshot,id) != null) CaptureScreen(vm,snapshot,id,pick,take,{
                                         vm.finishCapture(id){ nav=nav.endCapture(id,vm.state.value.items.any { it.id==id }) }

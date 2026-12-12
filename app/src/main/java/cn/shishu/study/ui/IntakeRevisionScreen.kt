@@ -40,31 +40,31 @@ private class ReceiptForm(val receiptId: String, val targetId: String, val mode:
             when { mode == "合题" -> ""; segment?.problemIndex != null -> receipt.targets[segment.problemIndex!!].itemId; else -> target.itemId })
     }
     val visibleFields = dialogue.fields.filter { field -> field.kind == ReviewKind.SEGMENT && (field.problemIndex() == target?.position || field.problemIndex() == null) }
-    LazyPage {
+    ReadingPage {
         block("scope") {
             Text("修订", style = MaterialTheme.typography.headlineSmall)
             Text("已收内容不需要逐项批准。对照原页，改有问题的一行即可。")
             TextButton({ go(Place.SOURCE, receipt.id) }) { Text("查看原始页") }
-            receipt.revisions.find { it.id == lastEdit }?.let { edit ->
-                Text("已保存修订", color = MaterialTheme.colorScheme.primary)
-                edit.affected.forEach { id ->
-                    val binding = receipt.targets.single { it.itemId == id }; val saved = snapshot.items.find { it.id == id && !it.archived }
-                    if (saved != null) SheetCard(binding.label) {
-                        Text(saved.text.take(240), maxLines = 3); Text("我的过程：${saved.work.take(240).ifEmpty { "无" }}", maxLines = 3)
-                        Text("老师批注：${saved.annotation.take(240).ifEmpty { "无" }}", maxLines = 3); TextButton({ open(id) }) { Text("查看完整资料") }
-                    }
-                }
-            }
             if (!writable) Text("原收录的授权已停用或来源已变。仅查看已保存的内容和历史。")
             if (target != null) Choices(choices, target, { "${it.label}（位置 ${it.position + 1}）" }) { focus = it.itemId }
         }
-        if (target != null) block("body") {
-            val body = IntakeBodies.text(dialogue, target.position)
-            SheetCard(target.label) {
-                MathText(item?.text ?: body.value.text.ifBlank { "未辨明的正文" }, readerSource("revision", receipt.id, target.itemId, body.id))
+        receipt.revisions.find { it.id == lastEdit }?.affected?.forEach { id ->
+            val binding = receipt.targets.single { it.itemId == id }
+            val saved = snapshot.items.find { it.id == id && !it.archived }
+            if (saved != null) card("saved:$id", "已保存修订 · ${binding.label}") {
+                if (target?.itemId != id) body(saved.text, readerSource("revision", receipt.id, id, "saved"))
+                body("我的过程：${saved.work.ifEmpty { "无" }}", readerSource("revision", receipt.id, id, "work"))
+                body("老师批注：${saved.annotation.ifEmpty { "无" }}", readerSource("revision", receipt.id, id, "annotation"))
+                section { TextButton({ open(id) }) { Text("打开资料") } }
+            }
+        }
+        if (target != null) card("body:${target.itemId}", target.label) {
+            val field = IntakeBodies.text(dialogue, target.position)
+            body(item?.text ?: field.value.text.ifBlank { "未辨明的正文" }, readerSource("revision", receipt.id, target.itemId, field.id))
+            section {
                 if (item != null) TextButton({ open(item.id) }) { Text("打开这份资料 →") }
                 if (writable) {
-                    TextButton({ begin("改正文", body) }) { Text("改正文") }
+                    TextButton({ begin("改正文", field) }) { Text("改正文") }
                     if (target.body == BodyState.SAVED && item != null) {
                         TextButton({ begin("题号") }) { Text("改印刷题号") }
                         ExpandSection("拆题或合题", "只改本页，保留原始去向") {
@@ -75,25 +75,31 @@ private class ReceiptForm(val receiptId: String, val targetId: String, val mode:
                 }
             }
         }
-        items(visibleFields, key = { it.id }) { field ->
+        visibleFields.forEach { field ->
             val segment = requireNotNull(field.value.segment)
-            SheetCard(when { field.id in receipt.localSegments -> "原页局部 · 存疑"; field.origin == ReviewOrigin.USER_PROVIDED -> "人工修订"; segment.legible && segment.confidence == Confidence.PENDING -> "AI · 存疑"; else -> "原页片段" }) {
-                Text("${segment.role.label()} · ${segment.author.label()} · ${segment.problemIndex?.let { receipt.targets[it].label } ?: "归属未明"}")
-                MathText(segment.text.ifBlank { "（字迹不清）" }, readerSource("revision", receipt.id, field.id, segment.author.name, segment.problemIndex?.toString()))
-                if (writable) TextButton({ begin("改这一行", field) }) { Text("改这一行 · 内容、作者、归属") }
+            card("field:${field.id}", when { field.id in receipt.localSegments -> "原页局部 · 存疑"; field.origin == ReviewOrigin.USER_PROVIDED -> "人工修订"; segment.legible && segment.confidence == Confidence.PENDING -> "AI · 存疑"; else -> "原页片段" }) {
+                section { Text("${segment.role.label()} · ${segment.author.label()} · ${segment.problemIndex?.let { receipt.targets[it].label } ?: "归属未明"}") }
+                body(segment.text.ifBlank { "（字迹不清）" }, readerSource("revision", receipt.id, field.id, segment.author.name, segment.problemIndex?.toString()))
+                if (writable) section { TextButton({ begin("改这一行", field) }) { Text("改这一行 · 内容、作者、归属") } }
             }
         }
         block("history") {
             receipt.targets.filter { it.mergedInto != null }.forEach { old -> Text("${old.label} → 已并入${receipt.targets.single { it.itemId == old.mergedInto }.label}") }
-            if (receipt.revisions.isNotEmpty()) ExpandSection("修订记录", "共 ${receipt.revisions.size} 次，保留 AI 原值") {
+        }
+            if (receipt.revisions.isNotEmpty()) gate("history:${receipt.id}", "修订记录", "共 ${receipt.revisions.size} 次，保留 AI 原值") {
                 receipt.revisions.asReversed().forEach { row ->
-                    Text("${dateLabel(row.time)} · ${row.kind.label} · ${row.affected.joinToString("、") { id -> receipt.targets.single { it.itemId == id }.label }}")
-                    if (row.kind == IntakeEditKind.NUMBER) Text("题号：${row.previousNumber ?: "未知"} → ${row.number ?: "未知"}")
-                    dialogue.applications.singleOrNull { it.id == row.id }?.changes?.forEach { change -> Text("${change.before.readable()}\n→ ${change.after.readable()}") }
+                  card("revision:${row.id}", "${dateLabel(row.time)} · ${row.kind.label} · ${row.affected.joinToString("、") { id -> receipt.targets.single { it.itemId == id }.label }}") {
+                    if (row.kind == IntakeEditKind.NUMBER) section { Text("题号：${row.previousNumber ?: "未知"} → ${row.number ?: "未知"}") }
+                    dialogue.applications.singleOrNull { it.id == row.id }?.changes?.forEach { change ->
+                        body(change.before.readable(), readerSource("revision", row.id, change.fieldId, "before"))
+                        body("→ ${change.after.readable()}", readerSource("revision", row.id, change.fieldId, "after"))
+                    }
                     if (writable && row.kind != IntakeEditKind.UNDO && receipt.revisions.none { newer -> newer.revision > row.revision && newer.affected.any { it in row.affected } })
-                        TextButton({ begin("还原", fieldId = row.id) }) { Text("还原这次修订") }
+                        section { TextButton({ begin("还原", fieldId = row.id) }) { Text("还原这次修订") } }
+                  }
                 }
             }
+        block("dialogue") {
             TextButton({ go(Place.DIALOGUE, dialogue.id) }) { Text("查看逐项反馈与原回执") }
         }
     }

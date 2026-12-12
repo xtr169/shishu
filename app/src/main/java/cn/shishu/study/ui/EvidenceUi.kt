@@ -103,17 +103,6 @@ import cn.shishu.study.StudyViewModel
             else if (item.collection == ItemCollection.SAVED) "收藏只整理资料，不推断学生错误。" else "暂无逐项核对记录。")
         else {
             Text(analysis.pendingReason, style = MaterialTheme.typography.bodySmall)
-            if (analysis.segments.isNotEmpty()) ExpandSection("图片角色与来源", "同图可含多个片段，人工修订请进入编辑") {
-                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(analysis.segments, key = { it.id }, contentType = { "source-segment" }) { segment ->
-                    Column {
-                    Text("图${s.links.filter { it.itemId == item.id }.indexOfFirst { it.mediaId == segment.mediaId } + 1} · ${segment.role.label()} · ${segment.author.label()} · ${segment.problemIndex?.plus(1)?.let { "第${it}题" } ?: "题目归属待核验"}", style = MaterialTheme.typography.labelMedium)
-                    MathText(segment.text, readerSource("segment", item.id, analysis.id, segment.id, segment.author.name, segment.problemIndex?.toString())); Text(segment.attribution.ifBlank { "归属依据不足，不能作错误证据" }, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-                } }
-            if (analysis.extractedWork.isNotBlank()) ExpandSection("提取的学生过程", "请对照原图核验") { MathText(analysis.extractedWork, readerSource("analysis", item.id, analysis.id, "work")) }
-            if (analysis.extractedAnnotation.isNotBlank()) ExpandSection("提取的批注", "不作为学生原始错误") { MathText(analysis.extractedAnnotation, readerSource("analysis", item.id, analysis.id, "annotation")) }
             Button({ openReview(item.id, null, analysis.id) }) { Text("和AI核对 / 局部修订") }
             if (analysis.errors.isNotEmpty() && s.receipts.none { it.taskId == analysis.taskId }) TextButton({ correction = true }) { Text("排除这次历史分析的归因") }
         }
@@ -128,4 +117,23 @@ import cn.shishu.study.StudyViewModel
     if (correction && analysis != null) AlertDialog(onDismissRequest = { correction = false }, title = { Text("修订错因分析") }, text = { Field(reason, "修订依据（将排除本次归因证据）", { reason = it }, 3) },
         confirmButton = { TextButton({ vm.action { vm.repo.change { AnalysisPipeline.dismiss(it, analysis.id, reason) }; correction = false } }) { Text("确认修订") } },
         dismissButton = { TextButton({ correction = false }) { Text("取消") } })
+}
+
+internal fun ReadingList.AnalysisSources(s: Snapshot, item: Item) {
+    val analysis = s.analyses.lastOrNull { it.itemId == item.id && it.inputVersion == item.inputVersion && it.sourceCurrent(s) } ?: return
+    if (analysis.segments.isNotEmpty()) gate("segments:${analysis.id}", "图片角色与来源", "同图可含多个片段，人工修订请进入编辑") {
+        val links = s.links.filter { it.itemId == item.id }
+        cards.items(analysis.segments, key = { "segment:${it.id}" }, title = { segment ->
+            "图${links.indexOfFirst { it.mediaId == segment.mediaId } + 1} · ${segment.role.label()} · ${segment.author.label()} · ${segment.problemIndex?.plus(1)?.let { "第${it}题" } ?: "题目归属待核验"}"
+        }) { segment ->
+            body(segment.text, readerSource("segment", item.id, analysis.id, segment.id, segment.author.name, segment.problemIndex?.toString()))
+            section { Text(segment.attribution.ifBlank { "归属依据不足，不能作错误证据" }, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+    if (analysis.extractedWork.isNotBlank()) gate("work:${analysis.id}", "提取的学生过程", "请对照原图核验") {
+        card("extracted:${analysis.id}", "学生过程") { body(analysis.extractedWork, readerSource("analysis", item.id, analysis.id, "work")) }
+    }
+    if (analysis.extractedAnnotation.isNotBlank()) gate("annotation:${analysis.id}", "提取的批注", "不作为学生原始错误") {
+        card("annotations:${analysis.id}", "教师批注") { body(analysis.extractedAnnotation, readerSource("analysis", item.id, analysis.id, "annotation")) }
+    }
 }
