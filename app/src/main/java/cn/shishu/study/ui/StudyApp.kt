@@ -36,6 +36,7 @@ import cn.shishu.study.StudyViewModel
 import java.io.File
 
 val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _ -> } }
+private class ReaderVisit(val path: List<Address>)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun StudyApp(vm: StudyViewModel) {
@@ -50,6 +51,8 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
     val saver = remember { Saver<StudyNavState,String>(save = { codec.encodeToString(it) }, restore = { codec.decodeFromString(it) }) }
     var nav by rememberSaveable(stateSaver = saver) { mutableStateOf(StudyNavState()) }
     val path = listOf(Address(nav.root)) + nav.stack
+    val visit = remember(path) { ReaderVisit(path) }
+    val readerBudget = remember { ReaderBudget() }
     SideEffect { vm.editorPages.retain(path) }
     val holder = rememberSaveableStateHolder(); val snack = remember { SnackbarHostState() }
     val context = LocalContext.current; val keyboard = LocalSoftwareKeyboardController.current
@@ -129,9 +132,10 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
                     Column(Modifier.widthIn(max=900.dp).fillMaxSize()) {
                         if(loading || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(nav.notices.isNotEmpty() && !nav.protected && nav.deferred) TextButton({nav=nav.openNotice(snapshot)}) { Text("有一份整理进度 · 查看") }
-                        if(loading) Page { Text("正在读取本地资料…") } else AnimatedContent(path,transitionSpec={ fadeIn(tween(if(reduced) 0 else 150)) togetherWith fadeOut(tween(if(reduced) 0 else 110)) },label="阅读页面") { entry ->
+                        if(loading) Page { Text("正在读取本地资料…") } else AnimatedContent(visit,contentKey={ it.path },transitionSpec={ fadeIn(tween(if(reduced) 0 else 150)) togetherWith fadeOut(tween(if(reduced) 0 else 110)) },label="阅读页面") { displayed ->
+                            val entry = displayed.path
                             val route = entry.last()
-                            EditorRoute(vm.editorPages, entry) { holder.SaveableStateProvider(entry.joinToString("/") { "${it.place}:${it.id.orEmpty()}" }) {
+                            ReaderRoute(displayed, readerBudget, displayed === visit) { EditorRoute(vm.editorPages, entry) { holder.SaveableStateProvider(entry.joinToString("/") { "${it.place}:${it.id.orEmpty()}" }) {
                                 val id = route.id
                                 when(route.place) {
                                     Place.HOME -> HomeScreen(snapshot,open,edit,pick,take,{go(Place.CHAT,null)})
@@ -160,7 +164,7 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
                                     } } ?: MissingPage {nav=nav.back()}
                                     Place.REMOVED -> MissingPage(back)
                                 }
-                            } }
+                            } } }
                         }
                     }
                 }

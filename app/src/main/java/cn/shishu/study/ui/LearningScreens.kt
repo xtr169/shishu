@@ -32,9 +32,9 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
             if (ai.running) TextButton(vm.ai::cancel) { Text("取消") }
             ai.variant?.let { variant ->
                 Text("AI 生成 · 待核验", color = MaterialTheme.colorScheme.tertiary)
-                Text("目标：${variant.trainingGoal}"); MathText(variant.text)
+                Text("目标：${variant.trainingGoal}"); MathText(variant.text, readerSource("variant", item.id, ai.taskId, "body"))
                 TextButton({ answer = !answer }) { Text(if (answer) "收起答案" else "查看参考答案与复核") }
-                if (answer) { MathText(variant.answer); if (ai.review.isNotBlank()) MathText("模型复核（非保证）：\n${ai.review}") }
+                if (answer) { MathText(variant.answer, readerSource("variant", item.id, ai.taskId, "answer")); if (ai.review.isNotBlank()) MathText("模型复核（非保证）：\n${ai.review}", readerSource("variant", item.id, ai.taskId, "review")) }
                 Button({ vm.action {
                     val taskId = requireNotNull(ai.taskId)
                     vm.repo.change { TaskResults.saveVariant(it, taskId) }; open(TaskResults.variantItemId(taskId))
@@ -125,7 +125,7 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
         if (message.status != "完成") Text(message.status, color = MaterialTheme.colorScheme.error)
         if (activeTask != null) TaskWaiting(activeTask)
         if (message.review.isNotBlank()) Text(message.review, style = MaterialTheme.typography.bodySmall)
-        MathText(message.text.ifBlank { "暂未收到内容，正在等待处理…" }, streaming = activeTask != null)
+        MathText(message.text.ifBlank { "暂未收到内容，正在等待处理…" }, message.readerSource(), streaming = activeTask != null)
         if (message.role == "user") TextButton(resend, enabled = canResend) { Text("再次发送此请求") }
         citations()
     }
@@ -231,7 +231,7 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
                 val end = if (summaryMode == "自定义范围") runCatching { java.time.LocalDate.parse(endDate).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1 }.getOrElse { error("请按 YYYY-MM-DD 输入结束日期") } else now()
                 vm.ai.summary(start, maxEvents.toIntOrNull() ?: error("请输入事件数量"), end)
             } }, enabled = !ai.running) { Text("根据有效记录总结") }
-            if (ai.task == TaskKind.SUMMARY) { Text(ai.status); if (ai.error.isNotEmpty()) Text(ai.error); if (ai.partial.isNotBlank()) MathText(ai.partial, true) }
+            if (ai.task == TaskKind.SUMMARY) { Text(ai.status); if (ai.error.isNotEmpty()) Text(ai.error); if (ai.partial.isNotBlank()) MathText(ai.partial, readerSource("summary", ai.taskId, "partial"), ai.running) }
             if (ai.running) TextButton(vm.ai::cancel) { Text("取消请求") }
         }
         }
@@ -240,7 +240,7 @@ fun EvidenceKind.label() = when(this) { EvidenceKind.ATTEMPT -> "一次尝试"; 
             val activeTask = s.tasks.find { it.responseId == message.id && it.status == TaskStatus.RUNNING }
                     if (activeTask != null) TaskWaiting(activeTask)
                     if (message.review.isNotBlank()) Text(message.review, style = MaterialTheme.typography.bodySmall)
-                    MathText(message.text.ifBlank { "暂未收到内容，正在等待处理…" }, streaming = activeTask != null); message.citations.forEach { id -> TextButton({ open(id) }) { Text("依据：${s.item(id).title}") } }
+                    MathText(message.text.ifBlank { "暂未收到内容，正在等待处理…" }, message.readerSource(), streaming = activeTask != null); message.citations.forEach { id -> TextButton({ open(id) }) { Text("依据：${s.item(id).title}") } }
         } }
     }
 }

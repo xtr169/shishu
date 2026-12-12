@@ -112,7 +112,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     block("body") {
                     if (item.needsCheck && item.currentIntakeId==null && item.sourceProblemIndex==null) SmallTag("待核验 · 请对照原图")
                     if (item.uncertainty.isNotBlank()) Text(item.uncertainty, style = MaterialTheme.typography.bodySmall)
-                    if(item.text.isNotBlank()) SheetCard(if (note || item.kind == ItemKind.NOTE) "笔记正文" else "题干") { MathText(item.text) }
+                    if(item.text.isNotBlank()) ItemBodyReader(item)
                     }
                     if (item.collection == ItemCollection.WRONG) block("error-attribution") { ErrorAttributionCard(vm, s, item) }
                     items(itemLinks, key = { it.mediaId + it.role }, contentType = { "media" }) { link ->
@@ -138,13 +138,13 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                         Text(item.trainingGoal)
                         TextButton({ answer = !answer }) { Text(if (answer) "收起答案" else "查看参考答案与复核") }
                         AnimatedVisibility(answer, enter = fadeIn(tween(if (LocalReduceMotion.current) 0 else 180)), exit = fadeOut(tween(if (LocalReduceMotion.current) 0 else 150))) {
-                            Column { MathText(item.answer); MathText(item.checkReport) }
+                            Column { MathText(item.answer, readerSource("item", item.id, "answer")); MathText(item.checkReport, readerSource("item", item.id, "check")) }
                         }
                         if (item.verification != "用户已核验") TextButton({ vm.action { vm.repo.change { it.saveItem(item.copy(verification = "用户已核验")) } } }) { Text("我已核验，可加入复习") }
                     }
                     ExpandSection("资料关系与管理", "追加图片 / 来源 / 拆并 / 删除") {
                         TextButton(pick) { Text("从相册追加图片") };TextButton(camera) { Text("拍照追加") }
-                        if (item.originalText.isNotBlank() && item.originalText != item.text) MathText("原始输入：\n${item.originalText}")
+                        if (item.originalText.isNotBlank() && item.originalText != item.text) MathText("原始输入：\n${item.originalText}", readerSource("item", item.id, "original"))
                         item.sourceIds.forEach { id -> TextButton({ open(id) }) { Text("原始来源：${s.item(id).title}") } }
                         (item.relatedIds + s.items.filter { item.id in it.relatedIds }.map { it.id }).distinct().forEach { id -> TextButton({ open(id) }) { Text("关联：${s.item(id).title}") } }
                         if (!item.archived && LocalLibrary.current.intakes[item.id]?.revisionAnchor == null) Row { TextButton({ operation = "split" }) { Text("拆分") }; TextButton({ operation = "merge" }) { Text("合并") } }
@@ -155,12 +155,12 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                 "我的过程" -> block("work") {
                     SheetCard("我的过程") {
                         TranscriptInfo(item, ReviewKind.WORK, item.workSource)
-                        MathText(item.work.ifBlank { "还没有作答过程。可补充原始尝试，也可以留空。" }); TextButton(edit) { Text("补充 / 修正过程") }
+                        MathText(item.work.ifBlank { "还没有作答过程。可补充原始尝试，也可以留空。" }, readerSource("item", item.id, "work")); TextButton(edit) { Text("补充 / 修正过程") }
                     }
                     ErrorAttributionCard(vm, s, item)
                     if (item.annotation.isNotBlank() || item.annotationSource != null) SheetCard("教师批注") {
                         TranscriptInfo(item, ReviewKind.ANNOTATION, item.annotationSource)
-                        MathText(item.annotation.ifBlank { "未填入批注。" })
+                        MathText(item.annotation.ifBlank { "未填入批注。" }, readerSource("item", item.id, "annotation"))
                     }
                 }
                 analysisTab -> block("analysis") { AnalysisPanel(vm, s, item, tasks) }

@@ -80,8 +80,8 @@ import kotlinx.coroutines.delay
                     val variant = remember(task.artifact) { runCatching { StructuredOutput.variant(task.artifact) }.getOrNull() }
                     variant?.let { value ->
                         Text("AI 生成 · 待人工核验", style = MaterialTheme.typography.labelMedium)
-                        Text(value.trainingGoal); MathText(value.text)
-                        ExpandSection("参考答案与模型复核", "默认折叠，复核不保证正确") { MathText(value.answer); MathText(task.checkArtifact) }
+                        Text(value.trainingGoal); MathText(value.text, readerSource("variant", task.itemId, task.id, "body"))
+                        ExpandSection("参考答案与模型复核", "默认折叠，复核不保证正确") { MathText(value.answer, readerSource("variant", task.itemId, task.id, "answer")); MathText(task.checkArtifact, readerSource("variant", task.itemId, task.id, "review")) }
                         if (TaskQueue.validInput(s, task)) TextButton({ vm.action { vm.repo.change { TaskResults.saveVariant(it, task.id) }; openItem(TaskResults.variantItemId(task.id)) } }) { Text("确认保存为待核验练习") }
                         else Text("来源已修改，旧结果仅供查看，请重新生成。", style = MaterialTheme.typography.bodySmall)
                     }
@@ -94,7 +94,7 @@ import kotlinx.coroutines.delay
                     } else Text("候选来源已失效，不能保存。")
                 }
                 messages[task.responseId]?.takeIf { it.text.isNotBlank() }?.let { message ->
-                    ExpandSection("已保存的回应", message.status) { MathText(message.text, streaming = task.status == TaskStatus.RUNNING) }
+                    ExpandSection("已保存的回应", message.status) { MathText(message.text, message.readerSource(), streaming = task.status == TaskStatus.RUNNING) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (task.status in TaskQueue.runnable + setOf(TaskStatus.RUNNING, TaskStatus.WAITING_CONFIG))

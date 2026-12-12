@@ -27,6 +27,9 @@ class I12RenderStabilityTest {
         assertNull(lease.capture(0, slice, 0, text.length) { null }); assertNull(lease.card(0))
         val pixels = fill(lease); lease.release()
         val back = bind("A"); assertSame(pixels, back.pixels(0)); assertEquals(360, back.card(0)!!.blockHeight)
+        assertTrue(back.move(0, back.position.open())); assertNull(back.pixels(1)); assertEquals(360, back.backgroundHeight)
+        assertTrue(back.move(1, back.position.close())); assertSame(pixels, back.pixels(2))
+        assertSame(back.revision, shelf.revision(back.source, text, false))
         assertNull(bind("B").card(0)); assertNotEquals(ReaderSource.of(null, "A", "原题"), ReaderSource.of("", "A", "原题"))
         assertNotEquals(ReaderSource.of("a:b", "c"), ReaderSource.of("a", "b:c"))
     }
@@ -103,5 +106,27 @@ class I12RenderStabilityTest {
         show(base); show(base.copy(doc = LongReader.index(text))); assertEquals(1, loads); assertEquals(0, layouts)
         show(base.copy(widthPx = 600)); show(base.copy(source = ReaderSource.of("B"))); late!!(false)
         assertEquals(1, layouts); assertEquals(2, loads); native.release(); show(base); assertEquals(2, loads)
+    }
+
+    @Test fun fadingRouteOnlyFinishesDisplayingItsPinnedPixelsAndSharesTheHardBudget() {
+        val budget = ReaderBudget(); val old = ReaderShelf<Pixels>(budget = budget); val next = ReaderShelf<Pixels>(budget = budget)
+        val rev = ReaderRevision.of(text, false); val slice = ReaderSlice.at(LongReader.index(text), ReaderPosition())
+        val fading = (0..7).map { old.bind(ReaderSource.of("item", "$it", "body"), text, rev, env).also(::fill) }
+        fading.last().release(); val alreadyDrawn = fading.first().pixels(0); old.retire()
+        assertFalse(fading.first().accepts(0)); assertSame(alreadyDrawn, fading.first().pixels(0)); assertEquals(7, next.pictureCount)
+        val arrived = next.bind(fading.first().source, text, rev, env); assertNull(arrived.card(0)); fill(arrived)
+        val neighbour = next.bind(ReaderSource.of("item", "1", "answer"), text, rev, env); neighbour.measured(0, 360)
+        assertNull(neighbour.capture(0, slice, 0, text.length) { error("double budget during transition") })
+        old.close(); assertNull(fading.first().pixels(0)); fill(neighbour); assertEquals(2, next.pictureCount)
+        assertEquals(2 * ReaderShelf.SLOT_CHARGE, next.metadataCharge); next.close(); assertEquals(0, next.pictureBytes)
+    }
+
+    @Test fun everyProjectedInkBoxNeedsForegroundNotJustAnOpaqueSheetOrANeighbouringLabel() {
+        val slice = ReaderSlice.at(LongReader.index(text), ReaderPosition())
+        val proof = ReaderInk.parse("[3,0,12,0,14.625,[[2,2,4,3],[8,6,10,8]]]", 12, 10, slice)!!
+        assertEquals(14.625, proof.top, 0.0)
+        assertFalse(proof.visible(0, -1) { _, _ -> -1 }); assertFalse(proof.visible(0, -1) { column, _ -> if (column < 4) -16777216 else -1 })
+        assertTrue(proof.visible(0, -1) { _, _ -> -16777216 }); assertFalse(proof.visible(0, -1) { _, _ -> 0 })
+        assertNull(ReaderInk.parse("[3,0,12,0,0,[[1,1,13,9]]]", 12, 10, slice)); assertNull(ReaderInk.parse("[3,0,999,0,0,[]]", 12, 10, slice))
     }
 }

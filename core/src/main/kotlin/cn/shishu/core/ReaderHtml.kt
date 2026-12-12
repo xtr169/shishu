@@ -65,7 +65,7 @@ object ReaderHtml {
         val page = doc.pages[frame.page]
         append("""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"><link rel="stylesheet" href="katex.min.css"><link rel="stylesheet" href="reader.css"><script defer src="katex.min.js"></script><script defer src="reader.js"></script></head>""")
         val color = (frame.color and 0xffffff).toString(16).padStart(6, '0')
-        append("""<body style="color:#$color" data-edition="$edition" data-width="${frame.widthPx}" data-font="${frame.fontPx}" data-anchor="$anchor"><main id="content">""")
+        append("""<body style="color:#$color" data-edition="$edition" data-width="${frame.widthPx}" data-font="${frame.fontPx}" data-full="${frame.full}" data-anchor="$anchor"><main id="content">""")
         var offset = page.start
         fun plain(end: Int) {
             if (offset < end) {

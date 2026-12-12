@@ -15,10 +15,6 @@ import cn.shishu.core.*
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
-import java.net.InetAddress
-import java.sql.DriverManager
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 
 class LongReaderCardTest {
     @Test fun analysisCardActuallyOpensTurnsAndJumpsWithoutSendingOrWriting() = runBlocking(clock) {
@@ -29,38 +25,19 @@ class LongReaderCardTest {
         val source = "首行" + "中".repeat(2388) + "\\[" + "x+".repeat(1600) + "R\\]\n末行"
         val message = Message(role = "assistant", task = TaskKind.ANALYZE, text = source)
         val request = message.copy(id = newId(), role = "user", text = "分析我的过程")
-        val server = MockWebServer().apply { start(InetAddress.getByName("127.0.0.1"), 0); enqueue(MockResponse().setBody("ok")) }
-        val db = DriverManager.getConnection("jdbc:sqlite::memory:")
-        db.createStatement().execute("CREATE TABLE records(type TEXT,id TEXT,owner TEXT,payload TEXT)")
-        fun write(snapshot: cn.shishu.core.Snapshot) {
-            db.createStatement().use { it.executeUpdate("DELETE FROM records") }
-            db.prepareStatement("INSERT INTO records VALUES(?,?,?,?)").use { statement ->
-                for (row in RecordCodec.encode(snapshot)) {
-                    statement.setString(1, row.type); statement.setString(2, row.id); statement.setString(3, row.owner)
-                    statement.setString(4, row.payload); statement.executeUpdate()
-                }
-            }
-        }
-        fun read() = RecordCodec.decode(db.createStatement().use { statement -> statement.executeQuery("SELECT * FROM records").use { rows ->
-            buildList { while (rows.next()) add(LogicalRecord(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4))) }
-        } })
-        fun changes() = db.createStatement().use { it.executeQuery("SELECT total_changes()").use { rows -> rows.next(); rows.getInt(1) } }
-        write(cn.shishu.core.Snapshot(messages = listOf(request, message)))
-        val before = read(); val baseline = changes()
-        val resend = {
-            server.url("/synthetic").toUrl().openStream().use { it.readBytes() }
-            write(before.copy(messages = before.messages + request.copy(id = newId())))
-        }
+        val probe = ReaderStoreProbe(cn.shishu.core.Snapshot(messages = listOf(request, message)))
+        val before = probe.before; val resend = { probe.resend(request) }
         var painting: Pair<Boolean, ReaderPage>? = null
         var enterPage: ((String) -> Unit)? = null
         var visibleOffset: ((Int) -> Unit)? = null
         var receiving by mutableStateOf(true)
         val task = StudyTask(kind = TaskKind.ANALYZE, responseId = message.id, status = TaskStatus.RUNNING)
         val platform = object : ReaderPlatform {
+            @Composable override fun Bounds(content: @Composable (Int, Int) -> Unit) = content(360, Int.MAX_VALUE)
             @Composable override fun Window(full: Boolean, close: () -> Unit, content: @Composable () -> Unit) = content()
             @Composable override fun PageNumber(value: String, count: Int, change: (String) -> Unit) { SideEffect { enterPage = change } }
-            @Composable override fun Formula(doc: LongReader, page: Int, full: Boolean, offset: Int, modifier: Modifier, onOffset: (Int) -> Unit) {
-                SideEffect { painting = full to doc.pages[page]; visibleOffset = onOffset }
+            @Composable override fun Formula(live: LiveReader, modifier: Modifier) {
+                SideEffect { painting = live.request.full to live.doc.pages[live.slice.page]; visibleOffset = live::observe }
             }
         }
         val locals = ComposeJvmHost.locals()
@@ -86,8 +63,8 @@ class LongReaderCardTest {
             until { labeled(OutputPolicy.page(source, 2)) != null }; click("公式排版")
             until { painting!!.second.start == 2390 }; click("下一页"); until { painting!!.second.end == source.length }
             click("返回卡片"); until { labeled("\n末行") != null }
-            assertEquals(before, read()); assertEquals(0, server.requestCount); assertEquals(baseline, changes())
-            click("再次发送此请求"); assertEquals(1, server.requestCount); assertTrue(changes() > baseline)
-        } finally { composition.dispose(); composer.cancel(); runner.join(); db.close(); server.shutdown() }
+            assertEquals(before, probe.read()); assertEquals(0, probe.requests); assertEquals(probe.baseline, probe.changes())
+            click("再次发送此请求"); assertEquals(1, probe.requests); assertTrue(probe.changes() > probe.baseline)
+        } finally { composition.dispose(); composer.cancel(); runner.join(); probe.close() }
     }
 }

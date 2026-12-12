@@ -3,113 +3,142 @@ package cn.shishu.study.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import cn.shishu.core.LongReader
-import cn.shishu.core.OutputPolicy
-import cn.shishu.core.ReaderPosition
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.unit.sp
+import cn.shishu.core.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
-internal interface ReaderPlatform {
-    @Composable fun Window(full: Boolean, close: () -> Unit, content: @Composable () -> Unit)
-    @Composable fun Formula(doc: LongReader, page: Int, full: Boolean, offset: Int, modifier: Modifier, onOffset: (Int) -> Unit)
-    @Composable fun PageNumber(value: String, count: Int, change: (String) -> Unit) {
-        OutlinedTextField(value, change, label = { Text("1–$count") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-    }
-}
-
-internal val LocalReaderPlatform = staticCompositionLocalOf<ReaderPlatform> {
-    object : ReaderPlatform {
-        @Composable override fun Window(full: Boolean, close: () -> Unit, content: @Composable () -> Unit) {
-            Dialog(close, DialogProperties(usePlatformDefaultWidth = !full), content)
-        }
-        @Composable override fun Formula(doc: LongReader, page: Int, full: Boolean, offset: Int, modifier: Modifier, onOffset: (Int) -> Unit) {
-            ReaderWebPage(doc, page, full, offset, modifier, onOffset)
-        }
-    }
-}
-
-@Composable fun MathText(text: String, streaming: Boolean = false) {
-    val indexed by produceState<LongReader?>(null, text, streaming) {
-        value = withContext(Dispatchers.Default) { LongReader.index(text, streaming) { ensureActive() } }
-    }
-    val doc = indexed
-    if (doc == null) { Text("正在整理本地排版…", style = MaterialTheme.typography.bodySmall); return }
-    var offset by rememberSaveable { mutableIntStateOf(0) }
-    var full by rememberSaveable { mutableStateOf(false) }
-    var raw by rememberSaveable { mutableStateOf(false) }
-    var jump by remember { mutableStateOf(false) }
-    var cardHeight by remember { mutableIntStateOf(0) }
-    val position = ReaderPosition(offset, raw, full)
-    val index = position.page(doc)
-    val page = doc.pages[doc.formattedAt(offset)]
-    val count = position.count(doc)
-    fun move(next: ReaderPosition) { offset = next.offset; full = next.full; raw = next.raw }
+@Composable internal fun MathText(text: String, source: ReaderSource, streaming: Boolean = false) {
+    if (readerHidden) return
+    val shelf = LocalReaderShelf.current ?: remember { ReaderShelf() }
+    val revision = remember(shelf, source, text, streaming) { shelf.revision(source, text, streaming) }
     val platform = LocalReaderPlatform.current
+    platform.Bounds { width, maxHeight ->
+        val density = LocalDensity.current
+        val config = LocalConfiguration.current
+        val env = ReaderEnvironment(width, with(density) { 148.dp.roundToPx() }.coerceAtLeast(1), density.density, density.fontScale,
+            with(density) { 16.sp.toPx() }, MaterialTheme.colorScheme.onSurface.toArgb(), MaterialTheme.colorScheme.surface.toArgb(),
+            config.uiMode, MaterialTheme.typography.hashCode(), LocalLayoutDirection.current == LayoutDirection.Rtl, maxBlockHeight = maxHeight,
+            locales = config.locales?.toLanguageTags()?.hashCode() ?: 0, fontWeight = if (android.os.Build.VERSION.SDK_INT >= 31) config.fontWeightAdjustment else 0)
+        val holder = remember(shelf, source, revision, env) { object : RememberObserver {
+            val lease = shelf.bind(source, text, revision, env)
+            override fun onRemembered() = Unit
+            override fun onAbandoned() = lease.release()
+            override fun onForgotten() = lease.release()
+        } }
+        key(holder.lease) { ReaderBody(text, holder.lease, platform) }
+    }
+}
 
+@Composable private fun ReaderBody(text: String, lease: ReaderLease, platform: ReaderPlatform) {
+    var ticket by remember { mutableLongStateOf(lease.turn) }
+    val indexed = remember { mutableStateOf<LongReader?>(null) }
+    key(ticket) { ReaderTurn(text, lease, platform, ticket, indexed) { ticket = it } }
+}
+
+@Composable private fun ReaderTurn(text: String, lease: ReaderLease, platform: ReaderPlatform, turn: Long,
+    indexState: MutableState<LongReader?>, onTurn: (Long) -> Unit) {
+    var doc by indexState
+    val request = remember { lease.position }
+    var card by remember { mutableStateOf(lease.card(turn)) }
+    var jump by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val streaming = lease.revision.streaming
+    LaunchedEffect(Unit) {
+        if (card == null && doc == null && lease.accepts(turn)) {
+            val indexed = platform.index(text, streaming)
+            if (lease.accepts(turn)) doc = indexed
+        }
+    }
+    val retained = card
+    val indexed = doc
+    val slice = retained?.slice ?: indexed?.let { ReaderSlice.at(it, request) }
+    if (slice == null) {
+        val start = request.offset.coerceIn(0, text.length)
+        val excerpt = text.substring(start, minOf(text.length, start + 220)).ifEmpty { "暂未收到内容；正在等待模型。" }
+        if (!request.full) Text(excerpt, maxLines = 6) else {
+            Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { lease.backgroundHeight.toDp() }))
+            platform.Window(true, { if (lease.move(turn, lease.position.close())) onTurn(lease.turn) }) { Surface { Text(excerpt) } }
+        }
+        return
+    }
+    fun promote(result: ReaderCard) { if (lease.accepts(turn)) { card = result; doc = null } }
+    fun move(next: ReaderPosition, withIndex: LongReader? = doc) {
+        if (lease.move(turn, next)) { doc = if (lease.card(lease.turn) == null) withIndex else null; onTurn(lease.turn) }
+    }
+    fun navigate(destination: (ReaderPosition, LongReader) -> ReaderPosition) {
+        if (indexed != null) move(destination(lease.position, indexed), indexed)
+        else if (pending?.isActive != true) pending = scope.launch {
+            val ready = platform.index(text, streaming)
+            if (lease.accepts(turn)) move(destination(lease.position, ready), ready)
+        }
+    }
+    fun pageTo(page: Int) = navigate { position, ready -> position.go(ready, page) }
+    val full = request.full; val raw = request.raw
     @Composable fun Controls() {
-        if (full || doc.hasMath || count > 1 || raw) Column {
+        if (full || slice.hasMath || slice.count > 1 || raw) Column {
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                if (full) TextButton({ move(position.close()) }) { Text("返回卡片") }
-                else if (doc.hasMath) TextButton({ move(position.open()) }) { Text("排版全文") }
-                if (doc.hasMath || count > 1 || raw) TextButton({ raw = !raw }) { Text(if (raw) "公式排版" else "查看原文") }
+                if (full) TextButton({ move(lease.position.close()) }) { Text("返回卡片") }
+                else if (slice.hasMath) TextButton({ navigate { position, _ -> position.open() } }) { Text("排版全文") }
+                if (slice.hasMath || slice.count > 1 || raw) TextButton({ navigate { position, _ -> position.copy(raw = !raw) } }) { Text(if (raw) "公式排版" else "查看原文") }
             }
-            if (count > 1) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ move(position.go(doc, index - 1)) }, enabled = index > 0) { Text("上一页") }
-                TextButton({ jump = true }) { Text("${index + 1} / $count 页") }
-                TextButton({ move(position.go(doc, index + 1)) }, enabled = index < count - 1) { Text("下一页") }
+            if (slice.count > 1) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ pageTo(slice.page - 1) }, enabled = slice.page > 0) { Text("上一页") }
+                TextButton({ jump = true }) { Text("${slice.page + 1} / ${slice.count} 页") }
+                TextButton({ pageTo(slice.page + 1) }, enabled = slice.page < slice.count - 1) { Text("下一页") }
             }
         }
     }
-
     @Composable fun Body(modifier: Modifier) {
-        if (!raw && (full || page.hasMath)) {
-            platform.Formula(doc, index, full, offset, modifier) { observed ->
-                if (full && !raw && observed in page.start until page.end) offset = observed
+        if (retained != null && slice.formula) {
+            val description = remember(retained) { text.substring(retained.first, minOf(retained.end, retained.first + 2400)) }
+            platform.Picture({ lease.pixels(turn) }, description, modifier)
+        } else if (!raw && (full || slice.formula)) {
+            if (indexed != null) platform.Formula(LiveReader(lease, turn, indexed, slice, request, ::promote), modifier)
+        } else {
+            val visible = remember(slice) { text.substring(slice.start, slice.end) }
+            Column(if (full) modifier.verticalScroll(rememberScrollState()) else modifier) {
+                SelectionContainer { Text(visible.ifEmpty { "暂未收到内容；正在等待模型。" }) }
             }
-        } else key(doc, index, raw) {
-            val visible = remember(doc, index, raw) { if (raw) OutputPolicy.page(doc.text, index) else doc.text.substring(page.start, page.end) }
-            val box = if (full) modifier.verticalScroll(rememberScrollState()) else modifier
-            Column(box) { SelectionContainer { Text(visible.ifEmpty { "暂未收到内容；正在等待模型。" }) } }
         }
     }
-
     if (full) {
-        Box(Modifier.fillMaxWidth().height(with(LocalDensity.current) { cardHeight.toDp() })) {
-            Text("排版全文已打开", style = MaterialTheme.typography.bodySmall)
-        }
-        platform.Window(true, { move(position.close()) }) {
+        Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { lease.backgroundHeight.toDp() }))
+        platform.Window(true, { move(lease.position.close()) }) {
             Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 Controls(); HorizontalDivider(); Body(Modifier.weight(1f).fillMaxWidth())
             } }
         }
-    } else Column(Modifier.fillMaxWidth().onSizeChanged { cardHeight = it.height }) {
-        if (!raw && page.hasMath) Text("排版预览", style = MaterialTheme.typography.labelLarge)
-        Controls()
-        Body(if (!raw && page.hasMath) Modifier.fillMaxWidth().height(148.dp) else Modifier.fillMaxWidth())
-    }
+    } else Layout(content = { Column(Modifier.fillMaxWidth()) {
+        if (slice.formula) Text("排版预览", style = MaterialTheme.typography.labelLarge)
+        Controls(); Body(if (slice.formula) Modifier.fillMaxWidth().height(148.dp) else Modifier.fillMaxWidth())
+    } }, measurePolicy = ReaderBlockMeasure(retained?.blockHeight) { measured ->
+        if (retained == null) {
+            lease.measured(turn, measured)
+            if (!slice.formula) lease.plain(turn, slice)?.let(::promote)
+        }
+    })
     if (jump) platform.Window(false, { jump = false }) {
-        var input by remember { mutableStateOf((index + 1).toString()) }
-        val chosen = input.toIntOrNull()?.takeIf { it in 1..count }
+        var input by remember { mutableStateOf((slice.page + 1).toString()) }
+        val chosen = input.toIntOrNull()?.takeIf { it in 1..slice.count }
         Surface(shape = MaterialTheme.shapes.large) { Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
             Text(if (raw) "跳转原文页" else "跳转排版页", style = MaterialTheme.typography.titleMedium)
-            platform.PageNumber(input, count) { input = it.take(8) }
-            Row { TextButton({ jump = false }) { Text("取消") }; TextButton({ chosen?.let { move(position.go(doc, it - 1)); jump = false } }, enabled = chosen != null) { Text("跳转") } }
+            platform.PageNumber(input, slice.count) { input = it.take(8) }
+            Row { TextButton({ jump = false }) { Text("取消") }; TextButton({ chosen?.let { pageTo(it - 1); jump = false } }, enabled = chosen != null) { Text("跳转") } }
         } }
     }
 }

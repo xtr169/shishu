@@ -149,7 +149,7 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
         a.performances.forEach {p->
             Text("${s.knowledgePoints.find {it.id==p.methodId}?.name} · ${p.outcome.label()} · ${p.assistance.label()}")
             val ref = p.source
-            if (ref == null) { MathText(p.evidence); Text(p.basis.label(),style=MaterialTheme.typography.bodySmall) }
+            if (ref == null) { MathText(p.evidence, readerSource("attempt", a.itemId, a.id, p.methodId, "evidence")); Text(p.basis.label(),style=MaterialTheme.typography.bodySmall) }
             else key(a.id, ref.methodId, a.revision) { ObservedMethodRow(vm,s,a,p,ref) }
         }
         TextButton({openItem(a.itemId)}){Text("回到具体题目")}
@@ -166,12 +166,12 @@ private fun timestamp(t:Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").
     var method by remember { mutableStateOf(row.methodId) }; var outcome by remember { mutableStateOf(row.outcome) }; var assistance by remember { mutableStateOf(row.assistance) }
     Text(if (row.confirmed) "学生已核对方法表现" else "AI 观察 · 未经学生确认",color=MaterialTheme.colorScheme.secondary)
     Text("${ref.image?.let { "学生作答片段 · 裁剪 v${it.cropVersion}" } ?: "手填作答"} · 题目 v${ref.targetVersion}",style=MaterialTheme.typography.bodySmall)
-    MathText(ref.quote); Text("AI 当时的依据：${ref.reason}", style=MaterialTheme.typography.bodySmall)
+    MathText(ref.quote, readerSource("attempt", attempt.itemId, attempt.id, ref.methodId, "quote")); Text("AI 当时的依据：${ref.reason}", style=MaterialTheme.typography.bodySmall)
     if (ref.hintEventId != null) Text("原观察的帮助依据：同次学习记录已勾选用过提示。",style=MaterialTheme.typography.bodySmall)
     else if (ref.assistanceQuote.isNotBlank()) Text("原观察的帮助依据：「${ref.assistanceQuote}」",style=MaterialTheme.typography.bodySmall)
     Row { TextButton({edit=true}) {Text("核对 / 纠正此行")}; TextButton({reject=true}) {Text("不成立")} }
     if (edit) AlertDialog(onDismissRequest={edit=false},title={Text("核对这条实际表现")},text={ Column {
-        MathText(ref.quote); TextButton({picking=true}) { Text("方法：${s.knowledgePoints.find { it.id == method }?.name}") }
+        MathText(ref.quote, readerSource("attempt", attempt.itemId, attempt.id, ref.methodId, "confirm")); TextButton({picking=true}) { Text("方法：${s.knowledgePoints.find { it.id == method }?.name}") }
         Choices(MethodOutcome.entries.map {it.label()},outcome.label()) {choice->outcome=MethodOutcome.entries.single {it.label()==choice}}
         Choices(Assistance.entries.map {it.label()},assistance.label()) {choice->assistance=Assistance.entries.single {it.label()==choice}}
     } },confirmButton={TextButton({vm.action {vm.repo.change {AutomaticMethods.correct(it,attempt.id,attempt.revision,ref.methodId,method,outcome,assistance)};edit=false}}) {Text("确认此行并重算")}},dismissButton={TextButton({edit=false}) {Text("取消")}})

@@ -81,20 +81,20 @@ import java.io.File
                     dialogue.fields.filter { it.id in receipt.localSegments }.forEach { Text(it.value.readable()) }
                 }
                 if (receipt.defaultAdoption && pending.isNotEmpty()) TextButton({showUnassigned=!showUnassigned}) { Text(if(showUnassigned) "收起未明范围" else "查看或手动整理未明范围") }
-                if(!current && dialogue!=null && receipt.targets.singleOrNull()?.body==BodyState.SAVED) SheetCard("本次收录保存的正文") {MathText(IntakeBodies.text(dialogue,0).value.text)}
+                if(!current && dialogue!=null && receipt.targets.singleOrNull()?.body==BodyState.SAVED) SheetCard("本次收录保存的正文") {MathText(IntakeBodies.text(dialogue,0).value.text, readerSource("receipt", receipt.id, receipt.sourceId, "saved"))}
                 if(receipt.targets.size<=1)TextButton({open(receipt.sourceId)}){Text("查看保存的资料")}
             }
             if(dialogue!=null && showUnassigned) items(receipt.targets.filter { it.body!=BodyState.SAVED },key={it.itemId}) { target ->
                 val field=IntakeBodies.text(dialogue,target.position); val body=IntakeBodies.shown(dialogue,field).text
                 SheetCard(target.label) {
-                    MathText(body); if(target.uncertainty.isNotBlank()) Text(target.uncertainty,color=MaterialTheme.colorScheme.tertiary)
+                    MathText(body, readerSource("receipt", receipt.id, target.itemId, field.id)); if(target.uncertainty.isNotBlank()) Text(target.uncertainty,color=MaterialTheme.colorScheme.tertiary)
                     for (kind in listOf(ReviewKind.WORK, ReviewKind.ANNOTATION)) {
                         val lane = dialogue.fields.single { it.problem == target.position && it.kind == kind }
                         if (lane.value.text.isNotBlank() && lane.state !in setOf(ReviewState.REJECTED, ReviewState.UNSURE) &&
                             (lane.origin != ReviewOrigin.AI_CANDIDATE || current && receipt.transcriptionAllowed && s.preferences.autoAnalysis && s.preferences.autoConsent)) {
                             val label = if (kind == ReviewKind.WORK) "我的过程" else "教师批注"
                             val status = if (lane.origin == ReviewOrigin.AI_CANDIDATE) "转录候选，未人工核验" else "已保留的记录"
-                            ExpandSection(label, status) { MathText(lane.value.text) }
+                            ExpandSection(label, status) { MathText(lane.value.text, readerSource("receipt", receipt.id, target.itemId, lane.id)) }
                         }
                     }
                     if(target.body==BodyState.SKIPPED) Text("这次已跳过，候选仍保留") else if(current) {

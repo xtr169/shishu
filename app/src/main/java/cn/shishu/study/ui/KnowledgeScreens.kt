@@ -75,10 +75,10 @@ private fun scoreLabel(s: Snapshot, p: KnowledgePoint, estimates: Map<String, Ma
             "概述" -> {
                 block("overview") {
                     SheetCard(if(point.type==KnowledgeType.METHOD) "适用条件与思路" else "内容与来源") {
-                        if(point.concept.isNotBlank()) MathText(point.concept)
-                        MathText(point.conditions.ifBlank {"适用条件尚待补充"})
-                        if(point.methods.isNotBlank()) MathText(point.methods)
-                        if(point.pitfalls.isNotBlank()) MathText("常见误用：${point.pitfalls}")
+                        if(point.concept.isNotBlank()) MathText(point.concept, readerSource("node", point.id, "concept"))
+                        MathText(point.conditions.ifBlank {"适用条件尚待补充"}, readerSource("node", point.id, "conditions"))
+                        if(point.methods.isNotBlank()) MathText(point.methods, readerSource("node", point.id, "methods"))
+                        if(point.pitfalls.isNotBlank()) MathText("常见误用：${point.pitfalls}", readerSource("node", point.id, "pitfalls"))
                         Text("${point.source} · ${if(point.confidence==Confidence.CONFIRMED) "内容已核对" else "内容待核验"}",style=MaterialTheme.typography.bodySmall)
                         if(point.aliases.isNotEmpty()) Text("别名：${point.aliases.joinToString("、")}")
                         if(point.type==KnowledgeType.CANDIDATE) Text("这只是归属候选，不参与评分。补齐条件与步骤后可编辑确认为方法。")

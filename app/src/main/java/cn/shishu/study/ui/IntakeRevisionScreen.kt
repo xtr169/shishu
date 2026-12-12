@@ -61,7 +61,7 @@ private class ReceiptForm(val receiptId: String, val targetId: String, val mode:
         if (target != null) block("body") {
             val body = IntakeBodies.text(dialogue, target.position)
             SheetCard(target.label) {
-                MathText(item?.text ?: body.value.text.ifBlank { "未辨明的正文" })
+                MathText(item?.text ?: body.value.text.ifBlank { "未辨明的正文" }, readerSource("revision", receipt.id, target.itemId, body.id))
                 if (item != null) TextButton({ open(item.id) }) { Text("打开这份资料 →") }
                 if (writable) {
                     TextButton({ begin("改正文", body) }) { Text("改正文") }
@@ -79,7 +79,7 @@ private class ReceiptForm(val receiptId: String, val targetId: String, val mode:
             val segment = requireNotNull(field.value.segment)
             SheetCard(when { field.id in receipt.localSegments -> "原页局部 · 存疑"; field.origin == ReviewOrigin.USER_PROVIDED -> "人工修订"; segment.legible && segment.confidence == Confidence.PENDING -> "AI · 存疑"; else -> "原页片段" }) {
                 Text("${segment.role.label()} · ${segment.author.label()} · ${segment.problemIndex?.let { receipt.targets[it].label } ?: "归属未明"}")
-                MathText(segment.text.ifBlank { "（字迹不清）" })
+                MathText(segment.text.ifBlank { "（字迹不清）" }, readerSource("revision", receipt.id, field.id, segment.author.name, segment.problemIndex?.toString()))
                 if (writable) TextButton({ begin("改这一行", field) }) { Text("改这一行 · 内容、作者、归属") }
             }
         }

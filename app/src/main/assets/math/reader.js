@@ -198,12 +198,65 @@
 
     window.readerLayout = layout;
     window.readerOffset = ticket => ticket === generation && document.body.dataset.state === 'settled' ? anchor() : -1;
+    function ready(expected, ticket, offset) {
+        return edition === expected && ticket === generation && requestedOffset === offset && !userMoved &&
+            document.body.dataset.state === 'settled' && document.fonts?.status === 'loaded';
+    }
+    window.readerStill = (expected, ticket, offset, stamp, left, top) => ready(expected, ticket, offset) &&
+        wave === stamp && scrollX === left && scrollY === top;
+    window.readerPreview = (expected, ticket, offset, width, height) => {
+        if (!ready(expected, ticket, offset) || width !== physicalWidth || !innerWidth || !innerHeight ||
+                Math.abs(innerHeight - height * innerWidth / width) > 1.1) return null;
+        const boxes = [], cut = (rect, clip) => ({ left: Math.max(0, rect.left, clip.left), top: Math.max(0, rect.top, clip.top),
+            right: Math.min(innerWidth, rect.right, clip.right), bottom: Math.min(innerHeight, rect.bottom, clip.bottom) });
+        function probe(node, low, high, clip) {
+            const range = document.createRange();
+            for (let at = low; at < high;) {
+                const char = String.fromCodePoint(node.data.codePointAt(at));
+                range.setStart(node, at); at += char.length; range.setEnd(node, at);
+                if (!char.trim() || char === '\u200b') continue;
+                const rect = cut(range.getBoundingClientRect(), clip);
+                if (rect.right - rect.left < 1 || rect.bottom - rect.top < 1) continue;
+                return [Math.floor(rect.left * width / innerWidth), Math.floor(rect.top * height / innerHeight),
+                    Math.ceil(rect.right * width / innerWidth), Math.ceil(rect.bottom * height / innerHeight)];
+            }
+            return null;
+        }
+        const first = anchor(); let end = first;
+        for (const node of content.children) {
+            const bounds = node.getBoundingClientRect();
+            if (bounds.bottom <= 0 || bounds.top >= innerHeight) continue;
+            const start = Number(node.dataset.start), limit = Number(node.dataset.end);
+            if (node.classList.contains('plain')) {
+                let low = Math.max(0, first - start), high = limit - start;
+                while (low < high) {
+                    const middle = (low + high) >>> 1;
+                    if (charRect(node, middle).top < innerHeight) low = middle + 1; else high = middle;
+                }
+                end = Math.max(end, start + low);
+                if (!boxes.length) {
+                    const box = probe(node.firstChild, Math.max(0, first - start), low, bounds);
+                    if (box) boxes.push(box);
+                }
+            } else {
+                if (node.dataset.state !== 'verified') return null;
+                const track = node.querySelector('.track').getBoundingClientRect();
+                if (track.bottom <= 0 || track.top >= innerHeight) continue;
+                const walker = document.createTreeWalker(node.querySelector('.katex-html'), NodeFilter.SHOW_TEXT);
+                let box;
+                while (!box && walker.nextNode()) box = probe(walker.currentNode, 0, walker.currentNode.length, track);
+                if (!box) return null;
+                boxes.push(box); end = Math.max(end, limit);
+            }
+        }
+        return boxes.length && offset >= first && offset < end ? [wave, first, end, scrollX, scrollY, boxes] : null;
+    };
     const body = document.body.dataset;
     layout(edition, generation, Number(body.width), Number(body.font), Number(body.anchor));
     for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
         window.addEventListener(event, () => { userMoved = true; }, { passive: true });
     }
     window.addEventListener('resize', () => layout(edition, generation, physicalWidth, physicalFont,
-        document.body.dataset.state === 'settled' || userMoved ? anchor() : requestedOffset));
+        userMoved || body.full === 'true' && body.state === 'settled' ? anchor() : requestedOffset));
     window.addEventListener('pagehide', () => { wave++; clearTimeout(timer); cancelAnimationFrame(animation); });
 })();

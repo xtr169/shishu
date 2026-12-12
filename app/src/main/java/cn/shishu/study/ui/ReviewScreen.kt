@@ -125,7 +125,7 @@ internal fun EditorPage.beginReview(dialogue: ReviewDialogue, field: ReviewField
             Text(s.items.find { it.id == d.itemId }?.title.orEmpty(), style = MaterialTheme.typography.titleMedium)
             Text("来源输入 v${d.inputVersion} · 候选 v${d.revision} · ${d.fields.count { it.applied == ReviewState.CORRECT }}项已认可 · ${d.fields.count { it.applied == ReviewState.REJECTED }}项已否定", style = MaterialTheme.typography.bodySmall)
             Text("发送只生成提议。选择具体项目并确认应用后，才更新资料、分析与有效证据。数学判断仍需核验，自述看懂不等于独立做对。", style = MaterialTheme.typography.bodySmall)
-            if (d.sourceNotes.isNotEmpty()) ExpandSection("来源中的待核验说明", "与原候选一起保留") { MathText(d.sourceNotes.joinToString("\n")) }
+            if (d.sourceNotes.isNotEmpty()) ExpandSection("来源中的待核验说明", "与原候选一起保留") { MathText(d.sourceNotes.joinToString("\n"), readerSource("dialogue", d.id, "sourceNotes")) }
             if (d.targets.size > 1) Text("这是多题页。可在结果中打开已收的题；这里仅处理选中的反馈。原页保留，错因不复制给其他题。", color = MaterialTheme.colorScheme.tertiary)
             FlowRow {
                 TextButton({ openItem(d.itemId) }) { Text("查看来源资料") }
@@ -171,10 +171,12 @@ internal fun EditorPage.beginReview(dialogue: ReviewDialogue, field: ReviewField
                         ReviewOrigin.AI_CANDIDATE -> "AI候选，尚非人工事实"
                     }
                     Text("来源：$sourceLabel", style = MaterialTheme.typography.labelSmall)
-                    if(f.kind in setOf(ReviewKind.METHOD_ATTEMPT, ReviewKind.METHODS, ReviewKind.KNOWLEDGE)) ReviewValueText(s,f.value) else MathText(row.before)
+                    val before = readerSource("dialogue", d.id, f.id, "before", f.value.segment?.author?.name, f.problemIndex()?.toString())
+                    if(f.kind in setOf(ReviewKind.METHOD_ATTEMPT, ReviewKind.METHODS, ReviewKind.KNOWLEDGE)) ReviewValueText(s,f.value,before) else MathText(row.before, before)
                     row.edit?.let { edit ->
                         HorizontalDivider(); Text("待应用：旧值 ↑ → 新值 ↓", color = MaterialTheme.colorScheme.primary)
-                        if(f.kind in setOf(ReviewKind.METHOD_ATTEMPT, ReviewKind.METHODS, ReviewKind.KNOWLEDGE)) ReviewValueText(s,edit.change.after) else MathText(row.after.orEmpty()); Text(edit.change.reason, style = MaterialTheme.typography.bodySmall)
+                        val after = readerSource("dialogue", d.id, f.id, "after", edit.change.after.segment?.author?.name, edit.change.after.segment?.problemIndex?.toString())
+                        if(f.kind in setOf(ReviewKind.METHOD_ATTEMPT, ReviewKind.METHODS, ReviewKind.KNOWLEDGE)) ReviewValueText(s,edit.change.after,after) else MathText(row.after.orEmpty(), after); Text(edit.change.reason, style = MaterialTheme.typography.bodySmall)
                         if (f.locked && edit.change.after != f.value) Text("与人工确认内容冲突：请先明确解锁，再核对新值。", color = MaterialTheme.colorScheme.error)
                         TextButton({ vm.captureAction { vm.repo.change { Dialogues.discardEdit(it, id, f.id) } } }, enabled = current) { Text("丢弃这条提议") }
                     }
@@ -190,8 +192,8 @@ internal fun EditorPage.beginReview(dialogue: ReviewDialogue, field: ReviewField
             }
         } else if (tab == "对话") {
             if (turns.isEmpty()) block("empty-talk") { EmptyState("从一处不确定开始", "例如：只有第三个错因不对。AI会带着当前候选和前序反馈继续核对。") }
-            items(turns, key = { it.id }, contentType = { it.role }) { turn -> SheetCard(if(turn.role == "user") "你的反馈" else "AI说明 · 提议未自动应用") { MathText(turn.text) } }
-            raw?.let { message -> block("raw") { ExpandSection("原始响应 / 中断内容", message.status) { MathText(message.text, streaming = active?.status == TaskStatus.RUNNING) } } }
+            items(turns, key = { it.id }, contentType = { it.role }) { turn -> SheetCard(if(turn.role == "user") "你的反馈" else "AI说明 · 提议未自动应用") { MathText(turn.text, readerSource("dialogue", d.id, turn.id, turn.role)) } }
+            raw?.let { message -> block("raw") { ExpandSection("原始响应 / 中断内容", message.status) { MathText(message.text, message.readerSource(), streaming = active?.status == TaskStatus.RUNNING) } } }
             if(d.edits.isNotEmpty()) block("pending-link") { Button({ tab = "核对项" }) { Text("查看 ${d.edits.size} 项变化并逐项确认") } }
         } else {
             if(history.isEmpty()) block("empty-history") { EmptyState("尚未应用修订", "对话与草稿不会改变长期评估。") }
@@ -202,7 +204,7 @@ internal fun EditorPage.beginReview(dialogue: ReviewDialogue, field: ReviewField
                     result?.let { Text(it.reason) }
                     application.changes.find { it.fieldId == fieldId }?.let { change ->
                         Text(if (application.origins[fieldId] == ReviewOrigin.USER_PROVIDED) "用户提供" else "核对记录")
-                        ReviewValueText(s,change.before); if (change.before != change.after) { Text("↓"); ReviewValueText(s,change.after) }; Text(change.reason)
+                        ReviewValueText(s,change.before,readerSource("history", d.id, application.id, fieldId, "before")); if (change.before != change.after) { Text("↓"); ReviewValueText(s,change.after,readerSource("history", d.id, application.id, fieldId, "after")) }; Text(change.reason)
                     }
                 }
             }
@@ -327,10 +329,10 @@ internal fun EditorPage.beginReview(dialogue: ReviewDialogue, field: ReviewField
         val index=requireNotNull(picking);v=v.copy(performances=v.performances.toMutableList().also {it[index]=it[index].copy(methodId=p.id)});picking=null
     }
 }
-@Composable private fun ReviewValueText(s:Snapshot,value:ReviewValue) {
+@Composable private fun ReviewValueText(s:Snapshot,value:ReviewValue,source:ReaderSource) {
     if(value.performances.isNotEmpty()) MethodReviewText(s,value)
     else if(value.labels.isNotEmpty()) Text(value.labels.joinToString("、") { label -> s.knowledgePoints.find { it.id == label }?.let { "${it.name}（${it.id.take(8)}）" } ?: label })
-    else MathText(value.readable())
+    else MathText(value.readable(), source)
 }
 @Composable private fun MethodReviewText(s:Snapshot,value:ReviewValue) {
     value.performances.forEach { p->Text("${s.knowledgePoints.find {it.id==p.methodId}?.name} · ${p.outcome.label()} · ${p.assistance.label()}");Text(p.evidence);Text(p.basis.label(),style=MaterialTheme.typography.bodySmall) }

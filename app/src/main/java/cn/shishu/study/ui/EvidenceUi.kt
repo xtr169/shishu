@@ -108,12 +108,12 @@ import cn.shishu.study.StudyViewModel
                 items(analysis.segments, key = { it.id }, contentType = { "source-segment" }) { segment ->
                     Column {
                     Text("图${s.links.filter { it.itemId == item.id }.indexOfFirst { it.mediaId == segment.mediaId } + 1} · ${segment.role.label()} · ${segment.author.label()} · ${segment.problemIndex?.plus(1)?.let { "第${it}题" } ?: "题目归属待核验"}", style = MaterialTheme.typography.labelMedium)
-                    MathText(segment.text); Text(segment.attribution.ifBlank { "归属依据不足，不能作错误证据" }, style = MaterialTheme.typography.bodySmall)
+                    MathText(segment.text, readerSource("segment", item.id, analysis.id, segment.id, segment.author.name, segment.problemIndex?.toString())); Text(segment.attribution.ifBlank { "归属依据不足，不能作错误证据" }, style = MaterialTheme.typography.bodySmall)
                 }
             }
                 } }
-            if (analysis.extractedWork.isNotBlank()) ExpandSection("提取的学生过程", "请对照原图核验") { MathText(analysis.extractedWork) }
-            if (analysis.extractedAnnotation.isNotBlank()) ExpandSection("提取的批注", "不作为学生原始错误") { MathText(analysis.extractedAnnotation) }
+            if (analysis.extractedWork.isNotBlank()) ExpandSection("提取的学生过程", "请对照原图核验") { MathText(analysis.extractedWork, readerSource("analysis", item.id, analysis.id, "work")) }
+            if (analysis.extractedAnnotation.isNotBlank()) ExpandSection("提取的批注", "不作为学生原始错误") { MathText(analysis.extractedAnnotation, readerSource("analysis", item.id, analysis.id, "annotation")) }
             Button({ openReview(item.id, null, analysis.id) }) { Text("和AI核对 / 局部修订") }
             if (analysis.errors.isNotEmpty() && s.receipts.none { it.taskId == analysis.taskId }) TextButton({ correction = true }) { Text("排除这次历史分析的归因") }
         }
