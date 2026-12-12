@@ -164,6 +164,21 @@ class DualReleaseTest(unittest.TestCase):
                     delivery.install_group(folder, self.members, variant)
                 self.assertEqual(before, self.snapshot(folder))
 
+    def test_collision_after_preflight_keeps_other_writer_and_rolls_back_own_file(self):
+        destination = self.work / VERSION
+        move = delivery.move_new
+        occupied = delivery.apk_name('debug') + '.sha256'
+
+        def race(source, target):
+            if target.name == occupied:
+                target.write_bytes(b'other publisher')
+            move(source, target)
+
+        with patch.object(delivery, 'move_new', side_effect=race), self.assertRaises(FileExistsError):
+            delivery.install_group(destination, self.members, 'debug')
+        self.assertEqual([entry.name for entry in destination.iterdir()], [occupied])
+        self.assertEqual((destination / occupied).read_bytes(), b'other publisher')
+
     def test_symlinks_staging_mutation_and_sandbox_boundary(self):
         with self.assertRaisesRegex(ValueError, 'rehearsal name'):
             delivery.archive_dir('../../dist')

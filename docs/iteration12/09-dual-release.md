@@ -9,7 +9,9 @@
 3. 检查 Git 工作区与索引干净，包括源集内被忽略的未跟踪输入。按原 `git ls-files` 顺序读取 `app core tools gradle gradlew gradlew.bat gradle.properties build.gradle.kts settings.gradle.kts`，逐项 SHA-256 更新 `name + NUL + 文件字节 + NUL`。完整 HEAD 与此摘要、实际 variant/applicationId/版号均为生成 asset 的任务输入。`assets/shishu-build.json` **在 AGP 签名前**进入 APK；只改文档虽不一定改变源码摘要，也会改变 HEAD。构建不在源码中回填提交号。
 4. 签名输出完成后，回执任务从 `app/build/outputs/apk/{debug,release}/output-metadata.json` 读取唯一且同目录的 APK，再核内嵌标记；`app/build/outputs/shishu/{debug,release}.json` 记录原始 metadata 与 APK 各自的 SHA-256。`--existing` 不生成标记、不补回执、不重建。它重算当前源码和两份证据，要求变体、包名、版本、原文件、签名者、对齐、实包 manifest 调试位及启动入口全部吻合。元数据缺失、路径越界/软链、调换 APK、旧提交或签名不符均拒绝。
 5. 各自审计最终 DEX 的生命周期方法、Worker、Room 实现及建表 SQL、导出的 1–7 物理 schema、序列化器、Keystore/请求策略及测试夹具排除。合成旧库的逻辑迁移/重开另由核心 JVM 验证。检查最终 manifest 禁明文、禁备份及云/设备转移排除，逐文件核对内置 reader.js/css、KaTeX、字体和提示词与源码。源码架构和 APK 隐私检查不访问私人图库、学习库或真实服务。
-6. 两入口用同一版本锁，先核对**整组**已有目标（含另一变体与共享说明）；私有目录暂存并重算摘要，再以同文件系统的不覆盖硬链接逐件补齐。相同文件不动，冲突不覆盖、不借改旁件掩盖。两份 build-info 各只列本包完整文件名及其摘要，另含同一源码提交/摘要、各自的 metadata 摘要和证书。历史 197 件按路径与字节作只读树摘要比对，并检查旧 APK 旁件、签名及原固定清单。
+6. 两入口用同一版本锁，先核对**整组**已有目标（含另一变体与共享说明）；私有目录暂存并重算摘要，再用同文件系统的 `renameat2(RENAME_NOREPLACE)` 逐件补齐。相同文件不动，冲突不覆盖、不借改旁件掩盖。两份 build-info 各只列本包完整文件名及其摘要，另含同一源码提交/摘要、各自的 metadata 摘要和证书。历史 197 件按路径与字节作只读树摘要比对，并检查旧 APK 旁件、签名及原固定清单。
+
+回执同时固定实际 SDK 平台 JAR 的摘要；归档时再比对。Release 还须核对 AGP 自带的 VCS revision。除 SQL 外，两包检查 D8 的 `StudyDatabase_Impl.createOpenHelper` 传给 Room delegate 的版本实参，与导出 schema 7 比对；这不执行 Android 数据库。
 
 ## 离线复跑
 

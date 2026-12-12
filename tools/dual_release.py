@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify both native AGP outputs; archive only the selected variant, without replacement."""
 import argparse
+import ctypes
 from dataclasses import dataclass
 import fcntl
 import hashlib
@@ -91,6 +92,17 @@ def preflight(destination, members):
                     'Archive conflict: existing member differs or is unexpected; nothing replaced')
 
 
+def move_new(source, target):
+    rename = getattr(ctypes.CDLL(None, use_errno=True), 'renameat2', None)
+    require(rename is not None, 'Atomic no-replace rename unavailable; nothing overwritten')
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    at_fdcwd, rename_noreplace = -100, 1
+    if rename(at_fdcwd, os.fsencode(source), at_fdcwd, os.fsencode(target), rename_noreplace) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), target.name)
+
+
 def install_group(destination, members, variant):
     preflight(destination, members)
     name = apk_name(variant)
@@ -110,15 +122,15 @@ def install_group(destination, members, variant):
             require(sha256(staging / item) == member.digest, 'Input changed while staging; nothing archived')
         preflight(destination, members)
         destination.mkdir(parents=True, exist_ok=True)
-        linked = []
+        installed = []
         try:
             for item in missing:
-                os.link(staging / item, destination / item)
-                linked.append(item)
+                stat = (staging / item).stat()
+                move_new(staging / item, destination / item)
+                installed.append((destination / item, stat))
         except OSError:
-            for item in linked:
-                path = destination / item
-                if path.is_file() and not path.is_symlink() and path.samefile(staging / item):
+            for path, stat in installed:
+                if path.is_file() and os.path.samestat(path.lstat(), stat):
                     path.unlink()
             raise
 

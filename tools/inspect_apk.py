@@ -187,7 +187,7 @@ def verify_reader_and_prompts(apk, names):
         assert all(apk.read(name) == path.read_bytes() for name, path in expected.items()), 'Reader/font/prompt bytes differ'
 
 
-def verify_room_sql(dex):
+def verify_room_schema(dex, offset):
     folder = ROOT / 'app/schemas/cn.shishu.study.data.StudyDatabase'
     databases = [json.loads((folder / f'{version}.json').read_bytes())['database'] for version in range(1, 8)]
     current = databases[-1]
@@ -198,6 +198,18 @@ def verify_room_sql(dex):
     for entity in current['entities']:
         statements.extend(item['createSql'].replace('${TABLE_NAME}', entity['tableName']) for item in (entity, *entity['indices']))
     assert all(sql.encode() + b'\0' in dex.data for sql in statements), 'Packaged Room SQL does not match exported schema'
+    signature = (b'createOpenHelper', b'(Landroidx/room/DatabaseConfiguration;)Landroidx/sqlite/db/SupportSQLiteOpenHelper;')
+    _, code = dex.definitions(offset)[signature]
+    words = struct.unpack_from(f'<{dex.u32(code + 12)}H', dex.data, code + 16)
+    delegate = (b'Lcn/shishu/study/data/StudyDatabase_Impl$1;', b'<init>', b'(Lcn/shishu/study/data/StudyDatabase_Impl;I)V')
+    calls = [index for index in range(2, len(words) - 2) if words[index] == 0x3070 and words[index + 1] < dex.u32(88)
+             and dex.signature(words[index + 1]) == delegate]
+    assert len(calls) == 1, 'Missing unshrunk D8 Room delegate constructor call'
+    call = calls[0]
+    register = (words[call + 2] >> 8) & 15
+    version = current['version']
+    assert (version < 8 and words[call - 1] == (version << 12 | register << 8 | 0x12) or
+            words[call - 2:call] == (register << 8 | 0x13, version)), 'Packaged Room delegate version differs from export'
 
 
 def test_descriptors():
@@ -235,7 +247,7 @@ def inspect(path, variant, mapping):
             dex = Dex(apk.read(name))
             for descriptor, offset in dex.classes():
                 if descriptor == b'Lcn/shishu/study/data/StudyDatabase_Impl;' and variant != 'optimized':
-                    verify_room_sql(dex)
+                    verify_room_schema(dex, offset)
                 assert descriptor not in classes, 'Duplicate DEX definition'
                 if descriptor.startswith(FORBIDDEN) and descriptor not in SUPPORT_CLASSES:
                     assert variant == 'optimized', 'Build-only class bundled'

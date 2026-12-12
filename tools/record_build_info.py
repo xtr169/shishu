@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Render public, deterministic per-APK information from verified package evidence. No writer."""
-from build_origin import CERT, sha256
-from check_android_sdk import configured_jar
+from build_origin import CERT
 
 
 def build_info(proof, archive_name):
@@ -13,7 +12,7 @@ def build_info(proof, archive_name):
         'agpOutputFile': proof['outputFile'], 'outputMetadataSha256': proof['outputMetadataSha256'],
         'apkSha256': {archive_name: proof['outputApkSha256']}, 'certificateSha256': CERT,
         'debuggable': proof['variant'] == 'debug', 'codeShrinking': False, 'resourceShrinking': False,
-        'gradle': '8.10.2', 'agp': '8.7.3', 'javaBuild': '17', 'sdkJarSha256': sha256(configured_jar()),
+        'gradle': '8.10.2', 'agp': '8.7.3', 'javaBuild': '17', 'sdkJarSha256': proof['sdkJarSha256'],
         'buildToolsStatus': 'SDK34 public platform; project ARM compatible tools, not a complete official ARM SDK',
         'deviceValidation': 'Not performed: no ART cold start, device upgrade or real image recognition',
     }

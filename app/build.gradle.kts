@@ -69,6 +69,7 @@ android {
 
 val verifyProjectSigning = tasks.register("verifyProjectSigning") {
     doLast {
+        check(JavaVersion.current() == JavaVersion.VERSION_17) { "Pinned delivery toolchain requires JDK 17" }
         check(listOf("store.file", "store.password", "key.alias", "key.password", "store.type").none {
             providers.gradleProperty("android.injected.signing.$it").isPresent
         }) {

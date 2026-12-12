@@ -12,7 +12,7 @@ tools/package_debug.sh --existing --rehearsal local09
 tools/package_release.sh --existing --rehearsal local09
 ```
 
-`--existing` 不构建、不重新签名、不刷新过期标签。只有省略 `--rehearsal` 的正式入口才在 `dist/0.8.0/` 补入通过验证的缺件。归档主机保留原 197 件历史作比对，`build/` 和归档在同一文件系统以支持不覆盖的链接操作；冲突应保留现场。换了提交就重新 assemble 两个变体，不能只重写 build-info。
+`--existing` 不构建、不重新签名、不刷新过期标签。只有省略 `--rehearsal` 的正式入口才在 `dist/0.8.0/` 补入通过验证的缺件。归档主机保留原 197 件历史作比对；Linux 需要 `renameat2(RENAME_NOREPLACE)`，`build/` 和归档须在同一文件系统。冲突应保留现场。换了提交就重新 assemble 两个变体，不能只重写 build-info。
 
 ## 历史：第十一轮构建（仅对应当时提交）
 

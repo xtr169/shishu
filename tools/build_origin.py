@@ -85,12 +85,17 @@ def output_apk(directory, variant):
 
 
 def evidence(outputs, variant, identity):
+    from check_android_sdk import configured_jar
     apk, metadata = output_apk(outputs / 'apk' / variant, variant)
     expected = marker(variant, identity)
     with zipfile.ZipFile(apk) as archive:
         require(archive.namelist().count(MARKER) == 1, 'Missing or duplicate signed source marker')
         require(read_json(archive.read(MARKER)) == expected, 'Stale or mismatched signed source marker')
-    return apk, dict(expected, outputFile=apk.name, outputMetadataSha256=sha256(metadata), outputApkSha256=sha256(apk))
+        if variant == 'release':
+            revisions = re.findall(rb'^\s*revision: "([0-9a-f]{40})"\s*$', archive.read('META-INF/version-control-info.textproto'), re.M)
+            require(revisions == [identity['sourceCommit'].encode()], 'AGP Release VCS revision mismatch')
+    return apk, dict(expected, outputFile=apk.name, outputMetadataSha256=sha256(metadata),
+                     outputApkSha256=sha256(apk), sdkJarSha256=sha256(configured_jar()))
 
 
 def receipt_path(outputs, variant):
