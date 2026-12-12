@@ -15,6 +15,9 @@
 - `c478e4c` 再次全量双构建、双 Lint 与 JVM 成功；无参 `python3 tools/test_dual_release.py` 的 10 组全部通过（含预检后突然出现同名文件的无覆盖/回滚）。两个真实入口在私有沙盒验签/对齐、核对全部七件与校验行。独立 `:core:intakeVerification` 的 3 项通过；实际跑 06 桌面几何（3 种内置字体）和 08 热返回（28 冷/15 热、28 次 HTML GET、热回绑不多排版）通过。两变体各过 5 个架构及隔离环境的源码/载荷隐私检查。没有设备/真实模型或正式归档结果。
 - 补强私有签名文件丢失/被替换时的 `--existing` 阻断：使用仅在本地回执中的文件元信息摘要，不读取或复制私钥，实际证书仍由 Gradle 和 apksigner 核验；模拟缺失和替换只用沙盒空文件。metadata 版号须为整数。下一步在新提交复跑，不沿用上一提交的标签。
 
+- 收尾实测 `9753b1a`：在本机直调离线 Gradle 的 `:app:verifyProjectSigning` 注入合成路径，按预期拒绝。再次运行 `tools/build.sh --offline :core:test --rerun :app:testDebugUnitTest --rerun :app:testReleaseUnitTest --rerun :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease` 成功。JUnit XML 核对 384＋14 项与原 398 个名称完全一致，Release 镜像 14 项一致，零失败/错误/跳过。两份 Lint 各 0 错误/1 条原警告。`python3 tools/test_dual_release.py` 全部 **11 组通过**；另按原 `git ls-files` 算法独立核对源摘要，并以等长异字节文件实测无旁件补写。旧 197 件仍与基线相同。详见 `docs/iteration12/09-dual-release.md`。
+- 下一步归宿主：从最终文档提交再核两包、两份 Lint、独立环回/桌面与其余门禁，正式目录、tag、同一草稿七附件及一次公开仅由宿主操作。实施侧没有写正式 `dist/`、打 tag、推送或上传；没有设备/ART、覆盖升级或真实模型结论。
+
 ## 第十二轮 · 08 同页往返阅读
 
 - 基线 `46a6f5e`，留存两模块 XML 中原有 385 个类名＋用例名。实现读者域、版次和源前缀核对、受票据保护的读页与加载、有界图面预留及淘汰。离线 `:core:test --tests '*I12RenderStabilityTest' --tests '*I12LongReaderTest'` 通过（8＋11）。这是领域验证，不是屏幕证明；下一步把实测卡高、已排视口和同一张图的首呈接入共享阅读器。

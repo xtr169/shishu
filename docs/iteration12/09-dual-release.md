@@ -11,7 +11,7 @@
 5. 各自审计最终 DEX 的生命周期方法、Worker、Room 实现及建表 SQL、导出的 1–7 物理 schema、序列化器、Keystore/请求策略及测试夹具排除。合成旧库的逻辑迁移/重开另由核心 JVM 验证。检查最终 manifest 禁明文、禁备份及云/设备转移排除，逐文件核对内置 reader.js/css、KaTeX、字体和提示词与源码。源码架构和 APK 隐私检查不访问私人图库、学习库或真实服务。
 6. 两入口用同一版本锁，先核对**整组**已有目标（含另一变体与共享说明）；私有目录暂存并重算摘要，再用同文件系统的 `renameat2(RENAME_NOREPLACE)` 逐件补齐。相同文件不动，冲突不覆盖、不借改旁件掩盖。两份 build-info 各只列本包完整文件名及其摘要，另含同一源码提交/摘要、各自的 metadata 摘要和证书。历史 197 件按路径与字节作只读树摘要比对，并检查旧 APK 旁件、签名及原固定清单。
 
-回执同时固定实际 SDK 平台 JAR 的摘要；归档时再比对。私有回执还用 `stat` 的设备号、inode、大小及修改/状态时间摘要辨别签名前置任务核验过的**本地文件实例**；不读私钥、不散列签名文件内容，不进入 APK 或任何公开附件。即使复制了两个原产物，签名文件丢失或更换也拒绝归档。该检查不是签名认证的替代：仍须实际验 APK 的唯一公证书。Release 还须核对 AGP 自带的 VCS revision。除 SQL 外，两包检查 D8 的 `StudyDatabase_Impl.createOpenHelper` 传给 Room delegate 的版本实参，与导出 schema 7 比对；这不执行 Android 数据库。
+回执同时固定实际 SDK 平台 JAR 的摘要；归档时再比对。私有回执还用 `stat` 的设备号、inode、大小及修改/状态时间摘要辨别签名前置任务核验过的**本地文件实例**；不读私钥、不散列签名文件内容，不进入 APK 或任何公开附件。即使复制了两个原产物，签名文件丢失或更换也拒绝归档。该检查不能替代签名认证：仍须实际核验 APK 的唯一签名者及其证书指纹。Release 还须核对 AGP 自带的 VCS revision。除 SQL 外，两包检查 D8 的 `StudyDatabase_Impl.createOpenHelper` 传给 Room delegate 的版本实参，与导出 schema 7 比对；这不执行 Android 数据库。
 
 ## 离线复跑
 
@@ -24,6 +24,22 @@ python3 tools/test_dual_release.py
 ```
 
 无参套件只写 `build/`，两份真实签名输出用于沙盒正反序、重复归档和 `sha256sum -c`；未签名副本、调换、旧 HEAD/摘要、伪造 metadata/回执、路径和旁件冲突必须拒绝。错证负例只替换**已验证报告中的公开证书摘要**，不生成另一套密钥。手动排练在任一入口的 `--existing` 后加 `--rehearsal NAME`；NAME 是标识而非路径，没有环境变量可将正式输出改向沙盒或反向改向。正式宿主在最终提交上另行运行 `tools/package_debug.sh --existing`、`tools/package_release.sh --existing`。
+
+## 实施侧实测（非正式附件）
+
+在 ARM/proot 的干净实现提交 `9753b1a` 上运行以上双变体 Gradle 命令与无参套件。提交号指此次实测，不预填最终 tag 或公开附件哈希。
+
+| 门槛 | 实际结果 |
+|---|---|
+| JVM 与兼容性 | core 49 套/384 项，App Debug 5 套/14 项，原 398 个类名＋方法名逐一保留。Release 的 14 项逐名一致，单列不重复计数；均无失败、错误或跳过。包含合成旧库的重开、备份与逻辑迁移。 |
+| 两次 assemble、两份 Lint | 两份 AGP metadata 及签名原包均生成。`lint-results-debug.xml`、`lint-results-release.xml` 各 **0 错误、1 警告**，均为 `IntakeScreens.kt:67` 的 `MutableCollectionMutableState`；未停用规则。 |
+| APK | 两次 `apksigner verify --verbose --print-certs` 确认同一固定证书、单一签名者；两次 `zipalign -c 4` 通过。实包启动入口相同、调试位不同；同一 sourceCommit、按旧算法独立重算的源摘要相同，APK 摘要不同。每包 14 个启动方法签名、25 个启动负例、22 个资源/序列化/夹具负例均过；核对 14 份提示词、阅读资源和数据库版本。 |
+| 只读归档与负例 | `python3 tools/test_dual_release.py` **11 组通过**，两个真实 `--existing --rehearsal` 入口在私有沙盒使用；正反序均恰好七件，重复归档不换 inode 或时间戳，校验行可直接 `sha256sum -c`。另用等长、只差一字节的 APK 验证两个入口的整组预检均拒绝，未新增旁件。直调 Gradle 并注入合成签名路径在 `verifyProjectSigning` 被拒绝。两入口曾在干净提交上实际拒绝前一提交的已签原包。 |
+| 保全及隐私 | 原 197 文件与实施前只读树摘要相同；既有固定样本、旧 APK 签名/旁件一致。两包均跑五项架构守卫及隔离环境的源码/载荷隐私守卫，不读取开发用 API Key。 |
+
+独立于这 398 项，`c478e4c` 已运行 `-I docs/verification/intake.init.gradle :core:intakeVerification --rerun :core:longReaderFixture --rerun`，3 个合成环回全部通过。06 在本项临时浏览器目录实测公式几何、加载 3 种内置字体；08 的 `verify_render_stability.py` 实测 28 冷/15 热、28 次 HTML GET，热回绑没有新增建页/加载/排版。之后只变更构建/归档守卫和说明，未改这两项阅读业务。
+
+未连接设备、未做 ART 冷启动、覆盖升级、触控/IME、相机、真实识图或真实模型请求。本地核验不等于宿主最终验收或 GitHub 已发布；文档提交也会改变 HEAD，宿主必须在最终干净提交重新构建、验收、归档。
 
 ## 正式发布交接（宿主操作，尚非发布记录）
 
