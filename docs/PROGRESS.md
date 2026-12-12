@@ -1,5 +1,10 @@
 # 开发进度
 
+## 第十二轮 · 09 同源双安装包
+
+- 从约定的 `f894cb7941195625855332e20e89e58047568efc` 开始。旧归档只读盘点 197 个文件。配置 0.8.0/code11 的 Debug 与不裁剪、不混淆的 Release，均只绑定原项目身份；删除脚本的造钥及创建归档目录行为。为 AGP 增加运行依赖、签名前证书、签名内源码标记和 package 任务结束回执。
+- `bash -n tools/build.sh`、`python3 -m py_compile tools/build_origin.py` 通过；`python3 tools/build_origin.py source` 在未提交更改时按预期拒绝。本阶段未声称产包；下一步在干净提交验证两个变体，补齐只读归档及负例。
+
 ## 第十二轮 · 08 同页往返阅读
 
 - 基线 `46a6f5e`，留存两模块 XML 中原有 385 个类名＋用例名。实现读者域、版次和源前缀核对、受票据保护的读页与加载、有界图面预留及淘汰。离线 `:core:test --tests '*I12RenderStabilityTest' --tests '*I12LongReaderTest'` 通过（8＋11）。这是领域验证，不是屏幕证明；下一步把实测卡高、已排视口和同一张图的首呈接入共享阅读器。

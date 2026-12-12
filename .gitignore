@@ -20,6 +20,7 @@ credentials/
 **/build/
 /out/
 /dist/
+/work/
 /tools/cache/
 /tools/downloads/
 /.toolchain/
