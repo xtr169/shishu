@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Inspect manifest/resources/DEX, including narrowly validated R8 API stubs. Never installs."""
 import argparse
+import json
 from pathlib import Path
 import re
 import struct
 import subprocess
 import zipfile
 
-from build_origin import CODE, VERSION
+if __package__:
+    from .build_origin import CODE, ROOT, VERSION
+else:
+    from build_origin import CODE, ROOT, VERSION
 # These minSdk26 API outlines have no framework implementation, only a throwing <clinit>.
 R8_STUBS = {
     b'Landroid/app/AppComponentFactory;': (0x1001, b'Ljava/lang/Object;', []),
@@ -143,9 +147,10 @@ def verify_hierarchy_assets(names, classes):
     assert not any(c.startswith(forbidden) for c in classes), 'Synthetic test or mock service packaged'
 
 
-def inspect(path, variant, mapping):
+def verify_manifest(path, variant):
     badging = subprocess.check_output(['aapt2', 'dump', 'badging', str(path)], text=True)
-    assert "name='cn.shishu.study'" in badging
+    assert badging.startswith("package: name='cn.shishu.study' ") and "compileSdkVersion='34'" in badging.splitlines()[0]
+    assert "launchable-activity: name='cn.shishu.study.MainActivity'" in badging, 'Wrong launcher activity'
     assert f"versionCode='{CODE}'" in badging and f"versionName='{VERSION}'" in badging
     assert "sdkVersion:'26'" in badging and "targetSdkVersion:'34'" in badging
     assert ('application-debuggable' in badging) == (variant == 'debug'), 'Wrong debuggable flag'
@@ -154,24 +159,83 @@ def inspect(path, variant, mapping):
     manifest = subprocess.check_output(['aapt2', 'dump', 'xmltree', str(path), '--file', 'AndroidManifest.xml'], text=True)
     assert 'SystemForegroundService' in manifest and 'foregroundServiceType' in manifest
     assert 'CancelTaskReceiver' in manifest
+    assert 'cn.shishu.study.StudyApplication' in manifest and 'cn.shishu.study.files' in manifest
+    for attribute in ('allowBackup', 'fullBackupContent', 'usesCleartextTraffic'):
+        assert re.search(rf':{attribute}\([^)]*\)=false\b', manifest), 'Unsafe application flag: ' + attribute
+    resources = subprocess.check_output(['aapt2', 'dump', 'resources', path], text=True)
+    def xml_resource(name, binding):
+        entry = re.search(rf'resource (0x[0-9a-f]+) xml/{name}\n\s*\(\) \(file\) (res/\S+\.xml) type=XML', resources)
+        assert entry and re.search(binding + entry[1] + r'\b', manifest), 'Unbound privacy resource: ' + name
+        return subprocess.check_output(['aapt2', 'dump', 'xmltree', path, '--file', entry[2]], text=True)
+    paths = xml_resource('file_paths', r'android.support.FILE_PROVIDER_PATHS[^\n]*\n[^\n]*:resource\([^)]*\)=@')
+    assert re.findall(r'E: (\S+)', paths) == ['paths', 'files-path'] and 'A: path="capture/"' in paths
+    rules = xml_resource('data_extraction_rules', r':dataExtractionRules\([^)]*\)=@')
+    sections = re.split(r'E: (cloud-backup|device-transfer)\b', rules)
+    assert sections[1::2] == ['cloud-backup', 'device-transfer']
+    for section in sections[2::2]:
+        assert re.findall(r'E: (\S+)', section) == ['exclude'] * 5
+        assert set(re.findall(r'A: domain="([^"]+)"', section)) == {'root', 'file', 'database', 'sharedpref', 'external'}
+        assert section.count('A: path="."') == 5, 'Incomplete backup exclusions'
     if variant == 'optimized':
         assert re.search(r'E: profileable[^\n]*\n\s+A: (?:android:|http://schemas.android.com/apk/res/android:)shell\([^)]*\)=(?:true|(?:\(type 0x12\))?0xffffffff)\b', manifest), 'Missing profileable shell flag'
+
+def verify_reader_and_prompts(apk, names):
+    for folder, prefix in [('app/src/main/assets/math', 'assets/math/'), ('core/src/main/resources/prompts', 'prompts/')]:
+        root = ROOT / folder
+        expected = {prefix + path.relative_to(root).as_posix(): path for path in root.rglob('*') if path.is_file()}
+        assert {name for name in names if name.startswith(prefix) and not name.endswith('/')} == expected.keys()
+        assert all(apk.read(name) == path.read_bytes() for name, path in expected.items()), 'Reader/font/prompt bytes differ'
+
+
+def verify_room_sql(dex):
+    folder = ROOT / 'app/schemas/cn.shishu.study.data.StudyDatabase'
+    databases = [json.loads((folder / f'{version}.json').read_bytes())['database'] for version in range(1, 8)]
+    current = databases[-1]
+    for version, database in enumerate(databases, 1):
+        assert database['version'] == version and database['entities'] == current['entities'] and database['views'] == current['views']
+        assert database['identityHash'] == current['identityHash'], 'Room physical schema no longer identical'
+    statements = list(current['setupQueries'])
+    for entity in current['entities']:
+        statements.extend(item['createSql'].replace('${TABLE_NAME}', entity['tableName']) for item in (entity, *entity['indices']))
+    assert all(sql.encode() + b'\0' in dex.data for sql in statements), 'Packaged Room SQL does not match exported schema'
+
+
+def test_descriptors():
+    forbidden = set()
+    for folder in ('app/src/test', 'core/src/test', 'docs/verification'):
+        for path in (ROOT / folder).rglob('*.kt'):
+            text = path.read_text()
+            package = re.search(r'^package ([\w.]+)', text, re.M)[1].replace('.', '/')
+            names = re.findall(r'^(?:(?:internal|private|data|abstract|sealed) )*(?:class|object|interface) (\w+)', text, re.M)
+            forbidden.update(('L' + package + '/' + name).encode() for name in (*names, path.stem + 'Kt'))
+    return forbidden
+
+
+def inspect(path, variant, mapping):
+    verify_manifest(path, variant)
     synthesized = synthesized_stubs(mapping) if variant == 'optimized' else set()
     classes = set()
     stubs = set()
     with zipfile.ZipFile(path) as apk:
         names = set(apk.namelist())
+        assert len(names) == len(apk.namelist()), 'Duplicate ZIP entry'
         for required in ['AndroidManifest.xml', 'classes.dex', 'assets/math/katex.min.js',
-                         'assets/math/katex.min.css', 'assets/math/LICENSE', 'prompts/base.md', 'prompts/auto_analysis.md', 'prompts/review.md', 'prompts/knowledge.md']:
+                         'assets/math/katex.min.css', 'assets/math/reader.js', 'assets/math/reader.css', 'assets/math/LICENSE',
+                         'prompts/base.md', 'prompts/auto_analysis.md', 'prompts/review.md', 'prompts/knowledge.md',
+                         'prompts/method_observations.md']:
             assert required in names, 'Missing packaged resource: ' + required
-        assert len([n for n in names if n.startswith('prompts/') and n.endswith('.md')]) == 13
+        assert len([n for n in names if n.startswith('prompts/') and n.endswith('.md')]) == 14
         assert any(n.startswith('assets/math/fonts/') and n.endswith('.woff2') for n in names)
-        assert not any(n.endswith(('.keystore', '.jks', '.db', '.log', 'android-all-14.jar')) for n in names)
+        assert not any(n.endswith(('.keystore', '.jks', '.p12', '.pem', '.key', '.db', '.log', 'schema1.json', 'android-all-14.jar')) or
+                       {'.toolchain', '.env', 'local.properties'} & set(n.split('/')) for n in names)
+        verify_reader_and_prompts(apk, names)
         for name in names:
             if not name.endswith('.dex'):
                 continue
             dex = Dex(apk.read(name))
             for descriptor, offset in dex.classes():
+                if descriptor == b'Lcn/shishu/study/data/StudyDatabase_Impl;' and variant != 'optimized':
+                    verify_room_sql(dex)
                 assert descriptor not in classes, 'Duplicate DEX definition'
                 if descriptor.startswith(FORBIDDEN) and descriptor not in SUPPORT_CLASSES:
                     assert variant == 'optimized', 'Build-only class bundled'
@@ -186,7 +250,15 @@ def inspect(path, variant, mapping):
         for descriptor in required_classes:
             assert descriptor in classes, 'Missing runtime/reflection/serialization class: ' + descriptor.decode()
         verify_hierarchy_assets(names, classes)
-    print(f'APK verified: cn.shishu.study {VERSION}/code{CODE}, {variant}, min26/target34, 13 prompts and offline math assets')
+        if variant != 'optimized':
+            tooling = {b'Landroidx/compose/ui/tooling/PreviewActivity;', b'Landroidx/compose/ui/tooling/ComposeViewAdapter;'}
+            assert tooling & classes == (tooling if variant == 'debug' else set()), 'Wrong debug-only tooling in final DEX'
+            assert {b'Lcn/shishu/study/data/KeyVault;', b'Lcn/shishu/study/AiController;', b'Lcn/shishu/core/TaskQueue;',
+                    b'Lcn/shishu/core/RequestPolicy;', b'Lcn/shishu/core/ProtocolAdapter;', b'Lcn/shishu/core/Backup;'} <= classes
+            forbidden = test_descriptors()
+            assert not any(owner[:-1].split(b'$')[0] in forbidden or owner.startswith((b'Lorg/junit/', b'Ljunit/framework/'))
+                           for owner in classes), 'Packaged test fixture'
+    print(f'APK verified: cn.shishu.study {VERSION}/code{CODE}, {variant}, min26/target34, 14 prompts and offline math assets')
     print('DEX definitions:', len(classes), '; Room, Worker and core serializers retained')
     print('Strictly verified R8 API stubs:', len(stubs), '; other SDK boot classes/test harnesses forbidden')
     print('APK bytes:', path.stat().st_size)
@@ -195,7 +267,7 @@ def inspect(path, variant, mapping):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', nargs='?', type=Path, default=Path(f'dist/{VERSION}/MathStudyApp-{VERSION}-debug.apk'))
-    parser.add_argument('--variant', choices=['debug', 'optimized'], default='debug')
+    parser.add_argument('--variant', choices=['debug', 'release', 'optimized'], default='debug')
     parser.add_argument('--mapping', type=Path, default=Path('app/build/outputs/mapping/optimized/mapping.txt'))
     args = parser.parse_args()
     inspect(args.apk, args.variant, args.mapping)

@@ -8,6 +8,8 @@
 
 - `2e029d6` 的离线构建产出真实双 APK 和各自回执。两次 `apksigner verify --verbose --print-certs` 均为唯一原证书，两次 `zipalign -c 4` 通过。整组命令因 `:app:lintDebug` 失败：`MethodUi.kt` 的 `ProduceStateDoesNotAssignValue`，另有 `IntakeScreens.kt` 的 `MutableCollectionMutableState` 警告。以已有 `backgroundValue` 代替该处 `produceState`，保留外层快照/条目身份切换、记忆关闭时的空结果、后台计算和排序，不抑制 Lint；待双变体复跑。
 
+- 新增双入口的整组预检、原字节暂存和不覆盖归档；独立正负套件只用 `build/` 沙盒。`bash -n` 和 Python 编译通过。对中间版本实际核 `inspect_apk.py` 时，发现 01–08 已有第 14 份方法观察提示词，且标准 Release 用短资源路径；现逐份核对原始资源字节，并沿 manifest 资源 ID 找编译后备份规则，不依赖 XML 文件名。两变体载荷检查通过。实际只读核对旧 197 件树摘要、固定样本、旧 APK 签名和校验文件通过。下一步在干净提交拒绝旧输出，再独立执行双 Lint、单测和沙盒负例；未归档、发布或做设备验收。
+
 ## 第十二轮 · 08 同页往返阅读
 
 - 基线 `46a6f5e`，留存两模块 XML 中原有 385 个类名＋用例名。实现读者域、版次和源前缀核对、受票据保护的读页与加载、有界图面预留及淘汰。离线 `:core:test --tests '*I12RenderStabilityTest' --tests '*I12LongReaderTest'` 通过（8＋11）。这是领域验证，不是屏幕证明；下一步把实测卡高、已排视口和同一张图的首呈接入共享阅读器。

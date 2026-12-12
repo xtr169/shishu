@@ -2,12 +2,12 @@
 
 面向中国高中数学学习的本地优先原生 Android 应用。中文 UI，Compose + Room，图片保存在本机；在线 AI 由用户配置提供商与密钥。
 
-当前版本 **0.7.0（versionCode 10）**，主交付是普通 debug APK。首页以拍题为主，题库、知识、复习、整理进度和设置放在可开合的左菜单。一次收录一份本地回执：从原始页可以直接找到刚存的子题，不必经过任务历史。
+当前源码版本 **0.8.0（versionCode 11）**，同一提交构建 Debug 与 Release。首页以拍题为主，题库、知识、复习、整理进度和设置在左菜单。一次收录一份本地回执：从原始页可以直接找到刚存的子题，不必经过任务历史。
 
 ## 使用
 
 1. **拍题：** 首页「拍题收录」→ 拍照并框出有效范围 →「使用此范围」→「完成收录」。相册与手输是同页的次要入口。返回保留有内容的草稿，只有明确完成才允许调度。没配模型、没网、没授权也能在本机保存和查看；不默认展开答案。
-2. **看结果（开发中的第 05 项）：** 已授权时完成收录，直接打开回执中的各题，或在题库按印刷题号搜索。不需要勾选或批准。发现错行才从原页或题内点「修订」：改原文、作者、题目归属或题号。未辨明的段落留在原页；旧的「保存已选」仅供手动整理未明范围。默认采用不等于数学正确或独立做对。
+2. **看结果：** 已授权时完成收录，直接打开回执中的各题，或在题库按印刷题号搜索。不需要勾选或批准。发现错行才从原页或题内点「修订」：改原文、作者、题目归属或题号。未辨明的段落留在原页；旧的「保存已选」仅供手动整理未明范围。默认采用不等于数学正确或独立做对。
 3. **看知识：** 已授权的收录用同一份整理响应建立或复用知识关联，不需要再启动一次 AI。点资料的节点可看关联资料。遇到移动、合并、归档等目录建议，可单独看影响再决定；拒绝或稍后再看不会撤销已存正文。仍可人工新建或编辑目录。
 4. **模型是可选的：** 左菜单 →「设置」，填写自己的 HTTPS 提供商、协议、模型 ID、Key、思考强度并明确开启自动整理。已有任务覆盖按真实配置发送；`max` 不静默降档。Key 由 Android Keystore 保护，不进备份。后来开启授权不会扫描旧笔记补传。
 5. **记笔记和复习：** 错题、笔记、收藏可区分检索；课堂例题不会自动成为薄弱点。复习按当前时间预算选题。辅导、折叠的答案、人工修订、学习记录和带来源的记忆保留；浏览、转录、目录调整都不是独立做对或真实方法尝试。
@@ -29,11 +29,16 @@ WorkManager 唯一任务、网络约束、单并发、阶段检查点，超过30
 
 ## 下载
 
-APK 挂在 [Releases](https://github.com/xtr169/shishu/releases) 页面，按迭代打 tag。手机点开对应版本，下载 `MathStudyApp-<版本>-debug.apk` 即可安装。
+**正式公开后**，到 [xtr169/shishu → Releases](https://github.com/xtr169/shishu/releases) → `v0.8.0` → Assets。同一版有两个包，只需选一个：
+
+- **日常学习：** `MathStudyApp-0.8.0-release.apk`，不可调试，没有 Debug 专用 Compose 工具，不是历史 optimized 候选。
+- **开发诊断：** `MathStudyApp-0.8.0-debug.apk`，可调试，学习功能和数据格式相同。
+
+下载所选包同名的 `.sha256`；两份来源记录分别为 `build-info-release.json`、`build-info.json`。更新前先导出不含 Key 的备份，按[安装说明](docs/INSTALL.md)核对 SHA-256 和本地证书。缺附件的页面不算双包交付。
 
 | 版本 | 说明 |
 |---|---|
-| [v0.7.0](https://github.com/xtr169/shishu/releases/tag/v0.7.0) | **推荐安装**，最新正式交付，学习流程重构 |
+| [v0.7.0](https://github.com/xtr169/shishu/releases/tag/v0.7.0) | 历史正式版，学习流程重构 |
 | [v0.6.1](https://github.com/xtr169/shishu/releases/tag/v0.6.1) | 笔记显示真实模型 ID |
 | [v0.6.0](https://github.com/xtr169/shishu/releases/tag/v0.6.0) | AI 知识层级 |
 | [v0.5.0](https://github.com/xtr169/shishu/releases/tag/v0.5.0) | 方法掌握程度曲线 |
@@ -46,20 +51,20 @@ APK 挂在 [Releases](https://github.com/xtr169/shishu/releases) 页面，按迭
 
 标了 Pre-release 的两个不要默认下载：[v0.6.0-opt-cand1](https://github.com/xtr169/shishu/releases/tag/v0.6.0-opt-cand1) 是优化包候选，历史 optimized 包有过启动即崩、根因未定位的问题；[v0.8.0-wip](https://github.com/xtr169/shishu/releases/tag/v0.8.0-wip) 只有源码，没有安装包。
 
-每个 release 都附同包 `.sha256`、`INSTALL.md` 和签名记录。安装一律**覆盖更新，不卸载、不清数据**；包名 `cn.shishu.study`，Android 8.0 / API 26 起。
+包名 `cn.shishu.study`，Android 8.0 / API 26 起。证书不符或系统拒绝更新就停止；**不卸载、不清数据、不强制降级**。
 
 ## 构建与交付
 
 标准环境：JDK17、Android SDK platform34 / build-tools34.0.0。此 ARM/proot 宿主使用项目局部兼容工具链，详见 [构建说明](docs/BUILD.md)。
 
 ```bash
-tools/build.sh :core:test --rerun :app:assembleDebug :app:lintDebug
+tools/build.sh --offline :core:test --rerun :app:testDebugUnitTest --rerun :app:testReleaseUnitTest --rerun :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
+python3 tools/test_dual_release.py
 tools/package_debug.sh --existing
+tools/package_release.sh --existing
 ```
 
-普通版：`dist/0.7.0/MathStudyApp-0.7.0-debug.apk`。同目录有完整 SHA256、公签名校验、构建来源和安装说明。见[第十一轮实测交付记录](docs/ITERATION_11_REPORT.md)及[覆盖安装说明](docs/INSTALL.md)。旧 optimized 的设备启动问题不作为此普通包已实机解决的依据。
-
-Android 8.0/API26 起，包名仍为 `cn.shishu.study`，使用原 debug 签名。应直接覆盖更新，**不卸载、不清库**；自行安装前建议导出备份。如果签名不符，保留现有应用并核查原因。未做R8包设备冒烟；[性能验证方法](docs/PERFORMANCE.md)包含合成大库、Perfetto与gfxinfo步骤。
+正式宿主归档目录为 `dist/0.8.0/`，共七件；无原项目签名身份不能发包。见[双变体来源、复跑与发布门槛](docs/iteration12/09-dual-release.md)。未做设备冷启动或覆盖升级，不据此宣称旧 optimized 闪退已解决。
 
 本项目不自动安装。APK 不推进 Git 历史，而是作为 Release 资产发布。SDK、缓存、密钥和私有资料不入 Git。第一版31项历史测试只证明当时手动整理/单题记忆等核心行为，不能证明第二轮自动化或视觉体验，历史记录在 [第一版报告](docs/TEST_REPORT.md)。
 

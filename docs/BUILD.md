@@ -1,8 +1,20 @@
 # 构建记录
 
-当前目标 0.7.0/code10，默认 debug。旧 optimized 启动崩溃的设备根因仍未确认。沿用官方 SDK34 库及保守 R8 配置（仅供另行构建小包）。本轮优先普通包；可选命令的存在不表示已交付小包。实际交付见 `ITERATION_11_REPORT.md`，不把静态检查当作设备启动验证。
+当前目标 0.8.0/code11：同一干净提交、原项目本地签名、两个真实 AGP 变体。Release 不可调试，不做代码混淆、压缩或资源裁剪；与历史 optimized 不同。本机不应因缺少签名而生成替代身份。旧 optimized 设备闪退根因仍未证实。
 
-## 第十一轮构建
+## 第十二轮 · 双包与复跑
+
+JDK17、Gradle 8.10.2、AGP 8.7.3、Python 3.11+；此宿主的依赖已缓存。完整命令和七附件发布流程见[第 09 项](iteration12/09-dual-release.md)。两个 APK 都构建完成，再运行无参 `python3 tools/test_dual_release.py`。只做私有排练可运行：
+
+```sh
+tools/build.sh --offline :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
+tools/package_debug.sh --existing --rehearsal local09
+tools/package_release.sh --existing --rehearsal local09
+```
+
+`--existing` 不构建、不重新签名、不刷新过期标签。只有省略 `--rehearsal` 的正式入口才在 `dist/0.8.0/` 补入通过验证的缺件。归档主机保留原 197 件历史作比对，`build/` 和归档在同一文件系统以支持不覆盖的链接操作；冲突应保留现场。换了提交就重新 assemble 两个变体，不能只重写 build-info。
+
+## 历史：第十一轮构建（仅对应当时提交）
 
 从干净的已提交业务/构建源码、使用项目原签名和 JDK17 执行以下命令。此宿主依赖已缓存，可给 `tools/build.sh` 加 `--offline`；脚本先检查 SDK34 的公开 Java/Android 库模型。
 
@@ -17,7 +29,7 @@ tools/package_optimized.sh --existing
 本轮版本化输出只在 `dist/0.7.0/`。普通包来源在 `build-info.json`；小包另存 `build-info-optimized.json`，检查 DEX 内的 mapping ID 后归档匹配的 mapping/configuration/usage/seeds/resources。打包器拒绝用不同字节覆盖已有同版 APK。历史章节中的命令是相应 Git 版本的记录，不是重打旧产物的指令。
 
 ## 标准 SDK 环境
-JDK 17，Android SDK platform 34 与 build-tools 34.0.0。设置 `ANDROID_HOME` 或未跟踪的 `local.properties` 后运行 `tools/build.sh :core:test :app:assembleDebug`。脚本使用 Bash；打包检查还需 Python3，并将 SDK 的 `build-tools/34.0.0` 加入 PATH，以提供 aapt2/apksigner/zipalign（本次 ARM 宿主直接使用已安装的原生命令）。Windows 可在适合本机 SDK 的 Bash 环境使用脚本，或先用 keytool 在 `.toolchain/debug.keystore` 创建 alias=androiddebugkey、密码=android 的开发签名，再执行 `gradlew.bat :core:test :app:assembleDebug`。
+JDK 17、Android SDK platform 34 与 build-tools 34.0.0。配置未跟踪的 `local.properties` 或 `ANDROID_HOME`；Bash、Python 3.11+ 和 PATH 中的 aapt2/apksigner/zipalign 用于验收。ARM 宿主直接使用原生命令。脚本和直调 Gradle 都只认本项目预设身份，CI 或新机器没有它时应明确阻断正式发包，不造钥、不寻找或索取替代签名。
 
 Gradle 8.10.2 / AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.06.00 / Room 2.6.1。Gradle workers ≤2，heap 1536 MB。下载、签名私钥、APK 与日志均不入 Git。
 
@@ -34,15 +46,14 @@ Gradle 8.10.2 / AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.06.00 / Room 2.6.1�
 
 ```bash
 python3 tools/bootstrap_arm.py
-tools/build.sh :core:test :app:assembleDebug :app:lintDebug
-tools/package_debug.sh --existing
+tools/build.sh --offline :core:test :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
 ```
 
 bootstrap 仅写本项目 `.toolchain/` 与 `local.properties`，校验每个下载的固定摘要，最多有限重试，不安装模拟器、不修改其他项目。首次下载约数百MB，缓存/转换约数GB；不下载大型模拟器。网络失败必须明确报错，不用旧Java桩掩盖缺失API。
 
 已修复的问题：仓库过滤遗漏 Google 测试平台依赖；AGP 自动查询缺失 platform-tools 导致网络停顿；android-all 缺少 Java 基础类桩导致 Kotlin FIR 错误；SDK29 不含 core-for-system-modules 时改用 Android Java8 字节码目标。详见 PROGRESS 与未跟踪日志 `.orchestration/`。
 
-`tools/build.sh` 默认只在 aarch64 上启用镜像与原生 aapt2 override；其他标准 SDK 主机通过 wrapper 构建。若手动运行 `./gradlew`，需先使用 build.sh 生成项目私有 debug keystore，或按本机惯例提供同一路径的 debug 签名。没有发布签名、自动安装或远程推送。
+`tools/build.sh` 只在 aarch64 上启用镜像与原生 aapt2 override；其他标准 SDK 主机通过 wrapper 构建。直调 Gradle 打包同样先检查预设身份；缺失或公钥证书指纹不符即失败。脚本不安装应用，不推送。
 
 
 ## 第二轮版本与检查

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Negative checks against copies of final APK method definitions; never edits the APK."""
-import copy
 from pathlib import Path
 import sys
 
@@ -16,7 +15,8 @@ for original in ['cn.shishu.study.StudyViewModel', 'cn.shishu.study.data.StudyDa
     entry = b'onCreate' if original == 'cn.shishu.study.MainActivity' else b'<init>'
     ctor = next(m for m in classes[owner] if m[0] == entry)
     for mutation in ['missing-class', 'missing-method', 'private', 'abstract', 'no-code']:
-        altered = copy.deepcopy(classes)
+        altered = classes.copy()
+        altered[owner] = classes[owner].copy()
         flags, code = altered[owner][ctor]
         if mutation == 'missing-class':
             del altered[owner]

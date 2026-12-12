@@ -69,9 +69,15 @@ android {
 
 val verifyProjectSigning = tasks.register("verifyProjectSigning") {
     doLast {
+        check(listOf("store.file", "store.password", "key.alias", "key.password", "store.type").none {
+            providers.gradleProperty("android.injected.signing.$it").isPresent
+        }) {
+            "External signing overrides are not allowed"
+        }
         val config = android.signingConfigs.getByName("projectLocal")
         val store = config.storeFile!!
-        check(store.isFile && !Files.isSymbolicLink(store.toPath()) && !Files.isSymbolicLink(store.parentFile.toPath())) {
+        check(store == rootProject.file(".toolchain/debug.keystore") && store.isFile &&
+            !Files.isSymbolicLink(store.toPath()) && !Files.isSymbolicLink(store.parentFile.toPath())) {
             "Missing project signing identity; no fallback is permitted"
         }
         val fingerprint = runCatching {

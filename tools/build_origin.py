@@ -59,9 +59,17 @@ def marker(variant, identity):
     return dict(identity, variant=variant, applicationId=APP_ID, versionCode=CODE, versionName=VERSION)
 
 
+def read_json(data):
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs), 'Duplicate JSON field')
+        return obj
+    return json.loads(data, object_pairs_hook=unique)
+
+
 def output_apk(directory, variant):
     metadata = checked_path(directory / 'output-metadata.json')
-    doc = json.loads(metadata.read_bytes())
+    doc = read_json(metadata.read_bytes())
     require(doc['version'] == 3 and doc['artifactType'] == {'type': 'APK', 'kind': 'Directory'} and
             doc['elementType'] == 'File' and doc['minSdkVersionForDexing'] == 26, 'Not AGP APK metadata')
     require(doc['variantName'] == variant and doc['applicationId'] == APP_ID, 'Metadata variant/package mismatch')
@@ -81,7 +89,7 @@ def evidence(outputs, variant, identity):
     expected = marker(variant, identity)
     with zipfile.ZipFile(apk) as archive:
         require(archive.namelist().count(MARKER) == 1, 'Missing or duplicate signed source marker')
-        require(json.loads(archive.read(MARKER)) == expected, 'Stale or mismatched signed source marker')
+        require(read_json(archive.read(MARKER)) == expected, 'Stale or mismatched signed source marker')
     return apk, dict(expected, outputFile=apk.name, outputMetadataSha256=sha256(metadata), outputApkSha256=sha256(apk))
 
 
