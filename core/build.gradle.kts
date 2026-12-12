@@ -45,6 +45,15 @@ tasks.register<JavaExec>("longReaderFixture") {
     maxHeapSize = "256m"
 }
 
+tasks.register("renderStabilityClasspath") {
+    description = "Prepare the offline synthetic viewport probe (no Android package)"
+    dependsOn(tasks.testClasses)
+    val classpath = sourceSets.test.get().runtimeClasspath
+    val output = layout.buildDirectory.file("tmp/render-stability-classpath.txt")
+    inputs.files(classpath); outputs.file(output)
+    doLast { output.get().asFile.writeText(classpath.asPath) }
+}
+
 tasks.register<Jar>("startupProbeJar") {
     description = "Package only synthetic startup probe classes for controlled R8/JVM regression"
     dependsOn(tasks.testClasses)
