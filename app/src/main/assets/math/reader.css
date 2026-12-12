@@ -6,7 +6,8 @@ body { font: 16px/1.65 sans-serif; -webkit-text-size-adjust: none; }
 .track, .sheet, .math { display: inline-block; white-space: nowrap; }
 .track { max-width: 100%; vertical-align: middle; line-height: normal; }
 .sheet, .math { vertical-align: top; width: max-content; }
-.formula.wide .track { display: block; overflow-x: auto; overscroll-behavior-x: contain; }
+.formula.wide .track { display: block; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+.formula[data-state="measuring"] .track { max-height: 12em; overflow: hidden; visibility: hidden; }
 .katex { font-size: 1.12em; }
 .katex-display, .katex-display > .katex { margin: 0; text-align: left; }
 .notice { border-inline-start: .15em solid currentColor; padding-inline-start: .35em; }

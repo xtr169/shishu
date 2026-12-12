@@ -9,14 +9,27 @@ enum class FormulaProblem(val label: String) {
     OPEN("公式缺少闭符"), RECEIVING("公式接收中"), LENGTH("公式超过单式排版长度")
 }
 
-data class ReaderFormula(val start: Int, val end: Int, val fence: MathFence, val problem: FormulaProblem?)
+data class ReaderFormula(val start: Int, val end: Int, val fence: MathFence, val problem: FormulaProblem?) {
+    internal fun header(base: Int) = ((start - base) * MathFence.entries.size + fence.ordinal) * STATES + (problem?.ordinal ?: -1) + 1
 
-data class ReaderPage(val start: Int, val end: Int, internal val firstFormula: Int, internal val oversized: ReaderFormula?) {
-    val hasMath get() = firstFormula >= 0
+    companion object {
+        private val STATES = FormulaProblem.entries.size + 1
+        internal fun decode(base: Int, header: Int, end: Int): ReaderFormula {
+            val positionAndFence = header / STATES
+            return ReaderFormula(base + positionAndFence / MathFence.entries.size, end,
+                MathFence.entries[positionAndFence % MathFence.entries.size], FormulaProblem.entries.getOrNull(header % STATES - 1))
+        }
+    }
+}
+
+class ReaderPage internal constructor(val start: Int, val end: Int, internal val marks: IntArray) {
+    val hasMath get() = marks.isNotEmpty()
 }
 
 class LongReader private constructor(val text: String, val streaming: Boolean, val pages: List<ReaderPage>) {
-    val rawCount get() = ((text.length + OutputPolicy.PAGE_CHARS - 1) / OutputPolicy.PAGE_CHARS).coerceAtLeast(1)
+    val rawCount = ((text.length + OutputPolicy.PAGE_CHARS - 1) / OutputPolicy.PAGE_CHARS).coerceAtLeast(1).let { count ->
+        if (count > 1 && OutputPolicy.pageStart(text, count - 1) == text.length) count - 1 else count
+    }
     val hasMath = pages.any { it.hasMath }
 
     fun formattedAt(offset: Int): Int {
@@ -24,37 +37,32 @@ class LongReader private constructor(val text: String, val streaming: Boolean, v
         return if (found >= 0) found else -found - 2
     }
 
-    fun rawStart(index: Int): Int {
-        val start = index.coerceIn(0, rawCount - 1) * OutputPolicy.PAGE_CHARS
-        return if (start in 1 until text.length && text[start].isLowSurrogate() && text[start - 1].isHighSurrogate()) start + 1 else start
-    }
+    fun rawStart(index: Int) = OutputPolicy.pageStart(text, index.coerceIn(0, rawCount - 1))
 
     fun rawAt(offset: Int): Int {
         val index = (offset.coerceAtLeast(0) / OutputPolicy.PAGE_CHARS).coerceAtMost(rawCount - 1)
         return if (offset < rawStart(index)) (index - 1).coerceAtLeast(0) else index
     }
 
-    fun formulas(page: ReaderPage): List<ReaderFormula> = when {
-        !page.hasMath -> emptyList()
-        page.oversized != null -> listOf(page.oversized)
-        else -> buildList { scan(text, page.firstFormula, page.end, streaming, {}, ::add) }
+    fun formulas(page: ReaderPage) = List(page.marks.size / 2) { index ->
+        ReaderFormula.decode(page.start, page.marks[index * 2], page.marks[index * 2 + 1])
     }
 
     companion object {
         const val PAGE_TARGET = OutputPolicy.PAGE_CHARS
         const val MAX_FORMULAS = 32
         const val MAX_FORMULA_UNITS = 8192
+        private val NO_MATH = IntArray(0)
 
         fun index(text: String, streaming: Boolean = false, checkpoint: () -> Unit = {}): LongReader {
             val pages = mutableListOf<ReaderPage>()
             var start = 0
             var end = 0
-            var firstFormula = -1
-            var oversized: ReaderFormula? = null
+            val marks = IntArray(2 * MAX_FORMULAS)
             var count = 0
             fun finish() {
-                pages.add(ReaderPage(start, end, firstFormula, oversized))
-                start = end; firstFormula = -1; oversized = null; count = 0
+                pages.add(ReaderPage(start, end, if (count == 0) NO_MATH else marks.copyOf(count * 2)))
+                start = end; count = 0
             }
             fun plain(until: Int) {
                 while (end < until) {
@@ -70,24 +78,22 @@ class LongReader private constructor(val text: String, val streaming: Boolean, v
                     finish()
                 }
             }
-            scan(text, 0, text.length, streaming, checkpoint) { formula ->
+            scan(text, streaming, checkpoint) { formula ->
                 plain(formula.start)
                 if (start < end && (formula.end - start > PAGE_TARGET || count == MAX_FORMULAS)) finish()
-                if (firstFormula < 0) firstFormula = formula.start
+                marks[count * 2] = formula.header(start); marks[count * 2 + 1] = formula.end
                 count++; end = formula.end
-                if (end - start >= PAGE_TARGET) {
-                    if (end - start > MAX_FORMULA_UNITS) oversized = formula
-                    finish()
-                }
+                if (end - start >= PAGE_TARGET) finish()
             }
             plain(text.length)
             if (start < end || pages.isEmpty()) finish()
             return LongReader(text, streaming, pages)
         }
 
-        private fun scan(text: String, from: Int, until: Int, streaming: Boolean, checkpoint: () -> Unit, emit: (ReaderFormula) -> Unit) {
-            var cursor = from
-            var nextCheck = from
+        private fun scan(text: String, streaming: Boolean, checkpoint: () -> Unit, emit: (ReaderFormula) -> Unit) {
+            val until = text.length
+            var cursor = 0
+            var nextCheck = 0
             fun checkProgress() {
                 if (cursor >= nextCheck) { checkpoint(); nextCheck = cursor + MAX_FORMULA_UNITS }
             }
@@ -105,6 +111,8 @@ class LongReader private constructor(val text: String, val streaming: Boolean, v
                 val start = cursor
                 cursor += fence.left.length
                 var closed = false
+                var paragraph = -1
+                var braces = 0
                 while (cursor < until) {
                     checkProgress()
                     val char = text[cursor]
@@ -112,22 +120,26 @@ class LongReader private constructor(val text: String, val streaming: Boolean, v
                         val after = cursor + if (char == '\r' && second() == '\n') 2 else 1
                         var blank = after
                         while (blank < until && (text[blank] == ' ' || text[blank] == '\t')) blank++
-                        if (blank < text.length && (text[blank] == '\n' || text[blank] == '\r')) break
+                        if (paragraph < 0 && blank < until && (text[blank] == '\n' || text[blank] == '\r')) paragraph = cursor
                         cursor = after
                     } else if (text.startsWith(fence.right, cursor) && cursor + fence.right.length <= until &&
-                        !(fence == MathFence.DOLLAR && second() == '$')) {
+                        !(fence == MathFence.DOLLAR && paragraph >= 0 && second() == '$')) {
                         cursor += fence.right.length; closed = true; break
-                    } else if (char == '\\' && second() in "([" || char == '$' && fence == MathFence.DOLLAR && second() == '$') {
+                    } else if (char == '\\' && second() in "([" || char == '$' && braces == 0) {
                         break
-                    } else cursor = minOf(until, cursor + if (char == '\\') 2 else 1)
+                    } else {
+                        if (char == '{') braces++ else if (char == '}' && braces > 0) braces--
+                        cursor = minOf(until, cursor + if (char == '\\' && second() !in "\r\n") 2 else 1)
+                    }
                 }
+                val end = if (!closed && paragraph >= 0) paragraph else cursor
                 val problem = when {
-                    cursor - start > MAX_FORMULA_UNITS -> FormulaProblem.LENGTH
+                    end - start > MAX_FORMULA_UNITS -> FormulaProblem.LENGTH
                     closed -> null
                     streaming && cursor == text.length -> FormulaProblem.RECEIVING
                     else -> FormulaProblem.OPEN
                 }
-                emit(ReaderFormula(start, cursor, fence, problem))
+                emit(ReaderFormula(start, end, fence, problem))
             }
         }
     }

@@ -36,6 +36,15 @@ tasks.register<JavaExec>("performanceFixture") {
     systemProperty("java.awt.headless", "true")
 }
 
+tasks.register<JavaExec>("longReaderFixture") {
+    description = "Render synthetic pages with the production reader for the offline DOM probe"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("cn.shishu.core.LongReaderFixture")
+    args(layout.buildDirectory.dir("tmp/long-reader-fixture").get().asFile.absolutePath)
+    maxHeapSize = "256m"
+}
+
 tasks.register<Jar>("startupProbeJar") {
     description = "Package only synthetic startup probe classes for controlled R8/JVM regression"
     dependsOn(tasks.testClasses)

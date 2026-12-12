@@ -22,8 +22,12 @@ class ReaderGeneration {
 
 object ReaderHtml {
     const val BASE = "https://appassets.androidplatform.net/assets/math/"
+    private val static = setOf("katex.min.js", "katex.min.css", "reader.js", "reader.css")
     private val font = Regex("fonts/KaTeX_[A-Za-z0-9_-]+\\.woff2")
-    fun allowedAsset(path: String) = path in setOf("katex.min.js", "katex.min.css", "reader.js", "reader.css") || font.matches(path)
+    fun asset(method: String, url: String): String? {
+        if (method != "GET" || !url.startsWith(BASE)) return null
+        return url.substring(BASE.length).takeIf { it in static || font.matches(it) }
+    }
 
     fun layout(frame: ReaderFrame, edition: Long, ticket: Long, anchor: Int) =
         "window.readerLayout && window.readerLayout($edition,$ticket,${frame.widthPx},${frame.fontPx},$anchor)"

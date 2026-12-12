@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -52,6 +54,7 @@ internal val LocalReaderPlatform = staticCompositionLocalOf<ReaderPlatform> {
     var full by rememberSaveable { mutableStateOf(false) }
     var raw by rememberSaveable { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
+    var cardHeight by remember { mutableIntStateOf(0) }
     val position = ReaderPosition(offset, raw, full)
     val index = position.page(doc)
     val page = doc.pages[doc.formattedAt(offset)]
@@ -87,13 +90,15 @@ internal val LocalReaderPlatform = staticCompositionLocalOf<ReaderPlatform> {
     }
 
     if (full) {
-        Text("排版全文已打开", style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.fillMaxWidth().height(with(LocalDensity.current) { cardHeight.toDp() })) {
+            Text("排版全文已打开", style = MaterialTheme.typography.bodySmall)
+        }
         platform.Window(true, { move(position.close()) }) {
             Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 Controls(); HorizontalDivider(); Body(Modifier.weight(1f).fillMaxWidth())
             } }
         }
-    } else Column(Modifier.fillMaxWidth()) {
+    } else Column(Modifier.fillMaxWidth().onSizeChanged { cardHeight = it.height }) {
         if (!raw && page.hasMath) Text("排版预览", style = MaterialTheme.typography.labelLarge)
         Controls()
         Body(if (!raw && page.hasMath) Modifier.fillMaxWidth().height(148.dp) else Modifier.fillMaxWidth())

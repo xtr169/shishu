@@ -51,6 +51,10 @@ class I12LongReaderTest {
         assertEquals(MathFence.entries, groups.first().take(4).map { it.fence })
         assertTrue(groups.flatten().all { it.problem == null })
         assertEquals(text.length, doc.pages.sumOf { it.end - it.start })
+        val adjacent = LongReader.index("\u0024x\u0024\u0024y\u0024\u0024\u0024z\u0024\u0024")
+        val runs = adjacent.formulas(adjacent.pages.single())
+        assertEquals(listOf(MathFence.DOLLAR, MathFence.DOLLAR, MathFence.DOLLARS), runs.map { it.fence })
+        assertTrue(runs.all { it.problem == null })
     }
 
     @Test fun oversizedAndUnclosedFormulaLeaveTheirRawRangesAndFollowingMathReachable() {
@@ -82,5 +86,48 @@ class I12LongReaderTest {
         val final = LongReader.index(prefix + "a+".repeat(100) + "1\\]\n终态末行")
         assertEquals(0, atExpression.page(partial)); assertEquals(1, atExpression.page(final))
         assertNull(final.formulas(final.pages[1]).single().problem); assertEquals(prefix, partial.text)
+    }
+
+    @Test fun paragraphRecoveryDoesNotSplitAPairedMultilineFormulaOnBlankLines() {
+        val paired = "\\[\\begin{aligned}a&=1\\\\\r\n \r\nb&=2\\end{aligned}\\]"
+        val text = "首行\n$paired\n\\(缺闭符\r\n" + " ".repeat(2500) + "\r\n可达的正文\u0024z\u0024末行"
+        val doc = LongReader.index(text)
+        val runs = doc.pages.flatMap(doc::formulas)
+        assertEquals(listOf(null, FormulaProblem.OPEN, null), runs.map { it.problem })
+        assertEquals(listOf(paired, "\\(缺闭符", "\u0024z\u0024"), runs.map { text.substring(it.start, it.end) })
+        assertEquals(text, doc.pages.joinToString("") { text.substring(it.start, it.end) })
+        val continued = LongReader.index("\\(" + "x".repeat(2397) + "\\\r\n\r\n后段")
+        assertEquals("\r\n\r\n后段", continued.text.substring(continued.pages.last().start))
+    }
+
+    @Test fun rawJumpDoesNotDuplicateSplitLineEndingsOrOfferPhantomLastPage() {
+        val first = "中".repeat(2399) + "\r\n"
+        assertEquals(1, LongReader.index(first).rawCount)
+        val doc = LongReader.index(first + "末行")
+        assertEquals(first, OutputPolicy.page(doc.text, 0)); assertEquals("末行", OutputPolicy.page(doc.text, 1))
+        assertEquals(0, doc.rawAt(2400)); assertEquals(2401, ReaderPosition(raw = true).go(doc, 1).offset)
+    }
+
+    @Test fun fourMibFormulaGetsABoundedNoticeButEveryRawUnitIsStillAvailable() {
+        val text = "\\[" + "x".repeat(OutputPolicy.TEXT_BYTES - 4) + "\\]"
+        OutputPolicy.requireText(text)
+        val doc = LongReader.index(text)
+        assertEquals(FormulaProblem.LENGTH, doc.formulas(doc.pages.single()).single().problem)
+        assertTrue(ReaderHtml.document(frame(doc), 1, 0).length < 3000)
+        assertEquals(text, (0 until doc.rawCount).joinToString("") { OutputPolicy.page(text, it) })
+        assertFalse(OutputPolicy.validText(text + "1"))
+    }
+
+    @Test fun rendererOnlyResolvesExactBundledPathsAndEscapesEverySourceContext() {
+        val base = ReaderHtml.BASE
+        for (path in listOf("reader.js", "reader.css", "katex.min.js", "katex.min.css", "fonts/KaTeX_Main-Regular.woff2")) {
+            assertEquals(path, ReaderHtml.asset("GET", base + path)); assertNull(ReaderHtml.asset("POST", base + path))
+        }
+        for (url in listOf("file:///tmp/reader.js", "https://elsewhere.invalid/katex.min.js", base + "../reader.js", base + "reader.js?x", base + "fonts/%2fsecret.woff2")) {
+            assertNull(ReaderHtml.asset("GET", url))
+        }
+        val hostile = "</span><img src=x onerror=bad()>"
+        val html = ReaderHtml.document(frame(LongReader.index("$hostile\\($hostile\\)")), 1, 0)
+        assertFalse(html.contains(hostile)); assertEquals(2, html.split("&lt;img src=x onerror=bad()&gt;").size - 1)
     }
 }

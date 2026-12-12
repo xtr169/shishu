@@ -73,11 +73,14 @@ class LongReaderCardTest {
         }
         var painting: Pair<Boolean, ReaderPage>? = null
         var enterPage: ((String) -> Unit)? = null
+        var visibleOffset: ((Int) -> Unit)? = null
+        var receiving by mutableStateOf(true)
+        val task = StudyTask(kind = TaskKind.ANALYZE, responseId = message.id, status = TaskStatus.RUNNING)
         val platform = object : ReaderPlatform {
             @Composable override fun Window(full: Boolean, close: () -> Unit, content: @Composable () -> Unit) = content()
             @Composable override fun PageNumber(value: String, count: Int, change: (String) -> Unit) { SideEffect { enterPage = change } }
             @Composable override fun Formula(doc: LongReader, page: Int, full: Boolean, offset: Int, modifier: Modifier, onOffset: (Int) -> Unit) {
-                SideEffect { painting = full to doc.pages[page] }
+                SideEffect { painting = full to doc.pages[page]; visibleOffset = onOffset }
             }
         }
         val config = Configuration()
@@ -117,11 +120,16 @@ class LongReaderCardTest {
         try {
             composition.setContent {
                 CompositionLocalProvider(*locals) {
-                    before.messages.forEach { row -> key(row.id) { ChatMessageCard(row, null, true, resend) {} } }
+                    before.messages.forEach { row -> key(row.id) {
+                        val active = receiving && row.id == message.id
+                        ChatMessageCard(if (active) row.copy(text = row.text.take(2394)) else row, task.takeIf { active }, true, resend) {}
+                    } }
                 }
             }
             until { labeled("拾数 · 分析我的过程") != null }
             click("排版全文"); until { painting?.first == true }; assertEquals(0, painting!!.second.start)
+            visibleOffset!!.invoke(2390); receiving = false; until { painting!!.second.start == 2390 }
+            click("上一页"); until { painting!!.second.start == 0 }
             click("下一页"); until { painting!!.second.start == 2390 }; assertEquals(5595, painting!!.second.end)
             click("查看原文"); click("1 / 3 页")
             until { enterPage != null }; enterPage!!.invoke("3")

@@ -50,13 +50,12 @@ object OutputPolicy {
         }
         return i
     }
-    fun page(text: String, index: Int): String {
-        val start = (index.toLong() * PAGE_CHARS).coerceAtMost(text.length.toLong()).toInt()
-        var from = start; var to = (start + PAGE_CHARS).coerceAtMost(text.length)
-        if (from > 0 && from < text.length && text[from].isLowSurrogate() && text[from - 1].isHighSurrogate()) from++
-        if (to > 0 && to < text.length && text[to - 1].isHighSurrogate() && text[to].isLowSurrogate()) to++
-        return text.substring(from, to)
+    fun pageStart(text: String, index: Int): Int {
+        val cut = (index.toLong() * PAGE_CHARS).coerceIn(0, text.length.toLong()).toInt()
+        if (cut !in 1 until text.length) return cut
+        return if (text[cut].isLowSurrogate() && text[cut - 1].isHighSurrogate() || text[cut] == '\n' && text[cut - 1] == '\r') cut + 1 else cut
     }
+    fun page(text: String, index: Int): String = text.substring(pageStart(text, index), pageStart(text, index.coerceAtMost(Int.MAX_VALUE - 1) + 1))
 }
 
 /** Snapshots are emitted at a bounded rate; errors always flush the exact received prefix. */

@@ -38,7 +38,7 @@ private class ReaderView(context: Context, private val full: Boolean) : WebView(
     private val sample = Runnable {
         val issued = ticket
         evaluateJavascript("window.readerOffset && window.readerOffset($issued)") { value ->
-            if (gate.accepts(issued)) value.toIntOrNull()?.takeIf { it >= 0 }?.let { onOffset?.invoke(it) }
+            if (gate.accepts(issued)) value?.toIntOrNull()?.takeIf { it >= 0 }?.let { onOffset?.invoke(it) }
         }
     }
 
@@ -53,9 +53,8 @@ private class ReaderView(context: Context, private val full: Boolean) : WebView(
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                val url = request.url.toString()
-                val path = url.removePrefix(ReaderHtml.BASE)
-                if (request.method == "GET" && url.startsWith(ReaderHtml.BASE) && ReaderHtml.allowedAsset(path)) {
+                val path = ReaderHtml.asset(request.method, request.url.toString())
+                if (path != null) {
                     val mime = when { path.endsWith(".js") -> "text/javascript"; path.endsWith(".css") -> "text/css"; else -> "font/woff2" }
                     try { return WebResourceResponse(mime, null, context.assets.open("math/$path")) } catch (_: IOException) { }
                 }
