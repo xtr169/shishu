@@ -10,8 +10,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_ID = 'cn.shishu.study'
-VERSION = '0.8.0'
-CODE = 11
+VERSION = '0.8.1'
+CODE = 12
 VARIANTS = ('debug', 'release')
 CERT = 'd195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae'
 MARKER = 'assets/shishu-build.json'

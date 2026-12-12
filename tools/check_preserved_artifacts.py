@@ -29,8 +29,8 @@ def verify_delivery_history():
         if path.is_file():
             checksums[path] = sha256(path)
             digest.update(name.as_posix().encode() + b'\0' + bytes.fromhex(checksums[path]))
-    require(len(checksums) == 197 and digest.hexdigest() == '43daff3671d576df98139dfb317c596c5972a791e6d27509181068d07b37773f',
-            'Historical 197-file delivery set missing or changed; preserve it before archiving')
+    require(len(checksums) == 204 and digest.hexdigest() == '561d28946662c28a324374b9639d25532a35b7c7f115d0ff050859dd40849fee',
+            'Historical 204-file delivery set missing or changed; preserve it before archiving')
     for name, pinned in json.loads((ROOT / 'tools/compat/preserved-artifacts.json').read_bytes()).items():
         require(checksums.get(ROOT / name) == pinned, 'Pinned historical artifact changed')
     for path, checksum in checksums.items():
@@ -38,7 +38,7 @@ def verify_delivery_history():
             sidecar = root / '0.1.0/MathStudyApp-debug.apk.sha256' if path.parent == root else Path(str(path) + '.sha256')
             require(sidecar.read_text().split()[0] == checksum and certificate(path) == CERT,
                     'Historical APK checksum or signing identity changed')
-    print('PASS 197 historical file digests, pinned samples and historical APK signatures (read-only)')
+    print('PASS 204 historical file digests, pinned samples and historical APK signatures (read-only)')
 
 
 if __name__ == '__main__':
