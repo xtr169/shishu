@@ -147,10 +147,16 @@ internal class EditorGroup {
     var focused: EditorDraft? = null
     var resumeFocus = false; private set
     val ready get() = fields.values.all { it.ready }
+    val saved get() = fields.values.all { it.saved }
     fun field(id: String, label: String, initial: String, limit: Int) = fields.getOrPut(id) { EditorDraft(label, initial, limit) }
     fun forget(id: String) { fields.remove(id) }
     fun expand(field: EditorDraft) { if (focused?.canMove() != false && field.canMove()) { resumeFocus = focused === field; expanded = field } }
     fun collapse() { if (expanded?.canMove() != false) expanded = null }
+    fun allowSavedDeparture(): Boolean {
+        val pending = fields.values.firstOrNull { !it.saved } ?: return true
+        if (!pending.writing) expand(pending)
+        return false
+    }
 }
 
 internal open class EditorForm {
@@ -163,10 +169,11 @@ internal class EditorPage {
     var form by mutableStateOf<EditorForm?>(null)
 }
 
-internal class EditorPages {
+internal class EditorPages : AutoCloseable {
     private val pages = mutableMapOf<List<Address>, EditorPage>()
     fun at(path: List<Address>) = pages.getOrPut(path) { EditorPage() }
     fun retain(path: List<Address>) { pages.keys.removeAll { it.size > path.size || it != path.take(it.size) } }
+    override fun close() { pages.clear() }
 }
 
 internal val LocalEditorPage = staticCompositionLocalOf<EditorPage> { error("缺少页面编辑会话") }

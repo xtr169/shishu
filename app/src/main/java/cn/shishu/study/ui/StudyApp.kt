@@ -86,9 +86,17 @@ val LocalStudyOpen = staticCompositionLocalOf<(Place, String?) -> Unit> { { _, _
         }
     }
     val take: () -> Unit = { launchImport(true) }; val pick: () -> Unit = { launchImport(false) }
+    fun mayLeaveEditor(group: EditorGroup): Boolean {
+        if (listOf(Address(nav.root)) + nav.stack != path) return false
+        if (group.allowSavedDeparture()) return true
+        vm.notice.value = "草稿还未写入，请先处理编辑框的提示再返回。"; return false
+    }
     val back: () -> Unit = {
         when { imeVisible -> keyboard?.hide(); nav.drawer -> nav = nav.menu(false); nav.ticket != null -> Unit
-            nav.current.place == Place.CAPTURE -> vm.leaveCapture(requireNotNull(nav.current.id)) { nav = nav.endCapture(null,false) }
+            nav.current.place == Place.CAPTURE -> { val group = vm.editorPages.at(path).group
+                vm.leaveCapture(requireNotNull(nav.current.id), { mayLeaveEditor(group) }) { nav = nav.endCapture(null,false) } }
+            nav.current.place == Place.DIALOGUE -> { val group = vm.editorPages.at(path).group
+                if (group.saved) nav = nav.back() else vm.captureAction { if (mayLeaveEditor(group)) nav = nav.back() } }
             else -> nav = nav.back() }
     }
     BackHandler(nav.drawer || nav.stack.isNotEmpty() || nav.root != Place.HOME) { back() }

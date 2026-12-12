@@ -38,6 +38,7 @@ class I12MultilineEditorTest {
         assertEquals(TextRange.Zero, page.form!!.group.field("text", "修订", field.value.text, 100).value.selection)
         pages.retain(first); assertNotSame(other, pages.at(second).group.field("work", "过程", "", 100))
         assertSame(field, pages.at(first).group.expanded)
+        pages.close(); assertNotSame(page, pages.at(first)); assertNull(pages.at(first).group.expanded)
     }
 
     @Test fun composingAndInterruptedConnectionsDoNotPublishProvisionalCharacters() {
@@ -89,12 +90,15 @@ class I12MultilineEditorTest {
     }
 
     @Test fun conflictWaitsForQueuedWritesAndReloadRevokesTheirReceipts() {
-        val token = Any(); val field = EditorDraft("反馈", "原", 6000); val writes = mutableListOf<DraftWrite>(); field.attach(token)
+        val group = EditorGroup(); val token = Any(); val field = group.field("feedback", "反馈", "原", 6000)
+        val writes = mutableListOf<DraftWrite>(); field.attach(token)
         for (text in listOf("甲", "乙")) field.input(token, TextFieldValue(text), writes::add)
         field.failed(writes.first(), "外部原稿"); field.resolveExternal(false, writes::add)
-        assertTrue(field.writing); assertEquals("乙", field.value.text); assertEquals("外部原稿", field.conflict)
+        assertTrue(field.writing); assertFalse(group.allowSavedDeparture()); assertNull(group.expanded)
+        assertEquals("乙", field.value.text); assertEquals("外部原稿", field.conflict)
         field.input(token, TextFieldValue("尚未落库的丙"), writes::add); assertEquals(2, writes.size)
-        field.failed(writes.last(), "外部原稿"); field.resolveExternal(false, writes::add)
+        field.failed(writes.last(), "外部原稿"); assertFalse(group.allowSavedDeparture()); assertSame(field, group.expanded)
+        field.resolveExternal(false, writes::add); assertTrue(group.allowSavedDeparture())
         assertTrue(field.saved); assertEquals("外部原稿", field.value.text); assertFalse(field.pending(writes.last()))
         field.acknowledge(writes.last()); assertEquals("外部原稿", field.stored)
     }

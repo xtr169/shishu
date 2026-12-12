@@ -38,7 +38,7 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
     val busy = MutableStateFlow(false)
     val ai = application.ai
     val draft = MutableStateFlow<Item?>(null)
-    internal val editorPages = EditorPages()
+    internal val editorPages = EditorPages().also { addCloseable("multiline-editors", it) }
     private var captureEdit = 0L
     private val captureCommands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     init {
@@ -50,11 +50,6 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun captureAction(block: suspend () -> Unit) { check(captureCommands.trySend(block).isSuccess) }
-    override fun onCleared() {
-        editorPages.retain(emptyList())
-        captureCommands.close()
-        super.onCleared()
-    }
     fun openReview(itemId: String, taskId: String?, analysisId: String?, done: (String) -> Unit) = captureAction {
         repo.change { Dialogues.open(it, itemId, taskId, analysisId) }
         val d = repo.state.value.dialogues.last { (it.itemId == itemId || it.targets.any { t -> t.itemId == itemId }) &&
@@ -106,7 +101,8 @@ class StudyViewModel(app: Application) : AndroidViewModel(app) {
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { notice.value = e.message?.take(250) ?: "操作失败，请重试" }
     }
 
-    fun leaveCapture(id: String, done: () -> Unit) = captureAction {
+    fun leaveCapture(id: String, mayLeave: () -> Boolean = { true }, done: () -> Unit) = captureAction {
+        if (!mayLeave()) return@captureAction
         repo.change { Captures.leave(it,id) }; draft.value = null; done()
     }
     fun images(uris: List<Uri>, ticket: ImportTicket, failed: () -> Unit, done: (String) -> Unit) = captureAction {
