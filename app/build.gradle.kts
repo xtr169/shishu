@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import groovy.json.JsonOutput
 import java.nio.file.Files
 import java.security.KeyStore
@@ -134,14 +135,15 @@ androidComponents.onVariants { variant ->
         }
         tasks.matching { it.name == "package$title" }.configureEach {
             dependsOn(classpathGuard)
-            outputs.file(layout.buildDirectory.file("outputs/shishu/${variant.name}.json"))
-            doLast {
-                project.exec {
-                    workingDir(rootDir)
-                    commandLine("python3", "tools/build_origin.py", "receipt", variant.name)
-                }
-            }
         }
+        val receipt = tasks.register<Exec>("record${title}BuildReceipt") {
+            inputs.dir(variant.artifacts.get(SingleArtifact.APK))
+            inputs.property("sourceIdentity", sourceIdentity)
+            outputs.file(layout.buildDirectory.file("outputs/shishu/${variant.name}.json"))
+            workingDir(rootDir)
+            commandLine("python3", "tools/build_origin.py", "receipt", variant.name)
+        }
+        tasks.matching { it.name == "assemble$title" }.configureEach { dependsOn(receipt) }
     }
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }

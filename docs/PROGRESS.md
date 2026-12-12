@@ -4,6 +4,7 @@
 
 - 从约定的 `f894cb7941195625855332e20e89e58047568efc` 开始。旧归档只读盘点 197 个文件。配置 0.8.0/code11 的 Debug 与不裁剪、不混淆的 Release，均只绑定原项目身份；删除脚本的造钥及创建归档目录行为。为 AGP 增加运行依赖、签名前证书、签名内源码标记和 package 任务结束回执。
 - `bash -n tools/build.sh`、`python3 -m py_compile tools/build_origin.py` 通过；`python3 tools/build_origin.py source` 在未提交更改时按预期拒绝。本阶段未声称产包；下一步在干净提交验证两个变体，补齐只读归档及负例。
+- 首轮离线 `:app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease` 在 `:app:packageDebug` 失败：其 `doLast` 执行时 AGP 尚未落盘 `output-metadata.json`。证书与 Debug 运行依赖守卫已执行；未得到双包/Lint 结论。改为依赖 `SingleArtifact.APK` 的独立回执任务，由 `assemble` 消费；不自行生成 metadata，下一轮实跑。
 
 ## 第十二轮 · 08 同页往返阅读
 
