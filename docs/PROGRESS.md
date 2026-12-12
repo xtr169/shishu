@@ -2,6 +2,8 @@
 
 ## 第十三轮 · 0.8.1 原位连续阅读
 
+**交付口径：** 七件仅供本地归档。第十二轮记录中的七附件是当时计划，不是现行下载说明；0.8.0 线上也仅公开 Release APK。0.8.1 尚待宿主独立验收，届时只公开 `MathStudyApp-0.8.1-release.apk`，最终 SHA-256 与 versionCode 12 写入发布正文。
+
 - 从 `a0489cd` 的干净 main 开始。改版前只读调用 `verify_delivery_history()` 通过 197 件旧摘要、样本和签名；用 `source_identity`、两包内标记、`build-info`、旁件与 `apksigner` 逐一核实 0.8.0 七件，再按相对路径排序独立计算并固定 204 件集合。版本改为 0.8.1/code12；未写正式归档、未发布。下一步替换网页阅读及相关测试，尚无新版构建或机测结论。
 - 去掉网页双模式，改为原生正文、逐式离线矢量排盒和透明 Canvas 分块验墨。题目、回复、分析、回执、核对、修订、复习与知识等以共享区间进入外层列表。离线 `:core:compileKotlin`、`:app:compileDebugKotlin` 成功；`:core:test` 定向运行 `I12LongReaderTest`、`I12RenderStabilityTest`、`I13InlineReaderTest` 通过 11＋10＋8。`tools/check_{background,capture,dialogue,knowledge,mastery}_architecture.py` 五项通过。`:core:verifyInlineReader` 首轮两视口有中文和真实公式墨迹，宽式 2900/4349 像素、末行和下一条可达，高式 1715 像素，四种负控均拒绝；不等于 Android 实测。
 - Debug 卡片首轮 6 项中 2 项失败（换缓存后等待超时、字号变化仍读到旧环境）；重复验证及增加读层断言定位到外侧值已变但组合内仍读旧值，单加重组键未解决。改成由页面统一取当前环境并显式传递给生产区间。旧 06/08 探针转到新入口，替代断言与待授权机测见 [本轮记录](iteration13/inline-reader.md)。
@@ -10,6 +12,13 @@
 
 - `5e9dc36` 首次全量命令在 Lint 阶段中断，原 `build/i13-full.log` 无成功结尾，`build/i13-dual.log` 不完整；不把旧 XML（393＋17＋17）当整轮成功，也未确认中断原因。恢复后无在跑的构建，先核实原两包及来源回执，再独立运行 `python3 tools/test_dual_release.py`，11/11 通过（`build/i13-resume-dual1.log`）。后续重任务串行，原日志保留。
 - 新增合成三问组合回归，首次只出现两个有效公式占位：三角式、带希腊字母与分式的伸缩区间正常，带 `\Bigl` 的下标区间仍为原串。补齐定尺寸括号与命名定界符。Compose 核对实际占位矩形，缺失、过小或 Canvas 抛错时仅撤回该式的墨迹，缓存同步失效。`tools/build.sh --offline --max-workers=1` 定向跑三个核心阅读套件及 Debug `*CardTest`，31＋9 通过，零失败、错误、跳过（`build/i13-resume-trig1.log`、`build/i13-resume-trig2.log`）。APK 守卫也拒绝旧 `ReaderView`。下一步由干净提交串行复跑全套本地验收，未上机。
+
+### 续跑结果 · 代码提交 `c9aad8c`
+
+- 干净 main 串行执行 `tools/build.sh --offline --max-workers=1 --no-build-cache :core:test --rerun :app:testDebugUnitTest --rerun :app:testReleaseUnitTest --rerun :app:assembleDebug :app:assembleRelease`，成功生成两份 APK 和回执。XML 实核 50 套 394 项、两变体各 6 套 19 项，失败、错误、跳过均为 0，变体方法逐名一致（去重 413 项）。另起同选项 `:app:lintDebug :app:lintRelease` 成功，各 0 错误、1 条既有 `IntakeScreens.kt:67` 可变集合警告。见 `build/i13-resume-build1.log`、`build/i13-resume-lint1.log`。
+- 离线单 worker `-I docs/verification/intake.init.gradle :core:intakeVerification --rerun` 3/3；background、capture、dialogue、knowledge、mastery 五项架构及 `tools/check_privacy.py` 通过。指定独立 `SHISHU_VERIFY_WORK` 无参运行 `python3 tools/verify_inline_reader.py` 通过，包含实际生产排盒、离屏墨迹、Debug 组合与四种负控。见 `build/i13-resume-intake1.log`、`build/i13-resume-guards1.log`、`build/i13-resume-probe1.log`。
+- 手工核验脚本首次误将 `evidence` 的二元返回值与回执对象直接比较；按打包器接口解包后，两份回执均与 `c9aad8c` 和实际 AGP 字节一致，未改写回执。待所有 Gradle 进程完成，再跑 `python3 tools/test_dual_release.py` 11/11，含两入口沙盒演练、签名/来源、冲突与篡改负例及 204 件历史保护（`build/i13-resume-dual2.log`）。
+- 此后仅提交说明。宿主须从最终干净提交重新双构建、独立复核、归档并取新包摘要，不可复用本次回执。未写正式 `dist/`、未发布、未连接设备或访问真实模型；Android 首帧、字库、触摸和覆盖安装均待授权实测。
 
 ## 第十二轮 · 09 同源双安装包
 

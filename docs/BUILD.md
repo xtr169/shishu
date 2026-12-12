@@ -17,6 +17,8 @@ tools/package_debug.sh --existing --rehearsal i13local
 tools/package_release.sh --existing --rehearsal i13local
 ```
 
+按顺序等待每个命令正常结束。资源紧张时 Gradle 可加 `--max-workers=1`，并把双 Lint 与测试、assemble 分次执行。不要在构建、Lint 或视觉探针仍在运行时启动打包负例。仅有 XML 或 APK 而无整条命令成功结果，不能视为全部通过。
+
 `--existing` 不构建、不重新签名、不刷新过期标签。换了提交就重新 assemble 两个变体，不能只重写 build-info。原 197 件加上 0.8.0 七件共 204 件固定只读比对；Linux 需要 `renameat2(RENAME_NOREPLACE)`，`build/` 和归档须在同一文件系统。冲突应保留现场。
 
 只有宿主独立验收后才省略两条归档命令中的 `--rehearsal i13local`，在 `dist/0.8.1/` 补入已验证的本地七件：两个 APK、各自 SHA-256 旁件和构建信息、共用安装说明。`v0.8.1` 的标题为「拾数 0.8.1」，**仅公开 `MathStudyApp-0.8.1-release.apk`**，SHA-256 和 versionCode 12 写正文。0.8.0 也仅有 Release APK 公开。历史文档不作为本版发布操作指令。
