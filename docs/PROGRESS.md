@@ -12,6 +12,9 @@
 
 - 在干净 `94b8dda`，两个 `--existing --rehearsal` 入口实际拒绝了 `2e029d6` 的已签 APK，未创建目标。全量离线双 assemble、双 Lint、强制 JVM 成功；与实施前 XML 逐名比对原 384 core + 14 App 全在，Release 镜像 14 项一致，不重复计数。两份 Lint 各 0 错误/1 条 `MutableCollectionMutableState` 警告。两包内标记、Release 的 AGP VCS 与当前提交一致。无参沙盒套件首轮 9 组有 1 组失败：proot 模拟硬链接残留隐藏文件，暂存目录清理报 `ENOTEMPTY`。未把它计为成功，亦未清旧现场。独立最小试验实证 `renameat2(RENAME_NOREPLACE)` 保留冲突两端、成功时无残留，采用它并补中途竞写负例。下一步重建并完整复跑。
 
+- `c478e4c` 再次全量双构建、双 Lint 与 JVM 成功；无参 `python3 tools/test_dual_release.py` 的 10 组全部通过（含预检后突然出现同名文件的无覆盖/回滚）。两个真实入口在私有沙盒验签/对齐、核对全部七件与校验行。独立 `:core:intakeVerification` 的 3 项通过；实际跑 06 桌面几何（3 种内置字体）和 08 热返回（28 冷/15 热、28 次 HTML GET、热回绑不多排版）通过。两变体各过 5 个架构及隔离环境的源码/载荷隐私检查。没有设备/真实模型或正式归档结果。
+- 补强私有签名文件丢失/被替换时的 `--existing` 阻断：使用仅在本地回执中的文件元信息摘要，不读取或复制私钥，实际证书仍由 Gradle 和 apksigner 核验；模拟缺失和替换只用沙盒空文件。metadata 版号须为整数。下一步在新提交复跑，不沿用上一提交的标签。
+
 ## 第十二轮 · 08 同页往返阅读
 
 - 基线 `46a6f5e`，留存两模块 XML 中原有 385 个类名＋用例名。实现读者域、版次和源前缀核对、受票据保护的读页与加载、有界图面预留及淘汰。离线 `:core:test --tests '*I12RenderStabilityTest' --tests '*I12LongReaderTest'` 通过（8＋11）。这是领域验证，不是屏幕证明；下一步把实测卡高、已排视口和同一张图的首呈接入共享阅读器。

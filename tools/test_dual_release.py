@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import build_origin
 import dual_release as delivery
 from build_origin import (CERT, OUTPUTS, ROOT, VARIANTS, VERSION, evidence, json_bytes, output_apk,
                           read_json, receipt_path, sha256, source_identity)
@@ -51,6 +52,7 @@ class DualReleaseTest(unittest.TestCase):
             name = delivery.apk_name(variant)
             subprocess.run(['sha256sum', '-c', name + '.sha256'], cwd=directory, check=True)
             info = read_json((directory / delivery.info_name(variant)).read_bytes())
+            self.assertNotIn('localSignerWitness', info)
             self.assertEqual(info['apkSha256'], {name: sha256(directory / name)})
             self.assertEqual(info['sourceCommit'], self.identity['sourceCommit'])
             self.assertEqual(info['trackedBuildSourceSha256'], self.identity['trackedBuildSourceSha256'])
@@ -89,7 +91,7 @@ class DualReleaseTest(unittest.TestCase):
         original = metadata.read_bytes()
         for section, key, value in (('doc', 'variantName', 'debug'), ('doc', 'applicationId', 'other.app'),
                                     ('doc', 'elements', []), ('doc', 'elements', [{}, {}]),
-                                    ('entry', 'versionCode', 10), ('entry', 'versionName', '0.7.0'),
+                                    ('entry', 'versionCode', 10), ('entry', 'versionCode', 11.0), ('entry', 'versionName', '0.7.0'),
                                     ('entry', 'filters', ['split']), ('entry', 'outputFile', '../other.apk'),
                                     ('entry', 'outputFile', str(apk)), ('entry', 'outputFile', 'link.apk')):
             with self.subTest(field=key, value=value):
@@ -152,6 +154,16 @@ class DualReleaseTest(unittest.TestCase):
         self.assertIn('缺少预设的项目本地签名文件', result.stderr)
         self.assertFalse((self.work / '.toolchain').exists())
         self.assertFalse((self.work / 'dist').exists())
+
+    def test_existing_requires_unchanged_local_store_without_opening_it(self):
+        self.copy_output('release')
+        local = self.work / 'synthetic-location'
+        with patch.object(build_origin, 'SIGNING_STORE', local):
+            with self.assertRaisesRegex(ValueError, 'Missing preset local signing identity'):
+                self.check_existing()
+            local.touch()
+            with self.assertRaisesRegex(ValueError, 'receipt mismatch'):
+                self.check_existing()
 
     def test_conflicts_including_peer_never_backfill_sidecars(self):
         for index, name in enumerate((*self.members, 'unexpected.txt')):

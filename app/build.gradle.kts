@@ -144,6 +144,7 @@ androidComponents.onVariants { variant ->
             dependsOn(classpathGuard)
         }
         val receipt = tasks.register<Exec>("record${title}BuildReceipt") {
+            outputs.upToDateWhen { false }
             inputs.dir(variant.artifacts.get(SingleArtifact.APK))
             inputs.property("sourceIdentity", sourceIdentity)
             outputs.file(layout.buildDirectory.file("outputs/shishu/${variant.name}.json"))

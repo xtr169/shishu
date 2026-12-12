@@ -16,6 +16,7 @@ VARIANTS = ('debug', 'release')
 CERT = 'd195de18bc1483fa98a523269fc7ed56118ec5bda2ee2eba18466911c1b910ae'
 MARKER = 'assets/shishu-build.json'
 OUTPUTS = ROOT / 'app/build/outputs'
+SIGNING_STORE = ROOT / '.toolchain/debug.keystore'
 TRACKED = ('app', 'core', 'tools', 'gradle', 'gradlew', 'gradlew.bat', 'gradle.properties',
            'build.gradle.kts', 'settings.gradle.kts')
 
@@ -70,18 +71,28 @@ def read_json(data):
 def output_apk(directory, variant):
     metadata = checked_path(directory / 'output-metadata.json')
     doc = read_json(metadata.read_bytes())
-    require(doc['version'] == 3 and doc['artifactType'] == {'type': 'APK', 'kind': 'Directory'} and
-            doc['elementType'] == 'File' and doc['minSdkVersionForDexing'] == 26, 'Not AGP APK metadata')
+    require(type(doc['version']) is int and doc['version'] == 3 and doc['artifactType'] == {'type': 'APK', 'kind': 'Directory'} and
+            doc['elementType'] == 'File' and type(doc['minSdkVersionForDexing']) is int and doc['minSdkVersionForDexing'] == 26,
+            'Not AGP APK metadata')
     require(doc['variantName'] == variant and doc['applicationId'] == APP_ID, 'Metadata variant/package mismatch')
     require(isinstance(doc['elements'], list) and len(doc['elements']) == 1, 'Expected one AGP output')
     entry = doc['elements'][0]
     require(entry['type'] == 'SINGLE' and entry['filters'] == [] and entry['attributes'] == [] and
-            entry['versionName'] == VERSION and entry['versionCode'] == CODE, 'Metadata version/output mismatch')
+            entry['versionName'] == VERSION and type(entry['versionCode']) is int and entry['versionCode'] == CODE,
+            'Metadata version/output mismatch')
     name = entry['outputFile']
     require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9._-]*\.apk', name), 'Invalid APK basename')
     apk = checked_path(directory / name)
     require(apk.is_file(), 'Missing AGP APK')
     return apk, metadata
+
+
+def local_signer_witness():
+    store = checked_path(SIGNING_STORE)
+    require(store.is_file(), 'Missing preset local signing identity; archiving refused')
+    stat = store.stat()
+    fields = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    return hashlib.sha256(':'.join(map(str, fields)).encode('ascii')).hexdigest()
 
 
 def evidence(outputs, variant, identity):
@@ -95,7 +106,7 @@ def evidence(outputs, variant, identity):
             revisions = re.findall(rb'^\s*revision: "([0-9a-f]{40})"\s*$', archive.read('META-INF/version-control-info.textproto'), re.M)
             require(revisions == [identity['sourceCommit'].encode()], 'AGP Release VCS revision mismatch')
     return apk, dict(expected, outputFile=apk.name, outputMetadataSha256=sha256(metadata),
-                     outputApkSha256=sha256(apk), sdkJarSha256=sha256(configured_jar()))
+                     outputApkSha256=sha256(apk), sdkJarSha256=sha256(configured_jar()), localSignerWitness=local_signer_witness())
 
 
 def receipt_path(outputs, variant):

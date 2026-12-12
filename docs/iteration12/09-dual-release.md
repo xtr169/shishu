@@ -11,7 +11,7 @@
 5. 各自审计最终 DEX 的生命周期方法、Worker、Room 实现及建表 SQL、导出的 1–7 物理 schema、序列化器、Keystore/请求策略及测试夹具排除。合成旧库的逻辑迁移/重开另由核心 JVM 验证。检查最终 manifest 禁明文、禁备份及云/设备转移排除，逐文件核对内置 reader.js/css、KaTeX、字体和提示词与源码。源码架构和 APK 隐私检查不访问私人图库、学习库或真实服务。
 6. 两入口用同一版本锁，先核对**整组**已有目标（含另一变体与共享说明）；私有目录暂存并重算摘要，再用同文件系统的 `renameat2(RENAME_NOREPLACE)` 逐件补齐。相同文件不动，冲突不覆盖、不借改旁件掩盖。两份 build-info 各只列本包完整文件名及其摘要，另含同一源码提交/摘要、各自的 metadata 摘要和证书。历史 197 件按路径与字节作只读树摘要比对，并检查旧 APK 旁件、签名及原固定清单。
 
-回执同时固定实际 SDK 平台 JAR 的摘要；归档时再比对。Release 还须核对 AGP 自带的 VCS revision。除 SQL 外，两包检查 D8 的 `StudyDatabase_Impl.createOpenHelper` 传给 Room delegate 的版本实参，与导出 schema 7 比对；这不执行 Android 数据库。
+回执同时固定实际 SDK 平台 JAR 的摘要；归档时再比对。私有回执还用 `stat` 的设备号、inode、大小及修改/状态时间摘要辨别签名前置任务核验过的**本地文件实例**；不读私钥、不散列签名文件内容，不进入 APK 或任何公开附件。即使复制了两个原产物，签名文件丢失或更换也拒绝归档。该检查不是签名认证的替代：仍须实际验 APK 的唯一公证书。Release 还须核对 AGP 自带的 VCS revision。除 SQL 外，两包检查 D8 的 `StudyDatabase_Impl.createOpenHelper` 传给 Room delegate 的版本实参，与导出 schema 7 比对；这不执行 Android 数据库。
 
 ## 离线复跑
 
