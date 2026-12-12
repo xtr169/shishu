@@ -67,14 +67,21 @@ internal fun ReadingList.VariantPanel(vm: StudyViewModel, item: Item, ai: cn.shi
         OutlinedButton({ vm.ai.memory(item.id) }, enabled = !ai.running && s.preferences.memoryEnabled) { Text("根据本题事件提出 AI 记忆候选") }
         if (ai.itemId == item.id && ai.task == TaskKind.MEMORY) {
             Text(ai.status); if (ai.error.isNotBlank()) Text(ai.error, color = MaterialTheme.colorScheme.error)
-            ai.memory?.let { candidate ->
-                Text(candidate.text)
-                candidate.eventIds.forEach { id -> s.events.find { it.id == id }?.let { Text("依据：${it.kind.label()} · ${it.detail.take(150)}") } }
-                TextButton({ vm.action {
-                    vm.repo.change { TaskResults.acceptMemory(it, requireNotNull(ai.taskId)) }
-                } }) { Text("确认保存此判断") }
-                TextButton({ vm.ai.consumed(TaskKind.MEMORY, item.id) }) { Text("丢弃候选") }
-            }
+        }
+    }
+}
+
+internal fun ReadingList.MemoryCandidate(vm: StudyViewModel, item: Item, state: Snapshot, ai: cn.shishu.study.AiState) {
+    if (ai.itemId != item.id || ai.task != TaskKind.MEMORY) return
+    val candidate = ai.memory ?: return
+    card("candidate:${ai.taskId}", "AI 记忆候选") {
+        body(candidate.text, readerSource("candidate", item.id, ai.taskId))
+        candidate.eventIds.forEach { id -> state.events.find { it.id == id }?.let { event ->
+            body("依据：${event.kind.label()} · ${event.detail}", readerSource("candidate", item.id, ai.taskId, id))
+        } }
+        section {
+            TextButton({ vm.action { vm.repo.change { TaskResults.acceptMemory(it, requireNotNull(ai.taskId)) } } }) { Text("确认保存此判断") }
+            TextButton({ vm.ai.consumed(TaskKind.MEMORY, item.id) }) { Text("丢弃候选") }
         }
     }
 }

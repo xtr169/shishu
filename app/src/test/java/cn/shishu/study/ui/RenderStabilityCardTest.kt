@@ -36,7 +36,7 @@ class RenderStabilityCardTest {
         show(row); until { formulas == 1 && blocks.single().lease != null }
         val old = blocks.single(); val left = old.frame(); horizontal(100000f); val right = old.frame()
         assertFalse(left.pixels.contentEquals(right.pixels)); show(); old.lease!!.moved(0, 0)
-        platform.blocker = CompletableDeferred(); show(row); until { blocks.single().lease != null }
+        platform.blocker = CompletableDeferred(); show(row); assertNotNull(blocks.single().lease)
         assertArrayEquals(right.pixels, blocks.single().frame().pixels)
         scale = 1.5f; show(row); assertEquals(1.5f, blocks.first().environment.scale); assertEquals(0, formulas)
         scale = 1f; dark = true; show(row); assertEquals(0, formulas)

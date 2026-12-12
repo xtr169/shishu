@@ -92,12 +92,12 @@ internal class ReadingCard(private val id: String, private val expanded: Mutable
     if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall)
 }
 
-@Composable internal fun ReadingPage(modifier: Modifier = Modifier.fillMaxSize(),
+@Composable internal fun ReadingPage(modifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 16.dp), content: ReadingList.() -> Unit) {
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val state = rememberLazyListState()
     val context = readerContext()
-    LazyColumn(modifier, state = state, contentPadding = padding) {
+    LazyColumn(modifier.fillMaxWidth(), state = state, contentPadding = padding) {
         val list = ReadingList(expanded).apply(content)
         for (interval in list.intervals) items(interval.count, interval.key, interval.type) { interval.content(it, context) }
     }

@@ -57,6 +57,12 @@ internal val LocalReaderPlatform = staticCompositionLocalOf<ReaderPlatform> { ob
 
 private val formulaQueue = Dispatchers.Default.limitedParallelism(1)
 
+private class RowOwner(val lease: ReaderShelf.Lease?) : RememberObserver {
+    override fun onRemembered() = Unit
+    override fun onForgotten() { lease?.release() }
+    override fun onAbandoned() { lease?.release() }
+}
+
 internal interface ReaderPlatform {
     @Composable fun Bounds(content: @Composable (Int) -> Unit) {
         BoxWithConstraints(Modifier.fillMaxWidth()) { content(constraints.maxWidth) }
@@ -93,17 +99,12 @@ internal data class ReaderContext(val platform: ReaderPlatform, val shelf: Reade
         val env = context.environment.copy(width = width)
         val request = remember(source, doc, index, env) { ReaderKey.of(source, doc, row, env) }
         key(shelf, platform, request, hidden) {
-            var lease by remember { mutableStateOf<ReaderShelf.Lease?>(null) }
-            var ink by remember { mutableStateOf(if (!hidden) shelf.peek(request) else null) }
-            if (!hidden && width > 0 && row.formulas.any { it.problem == null }) {
-                DisposableEffect(Unit) {
-                    val owner = shelf.bind(request)
-                    lease = owner
-                    onDispose { owner?.release() }
-                }
-                val owner = lease
+            val owner = remember {
+                RowOwner(if (!hidden && width > 0 && row.formulas.any { it.problem == null }) shelf.bind(request) else null)
+            }.lease
+            var ink by remember { mutableStateOf(owner?.let { shelf.peek(request) }) }
+            if (owner != null && ink == null) {
                 LaunchedEffect(owner) {
-                    if (owner != null && ink == null) {
                         val verified = try {
                             withTimeoutOrNull(3000) { platform.paint(doc, row, env) }.orEmpty()
                         } catch (cancelled: CancellationException) {
@@ -115,12 +116,11 @@ internal data class ReaderContext(val platform: ReaderPlatform, val shelf: Reade
                         }
                         ensureActive()
                         if (owner.publish(verified)) ink = verified else if (owner.current) ink = shelf.peek(request)
-                    }
                 }
             }
             val blocks = remember(doc, index, ink) { doc.blocks(row, width, ink.orEmpty()) }
             CompositionLocalProvider(LocalDensity provides context.density) {
-                Column(Modifier.fillMaxWidth()) { blocks.forEach { platform.Block(it, env, lease) } }
+                Column(Modifier.fillMaxWidth()) { blocks.forEach { platform.Block(it, env, owner) } }
             }
         }
     }
@@ -143,7 +143,8 @@ internal data class ReaderContext(val platform: ReaderPlatform, val shelf: Reade
             }
         }
     }
-    val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+    val style = MaterialTheme.typography.bodyLarge.copy(color = androidx.compose.ui.graphics.Color(environment.foreground),
+        lineHeight = if (inline.isEmpty()) MaterialTheme.typography.bodyLarge.lineHeight else TextUnit.Unspecified)
     SelectionContainer { BasicText(text, Modifier.fillMaxWidth(), style, inlineContent = inline) }
 }
 
@@ -171,7 +172,7 @@ internal data class ReaderContext(val platform: ReaderPlatform, val shelf: Reade
         .semantics { contentDescription = run.original; customActions = listOf(CustomAccessibilityAction("复制公式", ::copy)) }) {
         clipRect {
             translate(left = ((size.width - layout.width) / 2).coerceAtLeast(0f) - offset) {
-                painter.draw(drawContext.canvas.nativeCanvas, layout, environment.foreground)
+                painter.draw(drawContext.canvas.nativeCanvas, layout, environment.foreground, offset, offset + size.width)
             }
         }
     }

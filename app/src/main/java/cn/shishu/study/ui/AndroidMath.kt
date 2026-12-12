@@ -22,14 +22,16 @@ internal class AndroidMath : MathPainter {
         val metrics = paint.fontMetrics
         return GlyphSize(paint.measureText(text), -metrics.ascent, metrics.descent)
     }
-    fun draw(canvas: Canvas, layout: MathLayout, foreground: Int) {
+    fun draw(canvas: Canvas, layout: MathLayout, foreground: Int, left: Float = 0f, right: Float = layout.width.toFloat()) {
         paint.color = foreground
         for (operation in layout.operations) when (operation) {
             is DrawOp.Glyph -> {
+                if (operation.left - operation.size > right || operation.left + operation.bounds.advance + operation.size < left) continue
                 font(operation.face, operation.size)
                 canvas.drawText(operation.text, operation.left, operation.baseline, paint)
             }
             is DrawOp.Line -> {
+                if (minOf(operation.left, operation.right) - operation.stroke > right || maxOf(operation.left, operation.right) + operation.stroke < left) continue
                 paint.strokeWidth = operation.stroke
                 canvas.drawLine(operation.left, operation.top, operation.right, operation.bottom, paint)
             }
@@ -40,7 +42,7 @@ internal class AndroidMath : MathPainter {
         return try {
             val canvas = Canvas(bitmap)
             canvas.translate(-left.toFloat(), -top.toFloat())
-            draw(canvas, layout, color)
+            draw(canvas, layout, color, left.toFloat(), (left + width).toFloat())
             IntArray(width * height).also { bitmap.getPixels(it, 0, width, 0, 0, width, height) }
         } finally { bitmap.recycle() }
     }

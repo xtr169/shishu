@@ -38,6 +38,7 @@ class InlineDocument(val text: String, val streaming: Boolean = false, val strid
         val limit = minOf(text.length, start + MathParser.MAX_UNITS)
         var cursor = start + fence.left.length
         var paragraph = -1
+        var breaks = 0
         while (cursor < limit) {
             val char = text[cursor]
             val next = text.getOrNull(cursor + 1)
@@ -47,6 +48,7 @@ class InlineDocument(val text: String, val streaming: Boolean = false, val strid
             }
             if (char == '\\' && (next == '(' || next == '[') || char == '$') break
             if (char == '\r' || char == '\n') {
+                if (++breaks > 128) return InlineFormula(start, cursor, fence, FormulaProblem.LENGTH)
                 val after = cursor + if (char == '\r' && next == '\n') 2 else 1
                 var blank = after
                 while (blank < limit && text[blank] in " \t") blank++
@@ -71,7 +73,7 @@ class InlineDocument(val text: String, val streaming: Boolean = false, val strid
                 '\\' -> when (next) {
                     '(' -> MathFence.INLINE
                     '[' -> MathFence.DISPLAY
-                    else -> { cursor += if (next in listOf('\\', '$')) 2 else 1; continue }
+                    else -> { cursor += if (next == '\\' || next == '$') 2 else 1; continue }
                 }
                 '$' -> if (next == '$') MathFence.DOLLARS else MathFence.DOLLAR
                 else -> { cursor++; continue }
@@ -135,7 +137,7 @@ fun InlineDocument.blocks(row: InlineRow, width: Int, ink: Map<Int, MathLayout>)
     fun plain(until: Int, lineEnd: Boolean) {
         val end = if (lineEnd && cursor < until) until - newlineBefore(until) else until
         while (cursor < end) {
-            var cut = minOf(cursor + stride, end)
+            var cut = if (end - cursor <= stride + stride / 3 + 2) end else cursor + stride
             if (cut < end && (text[cut].isLowSurrogate() || text[cut] == '\n' && text[cut - 1] == '\r')) cut++
             val edge = if (cut < end) cut - newlineBefore(cut) else cut
             runs.add(ReaderRun(text.substring(cursor, edge).replace("\r\n", "\n").replace('\r', '\n'), offset = cursor))

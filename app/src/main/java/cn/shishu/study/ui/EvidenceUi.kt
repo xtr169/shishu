@@ -1,9 +1,6 @@
 package cn.shishu.study.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -47,29 +44,29 @@ import cn.shishu.study.StudyViewModel
         dismissButton = { TextButton({ edit = false }) { Text("取消") } })
 }
 
-@Composable fun ErrorAttributionCard(vm: StudyViewModel, s: Snapshot, item: Item) {
+internal fun ReadingList.ErrorAttributionCard(item: Item, rows: List<ErrorAttribution>?, edit: (ErrorAttribution, Boolean) -> Unit) {
     if (item.collection != ItemCollection.WRONG) return
-    var edit by remember(item.id) { mutableStateOf<Pair<ErrorAttribution, Boolean>?>(null) }
-    val rows = key(s, item.id) { backgroundValue<List<ErrorAttribution>?>(null, s, item.id) { ErrorAttributions.forItem(s, item.id) } }
-    SheetCard("可能的错因") {
+    card("attribution:${item.id}", "可能的错因") {
         when {
-            rows == null -> Text("正在本机核对作答来源…")
-            rows.isEmpty() -> Text("未在本题的原始作答中找到有依据的错因。这不代表已经判定全对。")
-            else -> rows.forEach { row -> key(row.fieldId) {
+            rows == null -> section { Text("正在本机核对作答来源…") }
+            rows.isEmpty() -> section { Text("未在本题的原始作答中找到有依据的错因。这不代表已经判定全对。") }
+            else -> rows.forEach { row ->
+                section {
                 Text("${row.category.label()} · ${row.knowledge}", style = MaterialTheme.typography.titleSmall)
                 Text(when (row.origin) { ReviewOrigin.USER_PROVIDED -> "AI 推测 · 你已修订"; ReviewOrigin.USER_REVIEWED_AI -> "AI 推测 · 已逐项核对"; else -> "AI 推测 · 待你核对" }, color = MaterialTheme.colorScheme.primary)
                 Text("你的过程第 ${row.lineNumber} 行 · ${if (row.image == null) "文字作答" else "本题图片转录"}", style = MaterialTheme.typography.labelMedium)
-                SelectionContainer { Text(row.line.takeIf { it.length <= 2000 } ?: row.quote) }
-                Text("对照原文：${row.condition}", style = MaterialTheme.typography.bodySmall)
-                Text(row.explanation)
-                Row { TextButton({ edit = row to false }) { Text("修订") }; TextButton({ edit = row to true }) { Text("不成立") } }
-            } }
+                }
+                fun field(name: String) = readerSource("attribution", item.id, row.dialogueId, row.fieldId, name)
+                body(row.line.ifBlank { row.quote }, field("work"))
+                body("对照原文：${row.condition}", field("condition"))
+                body(row.explanation, field("explanation"))
+                section { Row { TextButton({ edit(row, false) }) { Text("修订") }; TextButton({ edit(row, true) }) { Text("不成立") } } }
+            }
         }
     }
-    edit?.let { (row, reject) -> AttributionDialog(vm, row, reject, rows, close = { edit = null }) }
 }
 
-@Composable private fun AttributionDialog(vm: StudyViewModel, row: ErrorAttribution, reject: Boolean, rows: List<ErrorAttribution>?, close: () -> Unit) {
+@Composable internal fun AttributionDialog(vm: StudyViewModel, row: ErrorAttribution, reject: Boolean, rows: List<ErrorAttribution>?, close: () -> Unit) {
     val operation = remember(row, reject) { newId() }
     var explanation by remember(operation) { mutableStateOf(row.explanation) }; var category by remember(operation) { mutableStateOf(row.category) }
     val current = rows?.contains(row) == true
@@ -95,7 +92,6 @@ import cn.shishu.study.StudyViewModel
     val task=s.tasks.singleOrNull { it.id==intake?.receipt?.taskId }
     var correction by remember { mutableStateOf(false) }; var reason by remember { mutableStateOf("") }
     val note = item.collection == ItemCollection.NOTE
-    ErrorAttributionCard(vm, s, item)
     SheetCard(if (note) "笔记整理" else "整理与核对记录") {
         if(intake!=null)Text(intake.summary)
         if (analysis == null && s.analyses.any { it.itemId == item.id }) Text("资料已更新，旧分析已失效；重新完成收录时才按授权整理。", color = MaterialTheme.colorScheme.tertiary)

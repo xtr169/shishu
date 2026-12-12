@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -23,6 +24,11 @@ def main():
         print(line)
     if status.returncode or len(lines) != 3 or not all('terminal=true next=true hot=true rejected=4' in line for line in lines[:2]) or 'fallback=local' not in lines[2]:
         raise SystemExit(f'Inline verification failed; see {log}')
+    reports = ROOT / 'app/build/test-results/testDebugUnitTest'
+    for suite, minimum in [('LongReaderCardTest', 1), ('RenderStabilityCardTest', 3), ('I13InlineCardTest', 3)]:
+        result = ET.parse(reports / f'TEST-cn.shishu.study.ui.{suite}.xml').getroot()
+        if len(result.findall('testcase')) < minimum or any(int(result.attrib[field]) for field in ('skipped', 'failures', 'errors')):
+            raise SystemExit(f'Incomplete mounted-card evidence: {suite}')
     print('PASS: production Kotlin geometry + offline AWT pixels and Debug Compose JVM tests; not Android device evidence')
 
 

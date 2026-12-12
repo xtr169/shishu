@@ -6,6 +6,7 @@
 - 去掉网页双模式，改为原生正文、逐式离线矢量排盒和透明 Canvas 分块验墨。题目、回复、分析、回执、核对、修订、复习与知识等以共享区间进入外层列表。离线 `:core:compileKotlin`、`:app:compileDebugKotlin` 成功；`:core:test` 定向运行 `I12LongReaderTest`、`I12RenderStabilityTest`、`I13InlineReaderTest` 通过 11＋10＋8。`tools/check_{background,capture,dialogue,knowledge,mastery}_architecture.py` 五项通过。`:core:verifyInlineReader` 首轮两视口有中文和真实公式墨迹，宽式 2900/4349 像素、末行和下一条可达，高式 1715 像素，四种负控均拒绝；不等于 Android 实测。
 - Debug 卡片首轮 6 项中 2 项失败（换缓存后等待超时、字号变化仍读到旧环境）；重复验证及增加读层断言定位到外侧值已变但组合内仍读旧值，单加重组键未解决。改成由页面统一取当前环境并显式传递给生产区间。旧 06/08 探针转到新入口，替代断言与待授权机测见 [本轮记录](iteration13/inline-reader.md)。
 - `tools/build.sh --offline :app:testDebugUnitTest --tests '*CardTest'` 重跑 6/6 通过，包含三问、空图/异常、首呈、字号、宽式横读、末行、下一条与显式重发正控。下一步补充边界回归并在干净提交运行双变体、Lint、intake 和打包验收。未连接设备，未向远端或正式归档写入。
+- 补齐错因作答引文与记忆候选，恢复无来源标注；冷返前同步绑定行租约，宽式只提交相交字形，异常密集换行按原串分段。新增无回调超时、答案门槛、主动行内占位和硬换行预算断言。与基线按文件核对 373 个无关 `@Test` 未改、原四类 25 个阅读用例等数替换。新版 `verify_delivery_history()` 204 件、固定样本及签名通过。`tools/build.sh --offline :core:test`（三组定向）及 `:app:testDebugUnitTest :app:lintDebug` 成功，30＋17，零失败、错误、跳过。Lint 发现原回执可变集合和新增 Modifier 默认值两条警告，已按提示改后者；待干净提交全量复跑。未正式归档或机测。
 
 ## 第十二轮 · 09 同源双安装包
 

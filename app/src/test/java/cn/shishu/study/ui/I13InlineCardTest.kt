@@ -2,9 +2,12 @@
 
 package cn.shishu.study.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import cn.shishu.core.*
+import cn.shishu.study.ui.ComposeJvmHost.actions
 import cn.shishu.study.ui.ComposeJvmHost.labeled
 import cn.shishu.study.ui.ComposeJvmHost.until
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,7 +16,10 @@ class I13InlineCardTest {
         val item = Item(text = "一、已知\\(x_1=\\frac{1}{\\sqrt2}\\)。\n二、求\\(x^2\\)。\n三、证明。")
         fun card() = ReadingList().apply { ItemBodyReader(item) }
         platform.width = 0; show(card()); assertEquals(0, platform.calls); assertEquals(item.text, visibleText)
-        platform.width = 330; until { formulas == 2 }; assertNotNull(root.labeled(item.text))
+        platform.width = 330; until { formulas == 2 }
+        val annotated = requireNotNull(root.labeled(item.text)).actions()[SemanticsProperties.Text].single()
+        assertEquals(listOf("\\(x_1=\\frac{1}{\\sqrt2}\\)", "\\(x^2\\)"),
+            annotated.getStringAnnotations(0, annotated.length).map { annotated.text.substring(it.start, it.end) })
         val frame = blocks.single().frame(); assertTrue(frame.marks() > 100 && frame.baselines.size == 3)
         assertTrue(frame.marks(frame.baselines.last() - 10) > 0)
         for (fail in listOf(false, true)) {
@@ -23,6 +29,24 @@ class I13InlineCardTest {
             assertEquals(item.text, visibleText); assertEquals(0, formulas); assertNotNull(root.labeled(item.text))
             assertTrue(blocks.single().frame().marks() > 0)
         }
+    }
+    @Test fun closedAnswerDoesNotIndexAndMissingResultDoesNotBlockBodyOrRetryOnReturn() = readerTest {
+        val item = Item(text = "题干\\(x\\)末行", generated = true, answer = "答案\\(y\\)")
+        platform.blocker = CompletableDeferred()
+        var accessed = false
+        val page = ReadingList().apply {
+            ItemBodyReader(item)
+            gate("answer", "参考答案") {
+                accessed = true
+                card("solution", "参考答案") { body(item.answer, readerSource("item", item.id, "answer")) }
+            }
+        }
+        show(page); until { platform.calls == 1 }
+        assertFalse(accessed); assertEquals(item.text, visibleText); assertTrue(blocks.single().frame().marks() > 20)
+        val doc = InlineDocument(item.text)
+        val key = ReaderKey.of(readerSource("item", item.id, "body"), doc, doc.row(0), blocks.single().environment)
+        until { shelf.peek(key)?.isEmpty() == true }
+        show(); show(page); assertEquals(1, platform.calls); assertEquals(item.text, visibleText); assertFalse(accessed)
     }
     @Test fun narrowLargeReplyScrollsToFinalLineAndNextMessageWithLocalWideInk() = readerTest {
         platform.width = 187; scale = 1.75f

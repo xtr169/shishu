@@ -95,6 +95,11 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
     val itemLinks = index.links[item.id].orEmpty()
     val events = remember(s.events, item.id) { s.events.filter { it.itemId == item.id }.sortedByDescending { it.time } }
     val attempts = if (tab == "学习记录") visibleMethodAttempts(s, item.id) else emptyList()
+    var attribution by remember(item.id) { mutableStateOf<Pair<ErrorAttribution, Boolean>?>(null) }
+    val errors = if (item.collection == ItemCollection.WRONG && tab != "学习记录") key(s, item.id) {
+        backgroundValue<List<ErrorAttribution>?>(null, s, item.id) { ErrorAttributions.forItem(s, item.id) }
+    } else null
+    attribution?.let { (row, reject) -> AttributionDialog(vm, row, reject, errors) { attribution = null } }
     val ai by vm.ai.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) { ReadingPage {
@@ -112,7 +117,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     if (item.uncertainty.isNotBlank()) Text(item.uncertainty, style = MaterialTheme.typography.bodySmall)
                     }
                     if(item.text.isNotBlank()) ItemBodyReader(item)
-                    if (item.collection == ItemCollection.WRONG) block("error-attribution") { ErrorAttributionCard(vm, s, item) }
+                    ErrorAttributionCard(item, errors) { row, reject -> attribution = row to reject }
                     items(itemLinks, key = { it.mediaId + it.role }, contentType = { "media" }) { link ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Card(onClick = { zoom = link.mediaId }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -157,17 +162,18 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                 }
                 "我的过程" -> {
                     card("work:${item.id}", "我的过程") {
-                        if (item.workSource != null) section { TranscriptInfo(item, ReviewKind.WORK, item.workSource) }
+                        if (item.workSource != null || item.work.isNotEmpty()) section { TranscriptInfo(item, ReviewKind.WORK, item.workSource) }
                         body(item.work.ifBlank { "还没有作答过程。可补充原始尝试，也可以留空。" }, readerSource("item", item.id, "work"))
                         section { TextButton(edit) { Text("补充 / 修正过程") } }
                     }
-                    block("work-evidence") { ErrorAttributionCard(vm, s, item) }
+                    ErrorAttributionCard(item, errors) { row, reject -> attribution = row to reject }
                     if (item.annotation.isNotBlank() || item.annotationSource != null) card("annotation:${item.id}", "教师批注") {
-                        if (item.annotationSource != null) section { TranscriptInfo(item, ReviewKind.ANNOTATION, item.annotationSource) }
+                        section { TranscriptInfo(item, ReviewKind.ANNOTATION, item.annotationSource) }
                         body(item.annotation.ifBlank { "未填入批注。" }, readerSource("item", item.id, "annotation"))
                     }
                 }
                 analysisTab -> {
+                    ErrorAttributionCard(item, errors) { row, reject -> attribution = row to reject }
                     block("analysis") { AnalysisPanel(vm, s, item, tasks) }
                     AnalysisSources(s, item)
                 }
@@ -175,6 +181,7 @@ fun tags(text: String): List<String> = text.split(Regex("[,，、\\n]")).map { i
                     block("method-actions") { MethodPanel(vm,s,item,attempts,topic) }
                     attempts.forEach { attempt -> MethodAttemptCard(vm, s, attempt, open) }
                     block("learning-actions", extras)
+                    MemoryCandidate(vm, item, s, ai)
                     VariantPanel(vm, item, ai, open)
                     cards.items(events, key = { "event:${it.id}" }, title = { "${it.kind.label()} · ${it.origin.label()}" }) { event ->
                         body(event.detail, readerSource("event", event.id))

@@ -46,6 +46,13 @@ class I13InlineReaderTest {
             assertEquals(0, doc.row(0).start); assertEquals(doc.count - 1, doc.at(doc.text.lastIndex))
         }
     }
+    @Test fun excessiveFormulaLineBreaksStayBoundedAndTheNextExpressionStillPaints() {
+        val doc = InlineDocument("\\[" + "\r\n".repeat(3800) + "\\]后\\(z\\)")
+        val rows = doc.rows()
+        assertEquals(doc.text, rows.joinToString("") { doc.text.substring(it.start, it.end) })
+        assertTrue(rows.all { it.end - it.start < 500 }); assertEquals(FormulaProblem.LENGTH, rows.first().formulas.single().problem)
+        assertEquals(1, rows.sumOf { doc.typeset(it, reading, painter).size })
+    }
     @Test fun invalidSyntaxDoesNotSwallowValidNeighbours() {
         for (bad in listOf("\\unknown{p}", "\\href{file}{x}", "\\def\\a{1}", "{".repeat(70) + "x" + "}".repeat(70), "x".repeat(4500))) {
             val doc = InlineDocument("\\(x\\)\\($bad\\)\\(z\\)")
