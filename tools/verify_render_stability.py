@@ -117,6 +117,7 @@ def verify(dev, address, pages, hits, driver):
     for index in (0, 3, 1, 2, 4, 0, 4, 2, 1, 0): visit(index, 'pixels', slow=index % 2 == 1)
     require(len({value[0] for value in remembers.values()}) == 5, '不同来源的五个真实视口不应相同')
     for index in range(5, 14): visit(index, 'live')
+    require(previous['pictures'] == 8 and previous['bytes'] == 8 * 360 * 148 * 4, '小图应触发八张条数淘汰')
     visit(0, 'live'); visit(13, 'pixels'); visit(0, 'pixels')
     visit(0, 'live', width=300, font=22, dark=1); visit(0, 'live', width=300, font=22, dark=1, variant=1)
     visit(0, 'live', anchor=1); visit(1, 'live'); visit(0, 'pixels', anchor=1)
