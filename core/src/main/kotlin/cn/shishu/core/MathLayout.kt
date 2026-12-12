@@ -51,6 +51,7 @@ class MathParser private constructor(private val input: String, private val metr
             "implies" to "⇒", "iff" to "⇔", "Leftrightarrow" to "⇔", "rightarrowtail" to "↣", "mapsto" to "↦",
             "because" to "∵", "therefore" to "∴", "mid" to "∣", "vert" to "|", "lvert" to "|", "rvert" to "|",
             "Vert" to "‖", "lVert" to "‖", "rVert" to "‖", "|" to "‖", "{" to "{", "}" to "}",
+            "lbrack" to "[", "rbrack" to "]", "lparen" to "(", "rparen" to ")", "lbrace" to "{", "rbrace" to "}",
             "%" to "%", "#" to "#", "&" to "&", "_" to "_", "$" to "$", "prime" to "′", "partial" to "∂",
             "ast" to "∗", "star" to "⋆", "oplus" to "⊕", "otimes" to "⊗", "bullet" to "•", "colon" to ":"
         )
@@ -213,6 +214,16 @@ class MathParser private constructor(private val input: String, private val metr
         symbols[name]?.let { return glyph(it, size, face ?: MathFace.ROMAN) }
         if (name in functions) return row(listOf(glyph(name, size), gap(.12f * size)))
         return when (name) {
+            "big", "bigl", "bigr", "Big", "Bigl", "Bigr", "bigg", "biggl", "biggr", "Bigg", "Biggl", "Biggr" -> {
+                val half = size * when {
+                    name.startsWith("Bigg") -> 1.5f
+                    name.startsWith("bigg") -> 1.2f
+                    name.startsWith("Big") -> .9f
+                    else -> .6f
+                }
+                val axis = size * .24f
+                wrap(gap(0f), delimiter(), ".", size, half + axis, half - axis)
+            }
             "frac", "dfrac", "tfrac", "binom" -> {
                 val small = max(4f, size * when (name) { "dfrac" -> 1f; "tfrac" -> .74f; else -> .88f })
                 val parts = fraction(atom(small, depth + 1), atom(small, depth + 1), size, name != "binom")
@@ -295,12 +306,11 @@ class MathParser private constructor(private val input: String, private val metr
         require(value != null && value in listOf("(", ")", "[", "]", "{", "}", "|", "‖", "."))
         return value
     }
-    private fun wrap(body: Box, left: String, right: String, size: Float): Box {
+    private fun wrap(body: Box, left: String, right: String, size: Float,
+        up: Float = max(.78f * size, body.up + .05f * size), down: Float = max(.24f * size, body.down + .05f * size)): Box {
         fun side(value: String): Box {
             if (value == ".") return gap(0f)
             val width = .46f * size
-            val up = max(.78f * size, body.up + .05f * size)
-            val down = max(.24f * size, body.down + .05f * size)
             val pen = .055f * size
             return Box(width, up, down) { origin, base ->
                 val top = base - up

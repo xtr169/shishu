@@ -265,7 +265,8 @@ def inspect(path, variant, mapping):
             assert {b'Lcn/shishu/core/InlineDocument;', b'Lcn/shishu/core/MathParser;', b'Lcn/shishu/core/ReaderInkKt;',
                     b'Lcn/shishu/study/ui/AndroidMath;', b'Lcn/shishu/study/ui/ReadingPageKt;',
                     b'Lcn/shishu/study/ui/ReaderSurfaceKt;'} <= classes, 'Missing native reader implementation'
-            assert not {b'Lcn/shishu/core/ReaderHtml;', b'Lcn/shishu/study/ui/ReaderWebPageKt;'} & classes
+            assert not {b'Lcn/shishu/core/ReaderHtml;', b'Lcn/shishu/study/ui/ReaderWebPageKt;',
+                        b'Lcn/shishu/study/ui/ReaderView;'} & classes, 'Obsolete web reader classes'
             tooling = {b'Landroidx/compose/ui/tooling/PreviewActivity;', b'Landroidx/compose/ui/tooling/ComposeViewAdapter;'}
             assert tooling & classes == (tooling if variant == 'debug' else set()), 'Wrong debug-only tooling in final DEX'
             assert {b'Lcn/shishu/study/data/KeyVault;', b'Lcn/shishu/study/AiController;', b'Lcn/shishu/core/TaskQueue;',
@@ -273,7 +274,7 @@ def inspect(path, variant, mapping):
             forbidden = test_descriptors()
             assert not any(owner[:-1].split(b'$')[0] in forbidden or owner.startswith((b'Lorg/junit/', b'Ljunit/framework/'))
                            for owner in classes), 'Packaged test fixture'
-    print(f'APK verified: cn.shishu.study {VERSION}/code{CODE}, {variant}, min26/target34, 14 prompts and offline math assets')
+    print(f'APK verified: cn.shishu.study {VERSION}/code{CODE}, {variant}, min26/target34, 14 prompts and native offline math')
     print('DEX definitions:', len(classes), '; Room, Worker and core serializers retained')
     print('Strictly verified R8 API stubs:', len(stubs), '; other SDK boot classes/test harnesses forbidden')
     print('APK bytes:', path.stat().st_size)

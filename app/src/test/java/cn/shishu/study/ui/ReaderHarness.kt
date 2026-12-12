@@ -18,7 +18,7 @@ import kotlinx.coroutines.*
 import org.junit.Assert.*
 
 internal class DesktopMeasure(val block: ReaderBlock, val environment: ReaderEnvironment, val lease: ReaderShelf.Lease?,
-    private val painter: DesktopPainter) : MeasurePolicy {
+    private val painter: DesktopPainter, val reject: (Int) -> Unit) : MeasurePolicy {
     private val scope = object : MeasureScope {
         override val density = 1f
         override val fontScale = environment.scale
@@ -53,8 +53,9 @@ internal open class ReaderBackend : ReaderPlatform {
         }
         return doc.typeset(row, environment, backend)
     }
-    @Composable override fun Block(block: ReaderBlock, environment: ReaderEnvironment, lease: ReaderShelf.Lease?) {
-        Layout(content = { super.Block(block, environment, lease) }, measurePolicy = DesktopMeasure(block, environment, lease, painter))
+    @Composable override fun Block(block: ReaderBlock, environment: ReaderEnvironment, lease: ReaderShelf.Lease?, reject: (Int) -> Unit) {
+        Layout(content = { super.Block(block, environment, lease, reject) },
+            measurePolicy = DesktopMeasure(block, environment, lease, painter, reject))
     }
 }
 

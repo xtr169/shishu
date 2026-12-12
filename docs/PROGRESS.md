@@ -8,6 +8,9 @@
 - `tools/build.sh --offline :app:testDebugUnitTest --tests '*CardTest'` 重跑 6/6 通过，包含三问、空图/异常、首呈、字号、宽式横读、末行、下一条与显式重发正控。下一步补充边界回归并在干净提交运行双变体、Lint、intake 和打包验收。未连接设备，未向远端或正式归档写入。
 - 补齐错因作答引文与记忆候选，恢复无来源标注；冷返前同步绑定行租约，宽式只提交相交字形，异常密集换行按原串分段。新增无回调超时、答案门槛、主动行内占位和硬换行预算断言。与基线按文件核对 373 个无关 `@Test` 未改、原四类 25 个阅读用例等数替换。新版 `verify_delivery_history()` 204 件、固定样本及签名通过。`tools/build.sh --offline :core:test`（三组定向）及 `:app:testDebugUnitTest :app:lintDebug` 成功，30＋17，零失败、错误、跳过。Lint 发现原回执可变集合和新增 Modifier 默认值两条警告，已按提示改后者；待干净提交全量复跑。未正式归档或机测。
 
+- `5e9dc36` 首次全量命令在 Lint 阶段中断，原 `build/i13-full.log` 无成功结尾，`build/i13-dual.log` 不完整；不把旧 XML（393＋17＋17）当整轮成功，也未确认中断原因。恢复后无在跑的构建，先核实原两包及来源回执，再独立运行 `python3 tools/test_dual_release.py`，11/11 通过（`build/i13-resume-dual1.log`）。后续重任务串行，原日志保留。
+- 新增合成三问组合回归，首次只出现两个有效公式占位：三角式、带希腊字母与分式的伸缩区间正常，带 `\Bigl` 的下标区间仍为原串。补齐定尺寸括号与命名定界符。Compose 核对实际占位矩形，缺失、过小或 Canvas 抛错时仅撤回该式的墨迹，缓存同步失效。`tools/build.sh --offline --max-workers=1` 定向跑三个核心阅读套件及 Debug `*CardTest`，31＋9 通过，零失败、错误、跳过（`build/i13-resume-trig1.log`、`build/i13-resume-trig2.log`）。APK 守卫也拒绝旧 `ReaderView`。下一步由干净提交串行复跑全套本地验收，未上机。
+
 ## 第十二轮 · 09 同源双安装包
 
 - 从约定的 `f894cb7941195625855332e20e89e58047568efc` 开始。旧归档只读盘点 197 个文件。配置 0.8.0/code11 的 Debug 与不裁剪、不混淆的 Release，均只绑定原项目身份；删除脚本的造钥及创建归档目录行为。为 AGP 增加运行依赖、签名前证书、签名内源码标记和 package 任务结束回执。

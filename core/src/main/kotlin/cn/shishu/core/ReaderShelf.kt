@@ -78,15 +78,24 @@ class ReaderShelf(private val budget: ReaderBudget = ReaderBudget()) {
     inner class Lease internal constructor(private val slot: Slot) {
         private var active = true
         val current get() = active && !retired && slots[slot.key] === slot
+        private fun charge(layout: MathLayout) = 128L + layout.operations.sumOf {
+            if (it is DrawOp.Glyph) 192L + it.text.length * 2 else 96L
+        }
         fun publish(result: Map<Int, MathLayout>): Boolean {
             if (!current || slot.ink != null) return false
-            val bytes = result.values.sumOf { layout ->
-                128L + layout.operations.sumOf { if (it is DrawOp.Glyph) 192L + it.text.length * 2 else 96L }
-            }
+            val bytes = result.values.sumOf(::charge)
             if (bytes > SINGLE_BYTES) return false
             while (budget.bytes + bytes > TOTAL_BYTES - SCRATCH_BYTES) if (!evict()) return false
             slot.ink = result; slot.bytes = bytes.toInt(); budget.bytes += slot.bytes
             return true
+        }
+        fun reject(offset: Int) {
+            if (!current) return
+            val ink = slot.ink ?: return
+            val bytes = charge(ink[offset] ?: return).toInt()
+            slot.ink = ink - offset
+            slot.scroll.remove(offset)
+            slot.bytes -= bytes; budget.bytes -= bytes
         }
         fun horizontal(offset: Int) = if (current) slot.scroll[offset] ?: 0 else 0
         fun moved(offset: Int, pixels: Int) {

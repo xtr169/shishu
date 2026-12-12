@@ -10,6 +10,20 @@ internal fun InlineDocument.tokens() = rows().flatMap { it.formulas }
 
 class I13InlineReaderTest {
     private val painter = DesktopPainter()
+    @Test fun sizedIntervalsProduceProgressivelyTallerBracketsAroundTheSameAxis() {
+        val spans = listOf("big", "Big", "bigg", "Bigg").map { command ->
+            val input = "\\${command}l\\lbrack x_1,\\frac{\\pi}{2}\\${command}r\\rparen"
+            val layout = requireNotNull(MathParser.layout(input, reading.font, painter))
+            assertTrue(layout.verified(painter, reading))
+            val bracket = layout.operations.filterIsInstance<DrawOp.Line>()[1]
+            assertEquals(bracket.left, bracket.right, .01f)
+            assertEquals(layout.baseline - reading.font * .24f, (bracket.top + bracket.bottom) / 2, .01f)
+            bracket.bottom - bracket.top
+        }
+        assertTrue(spans.zipWithNext().all { (smaller, larger) -> smaller < larger })
+        assertNull(MathParser.layout("\\Bigl\\unknown x", reading.font, painter))
+    }
+
     @Test fun threeQuestionsShowRealFractionRadicalAndIndex() {
         val doc = InlineDocument("第一问：\\(x_1=\\frac{1}{\\sqrt2}\\)\n第二问：证明\n第三问：代回")
         val row = doc.row(0)

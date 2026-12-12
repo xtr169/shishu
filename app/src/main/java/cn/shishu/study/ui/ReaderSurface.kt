@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
@@ -70,8 +71,8 @@ internal interface ReaderPlatform {
     suspend fun paint(doc: InlineDocument, row: InlineRow, environment: ReaderEnvironment) = withContext(formulaQueue) {
         doc.typeset(row, environment, AndroidMath()) { ensureActive() }
     }
-    @Composable fun Block(block: ReaderBlock, environment: ReaderEnvironment, lease: ReaderShelf.Lease?) {
-        if (block.display) DisplayFormula(block.runs.single(), environment, lease) else Paragraph(block, environment)
+    @Composable fun Block(block: ReaderBlock, environment: ReaderEnvironment, lease: ReaderShelf.Lease?, reject: (Int) -> Unit) {
+        if (block.display) DisplayFormula(block.runs.single(), environment, lease, reject) else Paragraph(block, environment, reject)
     }
 }
 
@@ -105,39 +106,69 @@ internal data class ReaderContext(val platform: ReaderPlatform, val shelf: Reade
             var ink by remember { mutableStateOf(owner?.let { shelf.peek(request) }) }
             if (owner != null && ink == null) {
                 LaunchedEffect(owner) {
-                        val verified = try {
-                            withTimeoutOrNull(3000) { platform.paint(doc, row, env) }.orEmpty()
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: RuntimeException) {
-                            emptyMap()
-                        } catch (_: OutOfMemoryError) {
-                            emptyMap()
-                        }
-                        ensureActive()
-                        if (owner.publish(verified)) ink = verified else if (owner.current) ink = shelf.peek(request)
+                    val verified = try {
+                        withTimeoutOrNull(3000) { platform.paint(doc, row, env) }.orEmpty()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: RuntimeException) {
+                        emptyMap()
+                    } catch (_: OutOfMemoryError) {
+                        emptyMap()
+                    }
+                    ensureActive()
+                    if (owner.publish(verified)) ink = verified else if (owner.current) ink = shelf.peek(request)
+                }
+            }
+            val reject: (Int) -> Unit = remember(owner) {
+                { offset ->
+                    if (owner?.current == true) {
+                        owner.reject(offset)
+                        ink = shelf.peek(request)
+                    }
                 }
             }
             val blocks = remember(doc, index, ink) { doc.blocks(row, width, ink.orEmpty()) }
             CompositionLocalProvider(LocalDensity provides context.density) {
-                Column(Modifier.fillMaxWidth()) { blocks.forEach { platform.Block(it, env, owner) } }
+                Column(Modifier.fillMaxWidth()) { blocks.forEach { platform.Block(it, env, owner, reject) } }
             }
         }
     }
 }
 
-@Composable private fun Paragraph(block: ReaderBlock, environment: ReaderEnvironment) {
+internal fun MathLayout.inlineBox(font: Float) = Placeholder(((width + 1) / font).em, ((height + 1) / font).em,
+    PlaceholderVerticalAlign.TextCenter)
+
+internal fun ReaderBlock.checkPlaceholders(rects: List<Rect?>, reject: (Int) -> Unit) {
+    var index = 0
+    for (run in runs) {
+        val layout = run.layout ?: continue
+        val rect = rects.getOrNull(index++)
+        if (rect == null || !(rect.width >= layout.width && rect.height >= layout.height)) reject(run.offset)
+    }
+}
+
+internal inline fun ReaderRun.drawOrReject(reject: (Int) -> Unit, draw: () -> Unit) {
+    try {
+        draw()
+    } catch (_: RuntimeException) {
+        reject(offset)
+    } catch (_: OutOfMemoryError) {
+        reject(offset)
+    }
+}
+
+@Composable private fun Paragraph(block: ReaderBlock, environment: ReaderEnvironment, reject: (Int) -> Unit) {
     val inline = mutableMapOf<String, InlineTextContent>()
     val text = buildAnnotatedString {
         for (run in block.runs) {
             val layout = run.layout
             if (layout == null) append(run.original) else {
                 val id = run.offset.toString()
-                val box = Placeholder(((layout.width + 1) / environment.font).em, ((layout.height + 1) / environment.font).em,
-                    PlaceholderVerticalAlign.TextCenter)
-                inline[id] = InlineTextContent(box) {
+                inline[id] = InlineTextContent(layout.inlineBox(environment.font)) {
                     val painter = remember { AndroidMath() }
-                    Canvas(Modifier.fillMaxSize()) { painter.draw(drawContext.canvas.nativeCanvas, layout, environment.foreground) }
+                    Canvas(Modifier.fillMaxSize()) {
+                        run.drawOrReject(reject) { painter.draw(drawContext.canvas.nativeCanvas, layout, environment.foreground) }
+                    }
                 }
                 appendInlineContent(id, run.original)
             }
@@ -145,10 +176,14 @@ internal data class ReaderContext(val platform: ReaderPlatform, val shelf: Reade
     }
     val style = MaterialTheme.typography.bodyLarge.copy(color = androidx.compose.ui.graphics.Color(environment.foreground),
         lineHeight = if (inline.isEmpty()) MaterialTheme.typography.bodyLarge.lineHeight else TextUnit.Unspecified)
-    SelectionContainer { BasicText(text, Modifier.fillMaxWidth(), style, inlineContent = inline) }
+    SelectionContainer {
+        BasicText(text, Modifier.fillMaxWidth(), style, inlineContent = inline, onTextLayout = { result ->
+            if (inline.isNotEmpty() && result.layoutInput.text == text) block.checkPlaceholders(result.placeholderRects, reject)
+        })
+    }
 }
 
-@Composable private fun DisplayFormula(run: ReaderRun, environment: ReaderEnvironment, lease: ReaderShelf.Lease?) {
+@Composable private fun DisplayFormula(run: ReaderRun, environment: ReaderEnvironment, lease: ReaderShelf.Lease?, reject: (Int) -> Unit) {
     val layout = requireNotNull(run.layout)
     val clipboard = LocalClipboardManager.current
     val limit = (layout.width - environment.width).coerceAtLeast(0).toFloat()
@@ -172,7 +207,9 @@ internal data class ReaderContext(val platform: ReaderPlatform, val shelf: Reade
         .semantics { contentDescription = run.original; customActions = listOf(CustomAccessibilityAction("复制公式", ::copy)) }) {
         clipRect {
             translate(left = ((size.width - layout.width) / 2).coerceAtLeast(0f) - offset) {
-                painter.draw(drawContext.canvas.nativeCanvas, layout, environment.foreground, offset, offset + size.width)
+                run.drawOrReject(reject) {
+                    painter.draw(drawContext.canvas.nativeCanvas, layout, environment.foreground, offset, offset + size.width)
+                }
             }
         }
     }
